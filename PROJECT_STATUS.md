@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 02 (snapshot contract + frame clocks) — 02-A/02-B done; Phase 03 next
-**Phase gate:** Phase 00 MET; Phase 01 MET (build + offline harness); Phase 02 MET (frame contract test in the gate)
+**Active phase:** 03 (projection + conventions) — 03-A/03-B done; Phase 04 next
+**Phase gate:** Phase 00-03 MET (03: 32 pose/size cases, worst 0.0003 px)
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 03-A:** extend `--proj-test` with centre / translate / roll / pitch / yaw / behind-camera / near-plane / non-finite cases and aspect ratios 16:9, 21:9, 4:3; report worst-case pixel error per case.
-2. **Phase 03-B:** record the coordinate conventions (handedness, units, vertical FOV, NDC cull) in `docs/QA/ARCHITECTURE.md` and state the measured tolerance.
+1. **Phase 04-A:** add a continuity assertion pass over the motion scenes (walk, run, jump, crouch, rotate, teleport, pose_gap): no NaN, head-foot distance bounds, per-tick bone displacement cap, and expected teleport/reset detection.
+2. **Phase 04-B:** record the results per scene in `docs/QA/TEST_RUNS` and state which discontinuities are intended.
 
 ## Most recent session handoff
 

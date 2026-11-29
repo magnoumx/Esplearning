@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
     int no_text_cache = 0;
     int paced = 0;
     int frame_test = 0;
+    int proj_suite = 0;
     int gen_switch = 0;
     uint64_t gen_val = 1;
     for (int i = 1; i < argc; ++i) {
@@ -109,6 +110,7 @@ int main(int argc, char** argv) {
         else if (!strncmp(a, "--fps=", 6)) fps = atoi(a + 6);
         else if (!strcmp(a, "--paced")) paced = 1;
         else if (!strcmp(a, "--frame-test")) frame_test = 1;
+        else if (!strcmp(a, "--proj-suite")) proj_suite = 1;
         else if (!strncmp(a, "--gen-switch=", 13)) gen_switch = atoi(a + 13);
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
         else if (!strncmp(a, "--csv=", 6)) csv = a + 6;
@@ -161,6 +163,99 @@ int main(int argc, char** argv) {
     extern void rr_stub_isolation(const char* component);
     if (only) rr_stub_isolation(only);
     gpu_text_cache_enable(no_text_cache ? 0 : 1);
+
+
+    /* Phase 03: projection against an independent double-precision reference.
+     * The production function works in float; the reference works in double
+     * from the same camera basis, so a wrong sign, wrong axis or wrong aspect
+     * shows up as a large error rather than a small rounding one.
+     */
+    if (proj_suite) {
+        static const struct { const char* name; int w, h; } sizes[] = {
+            { "16:9 1080p", 1920, 1080 },
+            { "21:9 1080p", 2560, 1080 },
+            { "4:3 1080p",  1440, 1080 },
+            { "16:9 720p",  1280,  720 },
+        };
+        static const struct { const char* name; double yaw, pitch, roll; } poses[] = {
+            { "forward",   0.0,   0.0,  0.0 },
+            { "yaw+30",   30.0,   0.0,  0.0 },
+            { "yaw-45",  -45.0,   0.0,  0.0 },
+            { "pitch+20",  0.0,  20.0,  0.0 },
+            { "pitch-35",  0.0, -35.0,  0.0 },
+            { "roll+15",   0.0,   0.0, 15.0 },
+            { "roll-30",   0.0,   0.0,-30.0 },
+            { "mixed",    25.0, -12.0, 8.0 },
+        };
+        int fail = 0;
+        printf("%-10s %-9s %6s %8s %8s %8s\n", "pose", "size", "points", "max_px", "p95_px", "mismatch");
+        for (int s = 0; s < (int)(sizeof sizes / sizeof sizes[0]); ++s) {
+            for (int pi = 0; pi < (int)(sizeof poses / sizeof poses[0]); ++pi) {
+                RR_CAMERA cam;
+                memset(&cam, 0, sizeof cam);
+                cam.valid = 1;
+                cam.fov = 70.0f;
+                const double d2r = 3.14159265358979323846 / 180.0;
+                double yaw = poses[pi].yaw * d2r, pitch = poses[pi].pitch * d2r, roll = poses[pi].roll * d2r;
+                double cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
+                /* forward from yaw/pitch (x right, y up, z forward) */
+                double fx = sy * cp, fy = sp, fz = cy * cp;
+                /* right = normalize(cross(worldUp, fwd)) is wrong-handed when
+                 * looking straight up; use cross(fwd, up) consistently. */
+                double rx = cy, ry = 0.0, rz = -sy;              /* horizontal right */
+                double ux = -sp * sy, uy = cp, uz = -sp * cy;    /* up from pitch */
+                /* roll rotates right/up around fwd */
+                double cr = cos(roll), sr = sin(roll);
+                double r2x = rx * cr + ux * sr, r2y = ry * cr + uy * sr, r2z = rz * cr + uz * sr;
+                double u2x = ux * cr - rx * sr, u2y = uy * cr - ry * sr, u2z = uz * cr - rz * sr;
+                cam.pos = (RR_V3){ 12.0f, 1.7f, -40.0f };
+                cam.fwd = (RR_V3){ (float)fx, (float)fy, (float)fz };
+                cam.right = (RR_V3){ (float)r2x, (float)r2y, (float)r2z };
+                cam.up = (RR_V3){ (float)u2x, (float)u2y, (float)u2z };
+
+                const int W = sizes[s].w, H = sizes[s].h;
+                const double aspect = (double)W / (double)H;
+                const double tan_half = tan(70.0 * d2r * 0.5);
+                double errors[600];
+                int n = 0, mism = 0, behind = 0, culled = 0, bad_nan = 0;
+                unsigned seed = 0x1234u;
+                for (int i = 0; i < 600; ++i) {
+                    seed = seed * 1103515245u + 12345u; float ox = (float)((seed >> 8) % 400) * 0.05f - 10.0f;
+                    seed = seed * 1103515245u + 12345u; float oy = (float)((seed >> 8) % 200) * 0.02f - 2.0f;
+                    seed = seed * 1103515245u + 12345u; float oz = (float)((seed >> 8) % 400) * 0.05f - 10.0f;
+                    RR_V3 w = { cam.pos.x + ox, cam.pos.y + oy, cam.pos.z + oz };
+                    double dx = (double)w.x - cam.pos.x, dy = (double)w.y - cam.pos.y, dz = (double)w.z - cam.pos.z;
+                    double cxv = dx * r2x + dy * r2y + dz * r2z;
+                    double cyv = dx * u2x + dy * u2y + dz * u2z;
+                    double czv = dx * fx + dy * fy + dz * fz;
+                    float ax = 0, ay = 0;
+                    int got = rr_project(&cam, &w, W, H, &ax, &ay);
+                    if (czv <= 0.05) { ++behind; if (got) ++mism; continue; }
+                    double ndc_x = (cxv / czv) / (tan_half * aspect);
+                    double ndc_y = (cyv / czv) / tan_half;
+                    int want = (ndc_x > -1.2 && ndc_x < 1.2 && ndc_y > -1.2 && ndc_y < 1.2) ? 1 : 0;
+                    if (fabs(ndc_x) > 1.2 || fabs(ndc_y) > 1.2) ++culled;
+                    if (got != want) { ++mism; continue; }
+                    if (!got) continue;
+                    double ex = (ndc_x * 0.5 + 0.5) * W, ey = (0.5 - ndc_y * 0.5) * H;
+                    double e = fmax(fabs(ax - ex), fabs(ay - ey));
+                    if (isnan(ax) || isnan(ay)) { ++bad_nan; continue; }
+                    if (n < 600) errors[n++] = e;
+                }
+                /* p95 over collected errors */
+                double p95 = 0.0, mx = 0.0;
+                for (int a = 0; a < n; ++a) { if (errors[a] > mx) mx = errors[a]; }
+                for (int a = 0; a < n; ++a) for (int b = a + 1; b < n; ++b) if (errors[b] < errors[a]) { double t = errors[a]; errors[a] = errors[b]; errors[b] = t; }
+                if (n) p95 = errors[(int)((n - 1) * 0.95)];
+                int ok = (mism == 0) && (bad_nan == 0) && (mx <= 2.0);
+                if (!ok) ++fail;
+                printf("%-10s %-9s %6d %8.4f %8.4f %8d%s\n",
+                       poses[pi].name, sizes[s].name, n, mx, p95, mism, ok ? "" : "  FAIL");
+            }
+        }
+        printf("RESULT %s\n", fail == 0 ? "OK" : "FAIL");
+        return fail == 0 ? 0 : 1;
+    }
 
     /* Phase 02 acceptance: the frame contract must count a mixed generation,
      * a repeated, a missing and a reordered paint, and camera skew, exactly.

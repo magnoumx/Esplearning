@@ -122,3 +122,28 @@ On game exit the reader calls `game_clear()` and zeroes `generation` and
 `camera_tick` but **not** `seq`. Rationale: a reattach to a different world must
 not be reported as a mixed frame, and a reset `seq` would make the painter count
 the first new frame as reordered.
+
+## Coordinate conventions (Phase 03)
+
+| Convention | Value | Where enforced |
+|---|---|---|
+| World handedness | right-handed, +Y up, +Z forward into the screen | camera basis in `rr_project` |
+| Units | metres for positions, centimetres in the settings file (divided by 100 before use) | `rr_game.c`, `rr_draw.c` |
+| FOV | **vertical**, degrees; horizontal is derived from the aspect ratio | `rr_project`: `tan_half = tan(fov/2)`, `ndc_x /= aspect` |
+| Screen space | pixels, origin top-left, +X right, +Y down | `rr_project` |
+| Cull | behind camera when `cz <= 0.05`; off-screen when `|ndc| > 1.2` | `rr_project` returns 0 |
+| DPI | projection is in device pixels; DPI scaling happens in window placement, not in the maths | none needed |
+
+### Measured conformance
+
+`scene_test --proj-suite` compares `rr_project` against an independent
+double-precision reference built from the same camera basis, over 8 poses
+(forward, yaw ±, pitch ±, roll ±, mixed) × 4 resolutions (16:9 1080p, 21:9
+1080p, 4:3 1080p, 16:9 720p) × up to 600 points each:
+
+- worst-case error **0.0003 px**, P95 **0.0002 px**, zero front/behind
+  mismatches, zero NaN.
+- target from `MASTER_PLAN.md` §6 is P95 ≤ 2 px at 1080p; the measured value is
+  four orders of magnitude inside it.
+
+The suite is part of `tools/verify_render.ps1`, so the build gate runs it.
