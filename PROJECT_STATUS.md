@@ -8,9 +8,7 @@
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
 **Active phase:** 00 (inventory and baseline)
-**Phase gate:** **PARTIALLY MET** — environment, scope, architecture, baseline,
-issue list and full setting inventory exist; privileged inventory and secrets
-scan still open
+**Phase gate:** **MET for inventory scope** — environment, scope, architecture, baseline, issue list (19 rows), full 161-setting inventory, privileged read-only inventory, secret scan and documentation contradictions recorded. No privileged code was executed; no live game test exists (not required by the gate).
 
 ## Current facts
 
@@ -25,9 +23,9 @@ scan still open
 - [x] Issue list opened: `docs/QA/ISSUES.md` (13 rows)
 - [x] Feature matrix populated: `FEATURE_MATRIX.md` — 161 settings, 15
       component rows, 2 dead switches, 31 settings without a UI control
-- [ ] Privileged inventory (read-only) not yet written as a file
-- [ ] Secret scan not yet run
-- [ ] Documentation contradiction list (README/BUILD/SINGLE_BUILD/PLAN) not yet
+- [x] Privileged inventory (read-only): `docs/QA/PRIVILEGED.md` — hashes, IOCTL surface, risk classes
+- [x] Secret scan: `docs/QA/SECRETS_SCAN.md` — no credential in tracked source
+- [x] Documentation contradictions itemised: `docs/QA/DOC_CONTRADICTIONS.md` (7 rows, each with file:line)
       itemised beyond `ISSUES.md` I-008
 
 ## Completed work with proof
@@ -52,12 +50,8 @@ scan still open
 
 ## Next 2 tasks (only)
 
-1. **00-D:** write `docs/QA/PRIVILEGED.md` inventory (driver, mapper, shipped
-   `.sys`/`.exe`), read-only, no execution; run a secret scan over the tree
-   without printing values.
-2. **00-E:** itemise documentation contradictions (`README.md` vs `BUILD.md` vs
-   `SINGLE_BUILD.md` vs `PLAN.md`) with file/line and a proposed canonical
-   source; close the Phase 00 gate.
+1. **Phase 01-A:** record the reproducible user-mode build + offline harness as the Phase 01 deliverable (commands already proven in `BASELINE.md`); state "no game, no driver, no network" in `BUILD.md`.
+2. **Phase 01-B:** add a non-interactive `--selftest` runner note and test the loader with an empty `1_run` (ISSUES I-013).
 
 ## Most recent session handoff
 

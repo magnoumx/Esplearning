@@ -25,3 +25,14 @@ Severity: P0 blocking, P1 major, P2 isolated, P3 cosmetic.
   after.
 - `SUSPECTED` means source reading suggests a defect that was **not** reproduced.
 - Never downgrade a status to make a phase gate pass.
+
+## Phase 00-D/E additions
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-014 | P2 | Two dead switches (`hk_silent`, `show_fps_warn`) | CONFIRMED | header-only references | remove or wire in Phase 06 |
+| I-015 | P1 | 31 settings have no `menu.html` control; PLAN 3.8 claims an `esp_font` slider that is absent | CONFIRMED | `FEATURE_MATRIX.md` §C, `DOC_CONTRADICTIONS.md` D-1 | Phase 06 UI pass |
+| I-016 | P2 | `SINGLE_BUILD.md` states wrong driver name/size and a combined mapper+overlay exe | CONFIRMED | D-2, D-3 | Phase 11 rewrite |
+| I-017 | P2 | Three identical `driver.sys` copies under different names in `1_run`/`3_src_driver` | CONFIRMED | `PRIVILEGED.md` hashes | Phase 11 packaging |
+| I-018 | P3 | 40+ mapper build artefacts (`.obj`, `.tlog`, `.ipdb`) checked in | CONFIRMED | `4_src_mapper/.../build/**` | Phase 11 cleanup |
+| I-019 | P2 | `vanta/` 5.7 GB ignored tree inside the repo folder | CONFIRMED | `.gitignore`, `du` | never package |
