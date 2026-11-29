@@ -36,3 +36,9 @@ Severity: P0 blocking, P1 major, P2 isolated, P3 cosmetic.
 | I-017 | P2 | Three identical `driver.sys` copies under different names in `1_run`/`3_src_driver` | CONFIRMED | `PRIVILEGED.md` hashes | Phase 11 packaging |
 | I-018 | P3 | 40+ mapper build artefacts (`.obj`, `.tlog`, `.ipdb`) checked in | CONFIRMED | `4_src_mapper/.../build/**` | Phase 11 cleanup |
 | I-019 | P2 | `vanta/` 5.7 GB ignored tree inside the repo folder | CONFIRMED | `.gitignore`, `du` | never package |
+
+## Phase 08 addition
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-020 | P1 | Four `RR_OFF_*` macros in the "generated" header have no JSON provenance; one is used by live code | CONFIRMED | `tools/check_offsets.py`, `offsets/allowlist.txt` | obtain the dump or remove the readers; allowlist keeps it visible |

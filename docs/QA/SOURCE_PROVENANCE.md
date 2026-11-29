@@ -34,3 +34,36 @@ not prove the game uses the same convention (that needs the owned-arena phase).
 
 Rob Run / Unity internals are third-party. Under `MASTER_PLAN.md` §1.5 they stay
 BLOCKED for *new* derivation; existing values are inventory only.
+
+## Phase 08 — machine-checked consistency
+
+`tools/check_offsets.py` compares the generated header with its JSON:
+
+| Rule | Result at `00a0525` |
+|---|---|
+| 49 JSON fields present in the header with the same value | 49/49 pass |
+| GameAssembly SHA-256 and metadata version in the header | match |
+| Header macros with a JSON record | 49 of 53 |
+| Header macros without any provenance | **4**, allowlisted in `offsets/allowlist.txt` |
+
+The four unprovenanced macros are hand-added to a file whose first line says
+"GENERATED ... Do not edit":
+
+| Macro | Value | Used by |
+|---|---|---|
+| `RR_OFF_WORLD_VEHICLES` | 0x60 | `rr_game.c:7236` — **live code** |
+| `RR_OFF_VWORLD_PARTIES` | — | no reader found |
+| `RR_OFF_PARTIES_BY_ENTITY` | — | no reader found |
+| `RR_OFF_PARTY_ENTITIES` | 0x10 | no reader found |
+
+Recorded as ISSUES I-020. They cannot be verified without the original dump, so
+the allowlist documents them instead of pretending they are proven. Any **new**
+unprovenanced macro fails the check.
+
+## What remains BLOCKED
+
+The generator needs `types.csv`, `fields.csv`, `methods.csv`, `manifest.json`
+and the matching `GameAssembly.dll` (dump path in the JSON header:
+`C:\Users\hgjk\VantaLab\dumpcsv`). None of those inputs is in the repository, so
+the JSON itself cannot be regenerated or re-verified here. Third-party internals
+stay BLOCKED per `MASTER_PLAN.md` §1.5.

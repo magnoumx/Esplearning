@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 06 (settings contract) — pure layer verified; WebView2 transport NOT_TESTED; Phase 07 next
-**Phase gate:** Phases 00-06 MET for the settings layer (161 keys, 0 drift); WebView2 transport untested
+**Active phase:** 07-08 done; 09 BLOCKED (no UE project); 10 partially measured; Phase 11 next
+**Phase gate:** 00-08 MET (07 lifecycle 20/20, 08 offsets checked with 4 documented gaps); 09 BLOCKED; 10 partial
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 07-A:** inventory threads, locks and shutdown paths in the overlay; list every worker and what owns it.
-2. **Phase 07-B:** run start/stop cycles of `--selftest` and `--demo` to look for leaked handles or crashes, and record the results.
+1. **Phase 11-A:** test the loader with a stale/empty `1_run` to confirm or refute ISSUES I-013, and document the packaging chain and checksums.
+2. **Phase 12-A:** audit every FEATURE_MATRIX row against its evidence class and write the release report.
 
 ## Most recent session handoff
 
