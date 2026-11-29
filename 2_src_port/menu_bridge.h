@@ -192,6 +192,13 @@ extern "C" {
     X(hk_silent, 0x71, 1, 254) \
     X(aa_deadzone, 2, 0, 40) \
     X(aa_prediction, 1, 0, 1) \
+    X(text_outline8, 1, 0, 1) \
+    X(triggerbot_on, 0, 0, 1) \
+    X(trigger_key, 0x05, 1, 254) \
+    X(trigger_delay_ms, 60, 0, 500) \
+    X(trigger_fov_px, 60, 4, 800) \
+    X(trigger_hit_chance, 100, 1, 100) \
+    X(trigger_hold, 0, 0, 1) \
     X(aa_target_soldier, 1, 0, 1) \
     X(aa_target_prisoner, 1, 0, 1) \
     X(aa_target_citizen, 0, 0, 1) \

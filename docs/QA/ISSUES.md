@@ -42,3 +42,11 @@ Severity: P0 blocking, P1 major, P2 isolated, P3 cosmetic.
 | ID | Sev | Area | Status | Evidence | Next action |
 |---|---|---|---|---|---|
 | I-020 | P1 | Four `RR_OFF_*` macros in the "generated" header have no JSON provenance; one is used by live code | CONFIRMED | `tools/check_offsets.py`, `offsets/allowlist.txt` | obtain the dump or remove the readers; allowlist keeps it visible |
+
+## Phase 09 — I-020 resolved
+
+`RR_OFF_WORLD_VEHICLES` (0x60), `RR_OFF_VWORLD_PARTIES` (0x28),
+`RR_OFF_PARTIES_BY_ENTITY` (0x18) and `RR_OFF_PARTY_ENTITIES` (0x10) were
+resolved from the VantaLab dump (`fields.csv`, metadata 39) and added to
+`FIELD_SPEC` and `offsets/robrun_offsets.json` with a provenance note.
+`offsets/allowlist.txt` is empty; `check_offsets.py` reports 53/53.

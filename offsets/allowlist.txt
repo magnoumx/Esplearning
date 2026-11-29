@@ -1,9 +1,4 @@
 # Offsets present in the generated header but absent from the JSON.
-# Each needs a provenance entry before it can be trusted; see docs/QA/ISSUES.md
-# I-020. Keep this list short and shrinking.
-#
-# name : reason
-RR_OFF_WORLD_VEHICLES    : hand-added; used by rr_game.c:7236; no JSON record
-RR_OFF_VWORLD_PARTIES    : hand-added; no reader found in Phase 00 inventory
-RR_OFF_PARTIES_BY_ENTITY : hand-added; no reader found in Phase 00 inventory
-RR_OFF_PARTY_ENTITIES    : hand-added; no reader found in Phase 00 inventory
+# Empty at 2026-11-30: the four former entries were resolved from the
+# VantaLab dumpcsv (fields.csv, metadata 39) and added to FIELD_SPEC.
+# Add a line only with a reason and an ISSUES.md entry.

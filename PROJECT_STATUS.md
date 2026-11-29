@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 11-12 done; Phases 00-08 + 11-12 complete, 09 BLOCKED, 10 partial
-**Phase gate:** 00-08, 11-12 MET with documented gaps; 09 BLOCKED (no UE project); 10 PARTIAL
+**Active phase:** 09 (live RobRun only) — plan written; triggerbot + 8-way outline built; I-020 resolved
+**Phase gate:** 00-08, 11-12 MET; 09 open on live validation (owner runs RobRun); 10 PARTIAL
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Owner decision:** supply the Unreal arena or accept Phase 09 as BLOCKED permanently.
-2. **Owner decision:** resolve I-020 (4 offsets without provenance) by supplying the dump or removing the readers.
+1. **Owner live check:** run RobRun, enable Triggerbot (keybind default V, adjust in Aim page), confirm it fires only on visible targets and respects delay/FOV/hit chance; then 8-way outline readability.
+2. **WP-02/WP-04:** implement no camera/optics shake and the friend whitelist (settings + logic + menu), then live check.
 
 ## Most recent session handoff
 

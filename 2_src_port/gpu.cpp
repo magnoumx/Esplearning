@@ -241,6 +241,7 @@ static int make_format(float px) {
 static uint64_t g_digest = 1469598103934665603ULL;
 static uint32_t g_digest_cmds = 0;
 static int      g_digest_on = 0;
+static int      g_outline_ways = 8;   /* halo directions: 2, 4 or 8 */
 static ID3D11Texture2D* g_back = NULL;   /* current frame back buffer */
 static FILE*    g_dump = NULL;
 static uint32_t g_digest_kinds[12];
@@ -369,10 +370,21 @@ static void text_run(float x, float y, const wchar_t* s, int n, RGBA c, int flag
         RGBA halo = 0xC0000000u;
         ID2D1SolidColorBrush* hb = brush_for(halo);
         if (hb) {
-            static const float ox[2] = { -1.0f, 1.0f };
-            static const float oy[2] = { -1.0f, 1.0f };
-            for (int i = 0; i < 2; i++) {
-                g_d2dc->DrawTextLayout(D2D1::Point2F(rc.left + ox[i], rc.top + oy[i]),
+            /* Halo directions: 8 gives a full ring, 4 a cross, 2 diagonals.
+             * The count is a settings switch because the halo is the expensive
+             * half of every label (see Phase 7 measurements).
+             */
+            static const float dirs8[8][2] = {
+                { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 },
+                { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 }
+            };
+            static const float dirs4[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+            static const float dirs2[2][2] = { { -1, -1 }, { 1, 1 } };
+            const float (*dirs)[2] = g_outline_ways >= 8 ? dirs8 :
+                                     g_outline_ways >= 4 ? dirs4 : dirs2;
+            int n = g_outline_ways >= 8 ? 8 : g_outline_ways >= 4 ? 4 : 2;
+            for (int i = 0; i < n; i++) {
+                g_d2dc->DrawTextLayout(D2D1::Point2F(rc.left + dirs[i][0], rc.top + dirs[i][1]),
                                        lay, hb, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
         }
@@ -456,6 +468,8 @@ float r_text_width(const char* utf8) {
 }
 
 /* Primitives. */
+
+void gpu_set_text_outline(int ways) { g_outline_ways = (ways >= 8) ? 8 : (ways >= 4 ? 4 : 2); }
 
 void gpu_pen(RGBA c, float width) {
     g_pen_col = c;

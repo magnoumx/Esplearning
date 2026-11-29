@@ -805,6 +805,98 @@ static int aa_clear_path(RR_V3 start, RR_V3 end) {
     return rr_los_check(start,end)==RR_LOS_CLEAR;
 }
 
+
+/* Triggerbot: fire when a visible hitbox is under the crosshair.
+ *
+ * Deliberately independent of aim assist: it reads the same render snapshot and
+ * camera, projects the chosen bone of every candidate, keeps the nearest one
+ * inside trigger_fov_px of the centre, optionally requires a clear line of
+ * sight (rr_los), then taps the left button after trigger_delay_ms. Hold mode
+ * keeps the button down while the condition stays true.
+ */
+static DWORD g_trigger_armed_at;
+static int   g_trigger_firing;
+
+static void trigger_release(void) {
+    if (!g_trigger_firing) return;
+    INPUT up;
+    memset(&up, 0, sizeof up);
+    up.type = INPUT_MOUSE;
+    up.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(1, &up, sizeof up);
+    g_trigger_firing = 0;
+    g_trigger_armed_at = 0;
+}
+
+static void trigger_tick(void) {
+    BR_Config* b = br_get();
+    if (!b->triggerbot_on || !b->enabled || b->menu_open || !game_focused() ||
+        !(GetAsyncKeyState((int)b->trigger_key) & 0x8000) ||
+        (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        trigger_release();
+        g_trigger_armed_at = 0;
+        return;
+    }
+    if (!g_rcam.valid || g_nrender <= 0) { trigger_release(); return; }
+
+    int vw = g_sw, vh = g_sh;
+    if (vw < 16 || vh < 16) { trigger_release(); return; }
+    float cx = (float)vw * 0.5f, cy = (float)vh * 0.5f;
+    float fov = (float)(b->trigger_fov_px > 0 ? b->trigger_fov_px : 60);
+
+    int best = -1;
+    float best_d = fov * fov;
+    RR_V3 best_point = { 0 };
+    for (int i = 0; i < g_nrender; ++i) {
+        const RR_PLAYER* p = &g_render[i];
+        if (!p->valid || p->local || p->is_loot || p->is_vehicle) continue;
+        if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
+        RR_V3 point;
+        if (!rr_aim_visible_point(p, b->aa_bone, &g_rcam, vw, vh, &point,
+                                  b->aa_los_on ? aa_clear_path : 0)) continue;
+        float sx, sy;
+        if (!game_w2s(&g_rcam, &point, vw, vh, &sx, &sy)) continue;
+        float dx = sx - cx, dy = sy - cy;
+        float d = dx * dx + dy * dy;
+        if (d > best_d) continue;
+        best = i; best_d = d; best_point = point;
+    }
+    if (best < 0) { trigger_release(); g_trigger_armed_at = 0; return; }
+
+    DWORD now = timeGetTime();
+    if (!g_trigger_armed_at) g_trigger_armed_at = now ? now : 1;
+    if ((int)(now - g_trigger_armed_at) < b->trigger_delay_ms) return;
+
+    /* Hit chance: a share of attempts fire, the rest do nothing, so the rhythm
+     * does not look mechanical.
+     */
+    if (b->trigger_hit_chance < 100) {
+        static unsigned seed = 0x9E3779B9u;
+        seed = seed * 1103515245u + 12345u;
+        if ((int)((seed >> 16) % 100) >= b->trigger_hit_chance) return;
+    }
+
+    if (!g_trigger_firing) {
+        INPUT down;
+        memset(&down, 0, sizeof down);
+        down.type = INPUT_MOUSE;
+        down.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        SendInput(1, &down, sizeof down);
+        g_trigger_firing = 1;
+        hklogf("trigger: fire dist=%.1f fov=%.0f", g_render[best].dist, fov);
+        if (!b->trigger_hold) {
+            INPUT up;
+            memset(&up, 0, sizeof up);
+            up.type = INPUT_MOUSE;
+            up.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            SendInput(1, &up, sizeof up);
+            g_trigger_firing = 0;
+            g_trigger_armed_at = 0;
+        }
+    }
+    (void)best_point;
+}
+
 static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
     static unsigned last_snapshot;
     static DWORD last_update;
@@ -1433,6 +1525,7 @@ static DWORD WINAPI RenderThread(LPVOID p) {
 
         /* Demo mode must not generate mouse input from synthetic targets. */
         if (!g_demo) { __try { aa_tick(snapshot_seq, snapshot_at); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in aa_tick"); } }
+        if (!g_demo) { __try { trigger_tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in trigger_tick"); } }
 
         /* Skip presenting an unchanged frame to reduce compositor work and leave
          * more time for window input and the WebView2 menu.

@@ -301,6 +301,34 @@
       "class": "HealthModel",
       "field": "_maxAmount",
       "declaration": "private readonly int _maxAmount"
+    },
+    "RR_OFF_WORLD_VEHICLES": {
+      "value": 96,
+      "class": "WorldModel",
+      "field": "Vehicles",
+      "declaration": "private readonly VehiclesWorldModel <Vehicles>k__BackingField",
+      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
+    },
+    "RR_OFF_VWORLD_PARTIES": {
+      "value": 40,
+      "class": "VehiclesWorldModel",
+      "field": "_parties",
+      "declaration": "private readonly IParties _parties",
+      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
+    },
+    "RR_OFF_PARTIES_BY_ENTITY": {
+      "value": 24,
+      "class": "Parties",
+      "field": "_partiesByEntity",
+      "declaration": "private readonly Dictionary<int, PartyModel> _partiesByEntity",
+      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
+    },
+    "RR_OFF_PARTY_ENTITIES": {
+      "value": 16,
+      "class": "PartyModel",
+      "field": "_entities",
+      "declaration": "private readonly HashSet<int> _entities",
+      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
     }
   },
   "missing": [],

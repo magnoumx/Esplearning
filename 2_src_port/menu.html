@@ -642,6 +642,7 @@ body[data-preview="1"] #preview{display:inline-block}
               <label class="srow"><span class="top"><span>Name range</span><output></output></span><input type="range" min="0" max="2000" step="10" value="60" data-key="name_distance" data-scale="100" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Weapon range</span><output></output></span><input type="range" min="0" max="2000" step="10" value="40" data-key="detail_distance" data-scale="100" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Line width</span><output></output></span><input type="range" min="1" max="4" step="1" value="1" data-key="line_w" data-unit=" px"></label>
+              <label class="row"><span>8-way text outline<small>Full halo ring; off uses 2 diagonal passes</small></span><input type="checkbox" data-key="text_outline8" checked><i class="sw"></i></label>
             </div>
           </article>
         </div>
@@ -875,6 +876,11 @@ body[data-preview="1"] #preview{display:inline-block}
               <label class="srow"><span class="top"><span>Deadzone<small>Rest inside this radius</small></span><output></output></span><input type="range" min="0" max="40" step="1" value="2" data-key="aa_deadzone" data-unit=" px"></label>
               <label class="row"><span>Prediction<small>Lead a moving target</small></span><input type="checkbox" data-key="aa_prediction" checked><i class="sw"></i></label>
               <label class="row"><span>Target line<small>Centre to the picked joint</small></span><input type="checkbox" data-key="show_aim_line" checked><i class="sw"></i></label>
+              <label class="row"><span>Triggerbot<small>Fires when a visible hitbox is under the crosshair</small></span><input type="checkbox" data-key="triggerbot_on"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Trigger delay</span><output></output></span><input type="range" min="0" max="500" step="5" value="60" data-key="trigger_delay_ms" data-unit=" ms"></label>
+              <label class="srow"><span class="top"><span>Trigger FOV</span><output></output></span><input type="range" min="4" max="800" step="2" value="60" data-key="trigger_fov_px" data-unit=" px"></label>
+              <label class="srow"><span class="top"><span>Trigger hit chance</span><output></output></span><input type="range" min="1" max="100" step="1" value="100" data-key="trigger_hit_chance" data-unit=" %"></label>
+              <label class="row"><span>Trigger hold<small>Keep firing while the target stays</small></span><input type="checkbox" data-key="trigger_hold"><i class="sw"></i></label>
             </div>
           </article>
           <article class="card">
@@ -1426,22 +1432,44 @@ function chooseKey(key) {
   binding = null;
   paintKey();
 }
-if ($("bind")) $("bind").addEventListener("click", () => { binding = binding === "aa_key" ? null : "aa_key"; paintKey(); });
+if ($("bind")) $("bind").addEventListener("click", () => armBind("aa_key"));
 for (const button of bindButtons) {
-  button.addEventListener("click", () => {
-    binding = binding === button.dataset.bind ? null : button.dataset.bind;
-    paintKey();
-  });
+  button.addEventListener("click", () => armBind(button.dataset.bind));
 }
 window.addEventListener("keydown", event => {
   if (!binding) return;
   event.preventDefault();
   event.stopPropagation();
-  if (event.key === "Escape") { binding = null; paintKey(); }
-  else if (event.keyCode) chooseKey(event.keyCode);
+  if (event.key === "Escape") { binding = null; paintKey(); return; }
+  if (!event.keyCode) return;
+  /* The pressed key must also be honoured when it is Enter or Space: those
+   * would otherwise re-activate the focused button and re-arm the binding,
+   * which is why the field kept showing the previous key ("Mouse 4").
+   */
+  event.preventDefault();
+  const chosen = event.keyCode;
+  const field = binding;
+  binding = null;
+  paintKey();
+  if (document.activeElement && document.activeElement.blur)
+      document.activeElement.blur();
+  if (field === "aa_key") { aimKey = chosen; send("set:aa_key:" + chosen + ":" + (++writeSeq)); }
+  else { bindValues[field] = chosen; send("set:" + field + ":" + chosen + ":" + (++writeSeq)); }
+  paintKey();
 }, true);
+/* Guard: the click that ARMS a bind must not also select a mouse button, which
+ * is why the field kept showing the mouse key you clicked with instead of the
+ * key you pressed.
+ */
+let bindArmedAt = 0;
+function armBind(name) {
+  binding = binding === name ? null : name;
+  bindArmedAt = performance.now();
+  paintKey();
+}
 window.addEventListener("mousedown", event => {
   if (!binding) return;
+  if (performance.now() - bindArmedAt < 250) return;   /* the arming click */
   const key = [1, 4, 2, 5, 6][event.button];
   if (key) { event.preventDefault(); chooseKey(key); }
 }, true);

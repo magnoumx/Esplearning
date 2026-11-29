@@ -97,6 +97,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
     if (!arr || !cam || !cam->valid || n < 0) n = 0;
 
     float line_w = (float)(b->line_w < 1 ? 1 : (b->line_w > 4 ? 4 : b->line_w));
+    gpu_set_text_outline(b->text_outline8 ? 8 : 2);
     if (vw < 16 || vh < 16) return;
     if (n > RR_MAX_PLAYERS) n = RR_MAX_PLAYERS;
 

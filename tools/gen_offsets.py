@@ -27,6 +27,10 @@ FIELD_SPEC = [
     ("RR_OFF_WORLD_ENTITIES",       "WorldModel",              "WorldEntitiesModel"),
     ("RR_OFF_WEM_BATTLE_CHARS",     "WorldEntitiesModel",      "_battleCharacters"),
     ("RR_OFF_WEM_VEHICLES",         "WorldEntitiesModel",      "_vehicles"),
+    ("RR_OFF_WORLD_VEHICLES",       "WorldModel",              "Vehicles"),
+    ("RR_OFF_VWORLD_PARTIES",       "VehiclesWorldModel",      "_parties"),
+    ("RR_OFF_PARTIES_BY_ENTITY",    "Parties",                 "_partiesByEntity"),
+    ("RR_OFF_PARTY_ENTITIES",       "PartyModel",              "_entities"),
     # Character model.
     ("RR_OFF_CHAR_ID",              "BattleCharacterModel",    "Id"),
     ("RR_OFF_CHAR_DATA",            "BattleCharacterModel",    "Data"),

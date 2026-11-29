@@ -48,6 +48,7 @@ int      gpu_capture(const char* path);   /* PNG of the current back buffer */  
 
 void gpu_pen(RGBA c, float width);
 void gpu_font(float px);     /* text size for the next r_text calls */
+void gpu_set_text_outline(int ways);   /* halo directions: 2, 4 or 8 */
 
 /* Primitives (screen space, pixels). */
 void r_line(float x1, float y1, float x2, float y2);

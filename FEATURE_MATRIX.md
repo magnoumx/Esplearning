@@ -237,3 +237,11 @@ The 161 settings rows remain NOT_TESTED individually: what is verified is the
 *contract* every one of them shares (clamping, round-trip, master propagation,
 unknown-key rejection) via `--ui-test`, not the visual effect of each switch in
 a running game.
+
+## F. Phase 09 additions (built, live validation pending)
+
+| Feature | State | Where | Live acceptance |
+|---|---|---|---|
+| Triggerbot (delay, FOV, hit chance, hold, LoS) | IMPLEMENTED, NOT_TESTED live | `rr_esp.c:trigger_tick`, settings `trigger_*` | fires only on a visible hitbox under the crosshair |
+| 8-way text outline | IMPLEMENTED, offline goldens updated | `gpu.cpp:gpu_set_text_outline`, `text_outline8` | labels readable over bright surfaces |
+| Offset provenance (I-020) | RESOLVED | `offsets/robrun_offsets.json`, `tools/gen_offsets.py` | — |
