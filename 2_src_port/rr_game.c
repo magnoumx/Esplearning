@@ -26,6 +26,7 @@
 #include "rr_game.h"
 #include "rr_threads.h"
 #include "rr_frame.h"
+#include "rr_render.h"
 #include "rr_rig_map.h"
 #include "robrun_offsets.h"
 #include "robrun_sdk_offsets.h"

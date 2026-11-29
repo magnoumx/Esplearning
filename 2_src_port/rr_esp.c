@@ -1797,7 +1797,12 @@ static void check(int cond, const char* what) {
  * label as zero and place it somewhere else, which is a different image and a
  * different digest.
  */
-void br_render_digest_set_dump(const char* path);
+/* Declared where they are defined: render/rr_test_config.c. */
+void     br_render_digest_set_dump(const char* path);
+void     br_render_test_defaults(BR_Config* b);
+void     br_render_test_isolate(BR_Config* b, const char* component);
+int      br_render_digest_case(const char* component, int scene, int ticks,
+                               int w, int h, uint64_t* digest, uint32_t* cmds);
 static int render_digest_selftest(void) {
     const int W = 1920, H = 1080;
     /* Expected values are the same table the build gate checks. They agree
