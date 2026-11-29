@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
     int paced = 0;
     int frame_test = 0;
     int proj_suite = 0;
+    int motion_suite = 0;
     int gen_switch = 0;
     uint64_t gen_val = 1;
     for (int i = 1; i < argc; ++i) {
@@ -111,6 +112,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--paced")) paced = 1;
         else if (!strcmp(a, "--frame-test")) frame_test = 1;
         else if (!strcmp(a, "--proj-suite")) proj_suite = 1;
+        else if (!strcmp(a, "--motion-suite")) motion_suite = 1;
         else if (!strncmp(a, "--gen-switch=", 13)) gen_switch = atoi(a + 13);
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
         else if (!strncmp(a, "--csv=", 6)) csv = a + 6;
@@ -164,6 +166,60 @@ int main(int argc, char** argv) {
     if (only) rr_stub_isolation(only);
     gpu_text_cache_enable(no_text_cache ? 0 : 1);
 
+
+
+    /* Phase 04: motion continuity. Deterministic scenes must not produce NaN,
+     * a body shorter than 0.5 m or taller than 2.5 m, or a bone that jumps more
+     * than 1 m between ticks - except the teleport scene, where exactly one
+     * jump is intended and must be detected rather than smoothed away.
+     */
+    if (motion_suite) {
+        static const struct { SCENE_ID id; int expects_jump; } scenes[] = {
+            { SCENE_STAND, 0 }, { SCENE_WALK, 0 }, { SCENE_RUN, 0 },
+            { SCENE_JUMP, 0 }, { SCENE_CROUCH, 0 }, { SCENE_ROTATE, 0 },
+            { SCENE_TELEPORT, 1 }, { SCENE_POSE_GAP, 1 },
+        };
+        int fail = 0;
+        printf("%-9s %6s %10s %10s %8s %8s\n", "scene", "nan", "max_bone", "max_body", "jumps", "verdict");
+        for (int si = 0; si < (int)(sizeof scenes / sizeof scenes[0]); ++si) {
+            /* Static: RR_PLAYER[RR_MAX_PLAYERS] overflows a 1 MB stack. */
+            static RR_PLAYER prev[RR_MAX_PLAYERS];
+            int prev_n = 0;
+            memset(prev, 0, sizeof prev);
+            int nan = 0, jumps = 0;
+            double max_bone = 0.0, max_body_err = 0.0;
+            for (uint32_t tick = 0; tick < 120; ++tick) {
+                static RR_PLAYER players[RR_MAX_PLAYERS];
+                RR_CAMERA cam;
+                SCENE_INPUT in = { 0 };
+                in.id = scenes[si].id; in.tick = tick; in.fps = 60; in.fov = 70.0f;
+                in.width = 1920; in.height = 1080;
+                int n = scene_build(&in, players, RR_MAX_PLAYERS, &cam);
+                for (int i = 0; i < n; ++i) {
+                    const RR_PLAYER* p = &players[i];
+                    if (!isfinite(p->pos.x) || !isfinite(p->pos.y) || !isfinite(p->pos.z) ||
+                        !isfinite(p->head.x) || !isfinite(p->head.y) || !isfinite(p->head.z)) { ++nan; continue; }
+                    double body = fabs((double)p->head.y - p->pos.y);
+                    if (body < 0.5 || body > 2.5) { double e = body < 0.5 ? 0.5 - body : body - 2.5; if (e > max_body_err) max_body_err = e; }
+                    if (tick > 0 && i < prev_n && prev[i].valid && p->valid) {
+                        double d = sqrt(pow(p->pos.x - prev[i].pos.x, 2) + pow(p->pos.y - prev[i].pos.y, 2) + pow(p->pos.z - prev[i].pos.z, 2));
+                        if (d > 1.0) ++jumps;
+                        if (d > max_bone) max_bone = d;
+                    }
+                }
+                memcpy(prev, players, sizeof(RR_PLAYER) * (size_t)n);
+                prev_n = n;
+            }
+            int ok;
+            if (scenes[si].expects_jump) ok = (nan == 0) && (max_body_err == 0.0) && (jumps >= 1);
+            else ok = (nan == 0) && (max_body_err == 0.0) && (jumps == 0);
+            if (!ok) ++fail;
+            printf("%-9s %6d %10.4f %10.4f %8d %8s\n", scene_name(scenes[si].id), nan,
+                   max_bone, max_body_err, jumps, ok ? "OK" : "FAIL");
+        }
+        printf("RESULT %s\n", fail == 0 ? "OK" : "FAIL");
+        return fail == 0 ? 0 : 1;
+    }
 
     /* Phase 03: projection against an independent double-precision reference.
      * The production function works in float; the reference works in double

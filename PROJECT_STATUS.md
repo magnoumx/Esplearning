@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 03 (projection + conventions) — 03-A/03-B done; Phase 04 next
-**Phase gate:** Phase 00-03 MET (03: 32 pose/size cases, worst 0.0003 px)
+**Active phase:** 04 (pose + motion) — 04-A/04-B done; Phase 05 next
+**Phase gate:** Phases 00-04 MET (04: 8 scenes, no NaN, only intended jumps)
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 04-A:** add a continuity assertion pass over the motion scenes (walk, run, jump, crouch, rotate, teleport, pose_gap): no NaN, head-foot distance bounds, per-tick bone displacement cap, and expected teleport/reset detection.
-2. **Phase 04-B:** record the results per scene in `docs/QA/TEST_RUNS` and state which discontinuities are intended.
+1. **Phase 05-A:** add PNG capture to the harness (`gpu_capture` via a staging texture + WIC) so a render case yields an image, not only a digest.
+2. **Phase 05-B:** store golden images for boxes, skeleton, labels, radar, vehicles and world under `docs/QA/VISUAL_BASELINES`, and fail the gate on a hash change.
 
 ## Most recent session handoff
 

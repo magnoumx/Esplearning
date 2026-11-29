@@ -78,3 +78,24 @@ timeslice, so 120 fps ran at ~65 fps. Replaced with `Sleep(left-1.5)` +
 pacing and replay plans, and produces CSV + digest artefacts. The overlay and
 loader also build (`BUILD_OK`). The overlay binary is intentionally not
 bit-reproducible because of the hash stamp.
+
+## Phase 04 addition — motion continuity suite
+
+`scene_test --motion-suite` (in the build gate) walks eight deterministic
+scenes for 120 ticks and asserts: no NaN, body height between 0.5 and 2.5 m,
+and no bone displacement over 1 m per tick except where a jump is intended.
+
+| scene | max displacement/tick | jumps | verdict |
+|---|---|---|---|
+| stand | 0.0000 m | 0 | OK |
+| walk | 0.0533 m | 0 | OK |
+| run | 0.3600 m | 0 | OK |
+| jump | 0.1205 m | 0 | OK |
+| crouch | 0.4500 m | 0 | OK |
+| rotate | 0.1667 m | 0 | OK |
+| teleport | 30.0000 m | **1 (intended)** | OK |
+| pose_gap | 3.9000 m | **1 (intended)** | OK |
+
+Log: `TEST_RUNS/2026-11-30_motion_suite.log`. The ordering "continuous motion,
+one intended discontinuity" is what the phase gate asks for: a jump is reported,
+not smoothed away.

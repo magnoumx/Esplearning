@@ -62,7 +62,7 @@ foreach ($row in $rows) {
 # The two arithmetic suites are part of the same gate: projection equivalence
 # and the time windows. They print RESULT OK / FAIL, so one command covers all
 # three checks the renderer and the reader depend on.
-foreach ($suite in @('--proj-test', '--proj-suite', '--pose-test', '--frame-test')) {
+foreach ($suite in @('--proj-test', '--proj-suite', '--pose-test', '--frame-test', '--motion-suite')) {
     $lines = & $exe $suite 2>&1
     $verdict = ($lines | Select-String '^RESULT ').Line
     $ok = $verdict -match 'RESULT OK'
