@@ -93,6 +93,7 @@ int main(int argc, char** argv) {
     int width = 1920, height = 1080;
     const char* csv = NULL;
     const char* only = NULL;
+    const char* png_dir = NULL;
     int proj_test = 0;
     int pose_test = 0;
     int digest = 0;
@@ -113,6 +114,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--frame-test")) frame_test = 1;
         else if (!strcmp(a, "--proj-suite")) proj_suite = 1;
         else if (!strcmp(a, "--motion-suite")) motion_suite = 1;
+        else if (!strncmp(a, "--png=", 6)) png_dir = a + 6;
         else if (!strncmp(a, "--gen-switch=", 13)) gen_switch = atoi(a + 13);
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
         else if (!strncmp(a, "--csv=", 6)) csv = a + 6;
@@ -366,6 +368,8 @@ int main(int argc, char** argv) {
      * harness and the binary cannot disagree about what a case is.
      */
     if (digest) {
+        extern void br_render_digest_set_png(const char* dir);
+        if (png_dir) br_render_digest_set_png(png_dir);
         extern int br_render_digest_case(const char* component, int scene, int ticks,
                                          int w, int h, uint64_t* digest, uint32_t* cmds);
         uint64_t d = 0; uint32_t c = 0;

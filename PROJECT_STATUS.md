@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 04 (pose + motion) — 04-A/04-B done; Phase 05 next
-**Phase gate:** Phases 00-04 MET (04: 8 scenes, no NaN, only intended jumps)
+**Active phase:** 05 (renderer + goldens) — 05-A/05-B done; device resize pending; Phase 06 next
+**Phase gate:** Phases 00-05 MET for the synthetic renderer (05: 10 goldens, failure path proven); device-loss/resize not covered
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 05-A:** add PNG capture to the harness (`gpu_capture` via a staging texture + WIC) so a render case yields an image, not only a digest.
-2. **Phase 05-B:** store golden images for boxes, skeleton, labels, radar, vehicles and world under `docs/QA/VISUAL_BASELINES`, and fail the gate on a hash change.
+1. **Phase 06-A:** enumerate the WebView2 message contract (`ack`, `state`, `state!`, `get:`) and add a headless round-trip test that drives the bridge without a visible window.
+2. **Phase 06-B:** test rapid toggle sequencing, malformed messages and reload behaviour; record ack latency.
 
 ## Most recent session handoff
 

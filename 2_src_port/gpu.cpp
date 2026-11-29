@@ -15,6 +15,7 @@
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <d2d1_1.h>
+#include <wincodec.h>
 #include <d2d1helper.h>
 #include <dwrite_3.h>
 #include <dcomp.h>
@@ -240,6 +241,7 @@ static int make_format(float px) {
 static uint64_t g_digest = 1469598103934665603ULL;
 static uint32_t g_digest_cmds = 0;
 static int      g_digest_on = 0;
+static ID3D11Texture2D* g_back = NULL;   /* current frame back buffer */
 static FILE*    g_dump = NULL;
 static uint32_t g_digest_kinds[12];
 
@@ -765,6 +767,10 @@ static int create_swap(void) {
 
 int gpu_init(HWND hwnd, int w, int h) {
     g_hwnd = hwnd; g_w = w; g_h = h;
+    /* WIC (PNG capture) needs COM on this thread; WebView2 does it in the
+     * overlay, but the offline harness has no WebView2.
+     */
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
     D3D_FEATURE_LEVEL lv[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
                                D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
@@ -807,6 +813,72 @@ int gpu_init(HWND hwnd, int w, int h) {
 }
 
 int gpu_ready(void) { return g_ready; }
+
+
+/* ---- PNG capture --------------------------------------------------------
+ * Copies the current back buffer to a staging texture and encodes it as PNG.
+ * Used by the visual golden tests: the digest proves the command stream, this
+ * proves what it rasterised. Call between draw and present.
+ */
+int gpu_capture(const char* path) {
+    if (!g_dev || !g_ctx || !g_back || !path) return 0;
+    /* Flush the D2D batch first: until EndDraw the commands are still queued
+     * and the back buffer holds only the clear colour. This was the first
+     * capture bug - every image hashed the same empty surface.
+     */
+    if (g_batch) {
+        g_d2dc->SetTarget(NULL);
+        g_d2dc->EndDraw();
+        g_batch = 0;
+    }
+    D3D11_TEXTURE2D_DESC d;
+    g_back->GetDesc(&d);
+    D3D11_TEXTURE2D_DESC sd = d;
+    sd.Usage = D3D11_USAGE_STAGING;
+    sd.BindFlags = 0;
+    sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    sd.MiscFlags = 0;
+    sd.SampleDesc.Count = 1;
+    sd.SampleDesc.Quality = 0;
+    ID3D11Texture2D* staging = NULL;
+    if (FAILED(g_dev->CreateTexture2D(&sd, NULL, &staging)) || !staging) return 0;
+    g_ctx->CopyResource(staging, g_back);
+    D3D11_MAPPED_SUBRESOURCE m = {};
+    if (FAILED(g_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &m))) { staging->Release(); return 0; }
+
+    IWICImagingFactory* wic = NULL;
+    IWICStream* stream = NULL;
+    IWICBitmapEncoder* enc = NULL;
+    IWICBitmapFrameEncode* frame = NULL;
+    int ok = 0;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(&wic)))) {
+        wchar_t wpath[MAX_PATH];
+        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_PATH);
+        if (SUCCEEDED(wic->CreateStream(&stream)) &&
+            SUCCEEDED(stream->InitializeFromFilename(wpath, GENERIC_WRITE)) &&
+            SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, NULL, &enc)) &&
+            SUCCEEDED(enc->Initialize(stream, WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(enc->CreateNewFrame(&frame, NULL)) &&
+            SUCCEEDED(frame->Initialize(NULL)) &&
+            SUCCEEDED(frame->SetSize(d.Width, d.Height))) {
+            WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
+            if (SUCCEEDED(frame->SetPixelFormat(&fmt)) &&
+                SUCCEEDED(frame->WritePixels(d.Height, m.RowPitch,
+                                             m.RowPitch * d.Height,
+                                             (BYTE*)m.pData)) &&
+                SUCCEEDED(frame->Commit()) &&
+                SUCCEEDED(enc->Commit())) ok = 1;
+        }
+    }
+    if (frame) frame->Release();
+    if (enc) enc->Release();
+    if (stream) stream->Release();
+    if (wic) wic->Release();
+    g_ctx->Unmap(staging, 0);
+    staging->Release();
+    return ok;
+}
 
 void gpu_shutdown(void) {
     if (g_frame_event) { CloseHandle(g_frame_event); g_frame_event = NULL; }
@@ -855,6 +927,9 @@ void gpu_begin(void) {
 
     ID3D11Texture2D* back = NULL;
     if (FAILED(g_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back)) || !back) return;
+    if (g_back) { g_back->Release(); g_back = NULL; }
+    g_back = back;
+    back->AddRef();
 
     /* Clear the composition surface to transparent so uncovered pixels show
      * the windows beneath the overlay.

@@ -70,6 +70,50 @@ foreach ($suite in @('--proj-test', '--proj-suite', '--pose-test', '--frame-test
     Write-Host ("{0,-9} {1,-9} {2}" -f 'suite', $suite.TrimStart('-'), $(if ($ok) { 'PASS' } else { "FAIL $verdict" }))
 }
 
+
+# ---- visual golden images -------------------------------------------------
+# The digest proves the command stream; this proves the rasterised result.
+# Each case renders one frame offscreen and is compared byte-for-byte with the
+# approved PNG. Regenerate with -Update after an intended visual change.
+$goldenDir = Join-Path $root 'docs\QA\VISUAL_BASELINES'
+$goldenTbl = Join-Path $goldenDir 'golden.sha256'
+if (Test-Path $goldenTbl) {
+    $tmp = Join-Path $env:TEMP ('nexus_golden_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    $cases = @(
+        @('all','crowd'), @('boxes','crowd'), @('skeleton','crowd'), @('labels','crowd'),
+        @('head','crowd'), @('oof','crowd'), @('radar','crowd'), @('loot','world'),
+        @('world','world'), @('vehicles','vehicles')
+    )
+    foreach ($c in $cases) {
+        & $exe "--scene=$($c[1])" '--ticks=1' "--only=$($c[0])" '--digest' "--png=$tmp" 2>&1 | Out-Null
+    }
+    $goldenFail = 0
+    $expected = @{}
+    Get-Content $goldenTbl | ForEach-Object {
+        if ($_ -match '^([0-9a-f]{64})\s+(.+)$') { $expected[$Matches[2]] = $Matches[1] }
+    }
+    $newLines = @()
+    foreach ($name in ($expected.Keys | Sort-Object)) {
+        $file = Join-Path $tmp $name
+        if (-not (Test-Path $file)) { Write-Host ("golden   {0,-22} MISSING" -f $name); $goldenFail++; continue }
+        $h = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
+        $ok = ($h -eq $expected[$name])
+        if (-not $ok) { $goldenFail++ }
+        Write-Host ("golden   {0,-22} {1}  {2}" -f $name, $(if ($ok) { 'PASS' } else { 'FAIL' }), $h.Substring(0,12))
+        $newLines += "$h  $name"
+    }
+    if ($Update) {
+        Set-Content -Path $goldenTbl -Value $newLines -Encoding ascii
+        Copy-Item (Join-Path $tmp '*.png') (Join-Path $goldenDir 'current') -Force
+        Write-Host "updated $goldenTbl and current/ images"
+    } else {
+        if ($goldenFail -gt 0) { $fail += $goldenFail }
+        Write-Host ("golden: {0} mismatches" -f $goldenFail)
+    }
+    Remove-Item -Recurse -Force $tmp
+}
+
 if ($Update) {
     $header = @(
         '# Renderer regression table.',

@@ -43,7 +43,8 @@ void     gpu_digest_off(void);
 uint64_t gpu_digest_value(void);
 uint32_t gpu_digest_commands(void);
 void     gpu_digest_tally(uint32_t* out, int n);
-void     gpu_digest_dump(const char* path);   /* command stream to a file, NULL stops */   /* per-kind counts, 12 slots */
+void     gpu_digest_dump(const char* path);
+int      gpu_capture(const char* path);   /* PNG of the current back buffer */   /* command stream to a file, NULL stops */   /* per-kind counts, 12 slots */
 
 void gpu_pen(RGBA c, float width);
 void gpu_font(float px);     /* text size for the next r_text calls */

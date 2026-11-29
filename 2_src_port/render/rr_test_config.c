@@ -93,9 +93,11 @@ void br_render_test_isolate(BR_Config* b, const char* component) {
  */
 static uint64_t g_tick_digest[64];
 static const char* g_dump_path;
+static const char* g_png_dir;
 static char g_dump_case_path[512];
 
 void br_render_digest_set_dump(const char* path) { g_dump_path = path; }
+void br_render_digest_set_png(const char* dir) { g_png_dir = dir; }
 
 uint64_t br_render_tick_digest(int tick) {
     if (tick < 0 || tick >= 64) return 0;
@@ -139,6 +141,13 @@ int br_render_digest_case(const char* component, SCENE_ID scene, int ticks,
         gpu_begin();
         draw_esp(players, n, &cam, w, h);
         if (tick < 64) g_tick_digest[tick] = gpu_digest_value();
+    }
+    if (g_png_dir && g_png_dir[0]) {
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s-%s.png", g_png_dir,
+                 component ? component : "all", scene == SCENE_WORLD ? "world" :
+                 scene == SCENE_VEHICLES ? "vehicles" : "crowd");
+        gpu_capture(path);
     }
     gpu_digest_dump(NULL);
     if (digest) *digest = gpu_digest_value();
