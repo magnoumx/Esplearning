@@ -236,6 +236,13 @@ int br_config_save(void);
 int br_config_load(void);
 
 int br_config_get(const struct BR_Config* b, const char* key);
+
+/* Table introspection (config_table.c): used by the save loop, the UI and the
+ * offline config contract test.
+ */
+int         br_config_count(void);
+const char* br_config_key(int index);
+int         br_config_range(const char* key, int* lo, int* hi);
 void br_menu_post(const char* msg);
 int br_start_menu(void);
 int br_start_login(void);

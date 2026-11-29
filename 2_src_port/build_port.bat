@@ -36,6 +36,7 @@ set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc"
 
 echo [1/9] rr_esp.c
 cl %CFLAGS% /c rr_esp.c /Fo:rr_esp.obj || goto fail
+cl %CFLAGS% /c config_table.c /Fo:config_table.obj || goto fail
 echo [2/9] rr_game.c
 cl %CFLAGS% /c rr_game.c /Fo:rr_game.obj || goto fail
 echo [3/9] rr_mem.c
@@ -90,7 +91,7 @@ ping -n 3 127.0.0.1 >nul
 del /q /f app.res >nul 2>&1
 rc /nologo /fo app.res app.rc || goto fail
 link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunPort.new.exe ^
-  rr_esp.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
+  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
  rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj ^
   gpu.obj menu_webview.obj app.res ^

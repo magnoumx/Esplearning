@@ -44,7 +44,7 @@ int  br_config_save(void) { return 1; }
 void br_set_menu_visible(int v) { (void)v; }
 int  br_start_menu(void) { return 1; }
 void br_menu_post(const char* msg) { (void)msg; }
-int  br_config_get(const BR_Config* b, const char* key) { (void)b; (void)key; return 0; }
+
 
 /* Licence gate: the harness is always "licensed", otherwise draw_esp returns
  * immediately and the test would measure an empty frame.

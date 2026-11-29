@@ -18,6 +18,7 @@
 #include "gpu.h"
 #include "rr_game.h"
 #include "rr_draw.h"
+#include "menu_bridge.h"
 #include "rr_scene.h"
 #include "rr_replay.h"
 #include "rr_frame.h"
@@ -102,6 +103,7 @@ int main(int argc, char** argv) {
     int frame_test = 0;
     int proj_suite = 0;
     int motion_suite = 0;
+    int ui_test = 0;
     int gen_switch = 0;
     uint64_t gen_val = 1;
     for (int i = 1; i < argc; ++i) {
@@ -114,6 +116,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--frame-test")) frame_test = 1;
         else if (!strcmp(a, "--proj-suite")) proj_suite = 1;
         else if (!strcmp(a, "--motion-suite")) motion_suite = 1;
+        else if (!strcmp(a, "--ui-test")) ui_test = 1;
         else if (!strncmp(a, "--png=", 6)) png_dir = a + 6;
         else if (!strncmp(a, "--gen-switch=", 13)) gen_switch = atoi(a + 13);
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
@@ -169,6 +172,67 @@ int main(int argc, char** argv) {
     gpu_text_cache_enable(no_text_cache ? 0 : 1);
 
 
+
+
+    /* Phase 06: the config contract every UI control depends on. Each of the
+     * 161 keys must clamp to its declared range, read back what was written,
+     * reject unknown names, and wake the master it belongs to.
+     */
+    if (ui_test) {
+        extern int br_config_count(void);
+        extern const char* br_config_key(int index);
+        extern int br_config_range(const char* key, int* lo, int* hi);
+        static struct BR_Config cfg;
+        memset(&cfg, 0, sizeof cfg);
+        int fail = 0, keys = 0, clamped = 0, roundtrip = 0, unknown_ok = 0;
+        int propagated = 0, propagate_fail = 0;
+        int n = br_config_count();
+        for (int i = 0; i < n; ++i) {
+            const char* key = br_config_key(i);
+            int lo = 0, hi = 0;
+            if (!key || !br_config_range(key, &lo, &hi)) { ++fail; continue; }
+            ++keys;
+            int mid = lo + (hi - lo) / 2;
+            if (!br_config_set(&cfg, key, lo - 1000) || br_config_get(&cfg, key) != lo) ++fail; else ++clamped;
+            if (!br_config_set(&cfg, key, hi + 1000) || br_config_get(&cfg, key) != hi) ++fail; else ++clamped;
+            if (!br_config_set(&cfg, key, mid) || br_config_get(&cfg, key) != mid) ++fail; else ++roundtrip;
+        }
+        if (br_config_set(&cfg, "no_such_key", 1) == 0 && br_config_get(&cfg, "no_such_key") == -1) ++unknown_ok;
+        else ++fail;
+
+        /* Master propagation: a child switch must wake its group. */
+        static const struct { const char* child; int* master; } gates[] = {
+            { "show_box", &cfg.master_player }, { "show_containers", &cfg.master_world },
+            { "show_loot", &cfg.master_loot }, { "radar_on", &cfg.master_radar },
+            { "aa_on", &cfg.master_aim }, { "show_skeleton", &cfg.master_look },
+        };
+        for (int i = 0; i < (int)(sizeof gates / sizeof gates[0]); ++i) {
+            *gates[i].master = 0;
+            br_config_set(&cfg, gates[i].child, 1);
+            if (*gates[i].master == 1) ++propagated; else ++propagate_fail;
+        }
+        fail += propagate_fail;
+
+        /* Random sequence: a write must never leave the field outside range. */
+        unsigned seed = 0xC0FFEEu;
+        int drift = 0;
+        for (int i = 0; i < 2000; ++i) {
+            seed = seed * 1103515245u + 12345u; int k = (int)((seed >> 8) % (unsigned)n);
+            seed = seed * 1103515245u + 12345u; int v = (int)((seed >> 8) % 20000) - 10000;
+            const char* key = br_config_key(k);
+            int lo = 0, hi = 0;
+            br_config_range(key, &lo, &hi);
+            br_config_set(&cfg, key, v);
+            int got = br_config_get(&cfg, key);
+            if (got < lo || got > hi || got != (v < lo ? lo : v > hi ? hi : v)) ++drift;
+        }
+        fail += drift;
+        printf("keys=%d clamped_checks=%d roundtrip_checks=%d unknown=%d propagated=%d/%d drift=%d\n",
+               keys, clamped, roundtrip, unknown_ok, propagated,
+               (int)(sizeof gates / sizeof gates[0]), drift);
+        printf("RESULT %s\n", fail == 0 ? "OK" : "FAIL");
+        return fail == 0 ? 0 : 1;
+    }
 
     /* Phase 04: motion continuity. Deterministic scenes must not produce NaN,
      * a body shorter than 0.5 m or taller than 2.5 m, or a bone that jumps more

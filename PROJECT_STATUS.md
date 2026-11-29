@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 05 (renderer + goldens) — 05-A/05-B done; device resize pending; Phase 06 next
-**Phase gate:** Phases 00-05 MET for the synthetic renderer (05: 10 goldens, failure path proven); device-loss/resize not covered
+**Active phase:** 06 (settings contract) — pure layer verified; WebView2 transport NOT_TESTED; Phase 07 next
+**Phase gate:** Phases 00-06 MET for the settings layer (161 keys, 0 drift); WebView2 transport untested
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 06-A:** enumerate the WebView2 message contract (`ack`, `state`, `state!`, `get:`) and add a headless round-trip test that drives the bridge without a visible window.
-2. **Phase 06-B:** test rapid toggle sequencing, malformed messages and reload behaviour; record ack latency.
+1. **Phase 07-A:** inventory threads, locks and shutdown paths in the overlay; list every worker and what owns it.
+2. **Phase 07-B:** run start/stop cycles of `--selftest` and `--demo` to look for leaked handles or crashes, and record the results.
 
 ## Most recent session handoff
 

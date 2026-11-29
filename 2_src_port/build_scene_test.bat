@@ -48,11 +48,12 @@ cl %CFLAGS% /c rr_paths.c   /Fo:rr_paths_test.obj || goto fail
 cl %CFLAGS% /c rr_auth.c    /Fo:rr_auth_test.obj || goto fail
 cl %CFLAGS% /c rr_aim.c     /Fo:rr_aim_test.obj || goto fail
 cl %CFLAGS% /c gpu.cpp      /Fo:gpu_test.obj || goto fail
-cl %CFLAGS% /c rr_esp_stub.c /Fo:rr_esp_stub.obj || goto fail
+cl %CFLAGS% /c rr_esp_stub.c /Fo:rr_esp_stub.obj || goto fail
+cl %CFLAGS% /c config_table.c /Fo:config_table_test.obj || goto fail
 if errorlevel 1 goto fail
 
 echo [2/2] link
-cl %CFLAGS% scene_test.obj rr_scene_test.obj rr_replay_test.obj rr_frame_test.obj rr_render_test.obj rr_draw_test.obj rr_skin_test.obj rr_radar_test.obj rr_vehicles_test.obj rr_loot_test.obj rr_boxes_test.obj rr_plates_test.obj rr_oof_test.obj rr_test_config_test.obj ^
+cl %CFLAGS% scene_test.obj rr_scene_test.obj rr_replay_test.obj rr_frame_test.obj rr_render_test.obj rr_draw_test.obj rr_skin_test.obj rr_radar_test.obj rr_vehicles_test.obj rr_loot_test.obj rr_boxes_test.obj rr_plates_test.obj rr_oof_test.obj rr_test_config_test.obj config_table_test.obj ^
    rr_icons_test.obj rr_paths_test.obj rr_aim_test.obj ^
    gpu_test.obj rr_esp_stub.obj /Fe:scene_test.exe /link /SUBSYSTEM:CONSOLE %LIBS% || goto fail
 
