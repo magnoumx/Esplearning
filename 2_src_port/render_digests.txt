@@ -1,0 +1,18 @@
+﻿# Renderer regression table.
+# component,scene,digest,commands
+#
+# The digest is a hash over every draw primitive the renderer issues, in order.
+# An identical table means the renderer produces an identical command stream,
+# which means an identical image. Regenerate only after an intended change to
+# what is drawn:
+#     powershell -File tools/verify_render.ps1 -Update
+all,crowd,2412232ac13f499b,7864
+boxes,crowd,09a6cb719953c8a7,3024
+skeleton,crowd,759430683ff7b551,1944
+labels,crowd,98449ad59ec19c5f,1850
+head,crowd,ee17f28ff90425bd,216
+oof,crowd,02d43fad569f120d,400
+radar,crowd,3e986487f7af09c9,830
+loot,world,9ca77bb6b69b4503,30
+world,world,e154190bfd3ca693,170
+vehicles,vehicles,f2a0861fadb4c3c3,270

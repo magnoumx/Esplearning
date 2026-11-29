@@ -10,6 +10,10 @@ extern "C" {
 
 /* Draws one frame of markers into the current gpu_begin()/gpu_present() pair.
  * vw/vh are the overlay surface size in pixels. */
+/* Selftest hook: draw without a licence cookie so the render digest can run in
+ * the shipped binary. Shipping code never calls this. */
+void draw_set_license_bypass(int on);
+
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh);
 
 typedef struct {

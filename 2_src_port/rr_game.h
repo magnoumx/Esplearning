@@ -184,6 +184,11 @@ int  game_shot_event(void);
 
 /* Human-readable state for the overlay footer and the probe. */
 void game_status(char* out, size_t n);
+/* Frame timing: 0 acquisition, 1 sample age, 2 render cost, 3 interval (ms). */
+int  rr_frame_timing(int which);
+/* Pose sampling: 0 fresh, 1 reused, 2 rig changes, 3 oldest reuse (ms),
+ * 4 split-tick retries. */
+int  rr_pose_stat(int which);
 /* Requested camera FOV in degrees; 0 restores the game's own value. */
 void game_cam_fov(float degrees);
 /* Drop every cached world address after the game exits. */

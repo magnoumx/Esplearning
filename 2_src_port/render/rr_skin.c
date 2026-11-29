@@ -1,0 +1,290 @@
+/* rr_skin.c - skeletal overlay, chams and rig diagnostics.
+ * Extracted from rr_draw.c; see rr_render_internal.h for the seams.
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <ctype.h>
+
+#include "gpu.h"
+#include "menu_bridge.h"
+#include "rr_game.h"
+#include "rr_draw.h"
+#include "rr_cham_model.h"
+#include "rr_body_joints.h"
+#include "rr_vehicle_cham_model.h"
+#include "rr_icons.h"
+
+#include "nexus_theme.h"
+#include "rr_render.h"
+#include "rr_render_internal.h"
+
+
+static int g_cham_diag_enabled;
+static RR_CHAM_DIAG g_cham_diag;
+void cham_diag_enable(void) { memset(&g_cham_diag,0,sizeof(g_cham_diag)); g_cham_diag_enabled=1; }
+RR_CHAM_DIAG cham_diag_results(void) { return g_cham_diag; }
+
+const CHAM_VISUAL_POSE* cham_visual_pose(const RR_PLAYER* p) {
+    static CHAM_VISUAL_POSE poses[RR_MAX_PLAYERS];
+    static uint32_t serial;
+    ++serial;
+    CHAM_VISUAL_POSE* previous = &poses[0];
+    for (int i = 0; i < RR_MAX_PLAYERS; ++i) {
+        CHAM_VISUAL_POSE* candidate = &poses[i];
+        if (candidate->object == p->addr && candidate->id == p->id && candidate->rig == p->cham_rig) {
+            previous = candidate;
+            break;
+        }
+        if (serial - candidate->last_used > serial - previous->last_used) previous = candidate;
+    }
+    previous->last_used = serial;
+    int same = previous->object == p->addr && previous->id == p->id && previous->rig == p->cham_rig &&
+               previous->crouch == p->crouch && previous->dead == p->dead && previous->inveh == p->inveh &&
+               previous->full_rig == p->full_rig;
+    uint32_t elapsed = p->cham_sample_at - previous->sampled_at;
+    if (same && elapsed == 0) {
+        if (g_cham_diag_enabled) ++g_cham_diag.repeated;
+        return previous;
+    }
+
+    const float* first_bone = p->cham_skin[0];
+    /* A skin matrix includes the inverse bind transform. Its translation
+       moves as the torso rotates, even when the character root is stationary. */
+    RR_V3 root = p->mesh_bones ? p->pos :
+        (RR_V3){first_bone[3], first_bone[7], first_bone[11]};
+    float dx = root.x - previous->root.x;
+    float dy = root.y - previous->root.y;
+    float dz = root.z - previous->root.z;
+    int reset = !same || elapsed >= 100 || dx*dx + dy*dy + dz*dz > 0.64f;
+    if (g_cham_diag_enabled) {
+        ++g_cham_diag.fresh;
+        int identity = previous->object == p->addr && previous->id == p->id && previous->rig == p->cham_rig;
+        if (!identity) ++g_cham_diag.initial;
+        else {
+            if (!same) ++g_cham_diag.state;
+            if (elapsed >= 100) ++g_cham_diag.gap;
+            if (dx*dx+dy*dy+dz*dz > 0.64f) ++g_cham_diag.jump;
+            if (elapsed > g_cham_diag.max_gap_ms) g_cham_diag.max_gap_ms=elapsed;
+            float jump=sqrtf(dx*dx+dy*dy+dz*dz);
+            if (jump > g_cham_diag.max_jump_m) g_cham_diag.max_jump_m=jump;
+            RR_V3 bone={p->cham_skin[RR_RIG_M_HEAD_1_JNT][3]-root.x,p->cham_skin[RR_RIG_M_HEAD_1_JNT][7]-root.y,p->cham_skin[RR_RIG_M_HEAD_1_JNT][11]-root.z};
+            if (same && elapsed>0 && elapsed<100) {
+                if (jump>.01f) {
+                    ++g_cham_diag.moving_samples;
+                    float prev_len=sqrtf(previous->diag_delta.x*previous->diag_delta.x + previous->diag_delta.y*previous->diag_delta.y + previous->diag_delta.z*previous->diag_delta.z);
+                    float dot=dx*previous->diag_delta.x+dy*previous->diag_delta.y+dz*previous->diag_delta.z;
+                    if (previous->diag_have_delta && prev_len>.01f && dot<-.5f*jump*prev_len) ++g_cham_diag.reversals;
+                }
+                if (previous->diag_have_bone) {
+                    float bx=bone.x-previous->diag_bone.x, by=bone.y-previous->diag_bone.y, bz=bone.z-previous->diag_bone.z;
+                    float delta=sqrtf(bx*bx+by*by+bz*bz);
+                    if (delta>.15f) ++g_cham_diag.bone_jumps;
+                    if (delta>g_cham_diag.max_bone_delta_m) g_cham_diag.max_bone_delta_m=delta;
+                }
+                const int indices[3]={RR_RIG_M_HEAD_1_JNT,RR_RIG_L_ARM_2_JNT,RR_RIG_R_ARM_2_JNT};
+                for (int q=0;q<3;++q) {
+                    const float* mat=p->cham_skin[indices[q]];
+                    RR_V3 now_shape={mat[3]-root.x,mat[7]-root.y,mat[11]-root.z};
+                    RR_V3 last=previous->diag_shape[q], older=previous->diag_shape_older[q];
+                    float dx1=now_shape.x-last.x,dy1=now_shape.y-last.y,dz1=now_shape.z-last.z;
+                    float dx2=now_shape.x-older.x,dy2=now_shape.y-older.y,dz2=now_shape.z-older.z;
+                    if (previous->diag_shape_count>=2 && dx1*dx1+dy1*dy1+dz1*dz1>.0225f && dx2*dx2+dy2*dy2+dz2*dz2<.0064f) {
+                        if (q==0) ++g_cham_diag.head_spikes;
+                        else if (q==1) ++g_cham_diag.left_spikes;
+                        else ++g_cham_diag.right_spikes;
+                    }
+                    previous->diag_shape_older[q]=last;
+                    previous->diag_shape[q]=now_shape;
+                }
+                if (previous->diag_shape_count<2) ++previous->diag_shape_count;
+            } else {
+                previous->diag_shape_count=0;
+            }
+            previous->diag_delta=(RR_V3){dx,dy,dz}; previous->diag_have_delta=same && elapsed>0 && elapsed<100;
+            previous->diag_bone=bone; previous->diag_have_bone=1;
+        }
+        if (!identity) { previous->diag_have_delta=0; previous->diag_have_bone=0; previous->diag_shape_count=0; }
+    }
+    /* Keep the filtered rig close to the current pose while damping small
+     * animation jitter. A long filter makes moving targets visibly trail. */
+    float blend = (float)elapsed / ((float)elapsed + 3.0f);
+    if (reset) {
+        memcpy(previous->skin, p->cham_skin, sizeof(previous->skin));
+    } else {
+        /* Carry the entire pose with the live root immediately. Filter only
+         * the remaining bone motion so the body stays with the runner. */
+        for (int bone = 0; bone < RR_CHAM_BONES; ++bone) {
+            float* smoothed = previous->skin[bone];
+            const float* live = p->cham_skin[bone];
+            if(!isfinite(live[0]) || !isfinite(smoothed[0])) {
+                memcpy(smoothed,live,sizeof(previous->skin[bone]));continue;
+            }
+            /* Keep the root and torso responsive; damp arm/hand jitter and
+             * damp the legs separately while seated in a moving vehicle. */
+            float bone_blend=blend;
+            if (bone>=RR_RIG_L_ARM_0_JNT && bone<=RR_RIG_R_ARMTWIST_JNT)
+                bone_blend=(float)elapsed/((float)elapsed+20.0f);
+            else if (p->inveh && bone>=RR_RIG_L_LEG_1_JNT && bone<=RR_RIG_R_FOOT_2_JNT)
+                bone_blend=(float)elapsed/((float)elapsed+14.0f);
+            smoothed[3] += dx;
+            smoothed[7] += dy;
+            smoothed[11] += dz;
+            for (int component = 0; component < 12; ++component)
+                smoothed[component] += (live[component] - smoothed[component]) * bone_blend;
+        }
+    }
+    /* Project markers from the same filtered world pose as the mesh. Keep
+       camera motion immediate by applying this before screen projection. */
+    for (int i = 0; i < RR_MAX_BONES + 2; ++i) {
+        if (p->full_rig && i>=2) {
+            int bone=i-2;
+            if(!isfinite(p->bone[bone][0]) || !isfinite(p->bone[bone][1]) || !isfinite(p->bone[bone][2])) {
+                previous->anchors[i]=(RR_V3){NAN,NAN,NAN};continue;
+            }
+            const float* m=previous->skin[bone];
+            const float* a=rr_cham_bones[bone].anchor;
+            previous->anchors[i]=(RR_V3){
+                m[0]*a[0]+m[1]*a[1]+m[2]*a[2]+m[3],
+                m[4]*a[0]+m[5]*a[1]+m[6]*a[2]+m[7],
+                m[8]*a[0]+m[9]*a[1]+m[10]*a[2]+m[11]};
+            continue;
+        }
+        RR_V3 live;
+        if (i == 0) live = p->pos;
+        else if (i == 1) live = p->head;
+        else memcpy(&live, p->bone[i - 2], sizeof(live));
+        RR_V3* anchor = &previous->anchors[i];
+        if (reset) *anchor = live;
+        else {
+            anchor->x += dx + (live.x - anchor->x - dx) * blend;
+            anchor->y += dy + (live.y - anchor->y - dy) * blend;
+            anchor->z += dz + (live.z - anchor->z - dz) * blend;
+        }
+    }
+    previous->object = p->addr;
+    previous->id = p->id;
+    previous->rig = p->cham_rig;
+    previous->sampled_at = p->cham_sample_at;
+    previous->crouch = p->crouch;
+    previous->dead = p->dead;
+    previous->inveh = p->inveh;
+    previous->full_rig = p->full_rig;
+    previous->root = root;
+    return previous;
+}
+void cham_diag_sample(const RR_PLAYER* player) {
+    if (player && player->valid && !player->local && !player->is_vehicle && !player->is_loot &&
+        player->cham_valid && player->cham_rig && player->cham_sample_at) (void)cham_visual_pose(player);
+}
+
+/* Render the offline shared game mesh, skinned to this character's live rig.
+ * Clothing and body variations may differ from this shared reference mesh. */
+int mesh_highlight(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh, RGBA color) {
+    if (!p->cham_valid) return 0;
+    const float (*skin)[12] = p->cham_skin;
+    if (p->cham_rig && p->cham_sample_at) skin = cham_visual_pose(p)->skin;
+    float points[RR_CHAM_VERTICES*2];
+    RR_V3 positions[RR_CHAM_VERTICES];
+    for (int i=0;i<RR_CHAM_VERTICES;++i) {
+        const RR_CHAM_VERTEX* v=&rr_cham_vertices[i]; RR_V3 world={0,0,0}; float total=0;
+        for (int k=0;k<4;++k) {
+            float w=v->weight[k]; int bone=v->bone[k];
+            if (w<=0.0001f || bone>=RR_CHAM_BONES) continue;
+            const float* m=skin[bone];
+            world.x+=w*(m[0]*v->p[0]+m[1]*v->p[1]+m[2]*v->p[2]+m[3]);
+            world.y+=w*(m[4]*v->p[0]+m[5]*v->p[1]+m[6]*v->p[2]+m[7]);
+            world.z+=w*(m[8]*v->p[0]+m[9]*v->p[1]+m[10]*v->p[2]+m[11]);
+            total+=w;
+        }
+        positions[i].x=positions[i].y=positions[i].z=NAN;
+        if (total<0.9f || total>1.1f || !isfinite(world.x) || !isfinite(world.y) || !isfinite(world.z)) continue;
+        float dx=world.x-p->pos.x,dy=world.y-p->pos.y,dz=world.z-p->pos.z;
+        if (dx*dx+dy*dy+dz*dz>36.0f) continue;
+        positions[i]=world;
+    }
+    game_w2s_many(cam,positions,RR_CHAM_VERTICES,vw,vh,points);
+    unsigned alpha = (unsigned)(br_get()->cham_alpha * 255 / 100);
+    return r_fill_triangles(points,RR_CHAM_VERTICES,rr_cham_triangles,RR_CHAM_TRIANGLES,
+                            (color&0x00FFFFFFu)|(alpha<<24))>0;
+}
+
+/* Draw anatomical parent links. Attachment helpers can be parked at the
+ * character origin and must not appear as body skeleton segments. */
+void draw_full_skeleton(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
+    RR_V3 world[RR_CHAM_BONES]; float xy[RR_CHAM_BONES*2];
+    memcpy(world,p->bone,sizeof(world));
+    game_w2s_many(cam,world,RR_CHAM_BONES,vw,vh,xy);
+    for (int b=0;b<RR_CHAM_BONES;++b) {
+        int parent=rr_cham_bones[b].parent;
+        if (parent<0 || parent>=RR_CHAM_BONES) continue;
+        if(!rr_rig_is_skeleton_joint(b) || !rr_rig_is_skeleton_joint(parent))continue;
+        float x=xy[b*2],y=xy[b*2+1],px=xy[parent*2],py=xy[parent*2+1];
+        if (isfinite(x) && isfinite(y) && isfinite(px) && isfinite(py)) r_line(px,py,x,y);
+    }
+}
+
+/* Build short labels without variadic formatting in the draw loop. */
+
+/* Skeleton overlay for one resolved contact. Kept here rather than in the
+ * orchestrator so the whole skeletal layer - chams, bones, joints - has one
+ * owner. `look_on` is the master gate, passed in so the module does not need
+ * the whole config decision tree.
+ */
+void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, int look_on) {
+    const RR_PLAYER* p = c->p;
+    const BR_Config* b = c->b;
+    RGBA col = c->col;
+    float line_w = c->line_w;
+    float fx = c->fx, fy = c->fy;
+    float bx = c->bx, by = c->by, bw = c->bw, bh = c->bh;
+
+    if (look_on && b->show_skeleton && (!p->inveh || p->full_rig) && !p->hidden_in_object &&
+        (b->skel_distance <= 0 || p->dist <= (float)b->skel_distance / 100.0f)) {
+        /* Weight by distance: a fixed pen turns a close rig into a blob and
+         * a far one into a dotted smear. */
+        float pen = line_w + (b->skel_style ? 0.0f : 0.35f);
+        gpu_pen(col, pen);
+        if (p->full_rig && p->nbones == RR_CHAM_BONES) {
+            draw_full_skeleton(p,cam,vw,vh);
+            if (b->skel_joints) {
+                /* Joint dots: ring the bend points only, the spine chain is
+                 * already legible. Small enough to read as articulation. */
+                for (int k = 0; k < p->nbones; ++k) {
+                    float jx, jy;
+                    if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
+                    if (k % 2) r_fill_ellipse(jx, jy, 1.7f, 1.7f, col);
+                }
+            }
+        } else if (p->nbones > 1) {
+            /* spine chain and head from the animated SkeletonModel rig */
+            for (int k = 0; k + 1 < p->nbones; k++) {
+                float ax, ay, bx2, by2;
+                if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &ax, &ay)) continue;
+                if (!game_w2s(cam, (const RR_V3*)p->bone[k + 1], vw, vh, &bx2, &by2)) continue;
+                r_line(ax, ay, bx2, by2);
+            }
+            if (b->skel_joints) {
+                for (int k = 0; k < p->nbones; ++k) {
+                    float jx, jy;
+                    if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
+                    r_fill_ellipse(jx, jy, 1.6f, 1.6f, col);
+                }
+            }
+            float hxx, hyy;
+            if (game_w2s(cam, (const RR_V3*)p->bone[p->nbones - 1], vw, vh, &hxx, &hyy)) {
+                float r = fabsf(fy - hyy) * 0.075f;
+                if (r < 2.5f) r = 2.5f;
+                if (r > 11.0f) r = 11.0f;
+                r_fill_ellipse(hxx, hyy - r * 0.5f, r, r, col);
+            }
+        } else {
+            /* no rig data yet: two-segment torso fallback */
+            float mid = by + bh * 0.55f;
+            r_line(fx, by + bh * 0.10f, fx, mid);
+            r_line(fx, mid, fx, by + bh);
+            r_line(fx - bw * 0.30f, mid, fx + bw * 0.30f, mid);
+        }
+    }
+}

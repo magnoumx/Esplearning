@@ -25,6 +25,7 @@
 #include "menu_bridge.h"
 #include "rr_game.h"
 #include "rr_threads.h"
+#include "rr_frame.h"
 #include "rr_rig_map.h"
 #include "robrun_offsets.h"
 #include "robrun_sdk_offsets.h"
@@ -93,6 +94,10 @@ static uint64_t g_views_updater = 0;
 static volatile LONG64 g_time_model;
 static volatile LONG64 g_time_world;
 static volatile LONG g_tick_period;
+/* Pose accounting shared with the frame module. Defined in rr_esp.c next to the
+ * publication path so both sides count into the same struct.
+ */
+extern FRAME_STATS g_frame_stats;
 /* Number of markers corrected by tick extrapolation in the last snapshot.
  * A successful mesh pose overrides extrapolation, so zero is valid when rigs
  * provide every displayed position.
@@ -2590,14 +2595,19 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             camera_state = camera_near_local(g_cam_obj);
             if (camera_state == 1) runtime_save();
         }
-        char msg[160];
+        char msg[288];
         snprintf(msg, sizeof(msg),
                  "characters=%d camera=%s ex=%ld markers=%d loot=%d/%d veh=%d "
-                 "wm=%d/%d/%d/%d [%s]",
+                 "wm=%d/%d/%d/%d fr=%u/%u/%u/%u pose=%d/%d/%d/%d [%s]",
                  g_ncache, camera_state == 1 ? "model" : "local",
                  (long)InterlockedCompareExchange(&g_ex_count, 0, 0),
                  g_nworld_markers, g_nloot[0], g_nloot[1], g_ncache,
-                 g_wm_dicts, g_wm_entries, g_wm_kinds, g_wm_pos, g_dbg);
+                 g_wm_dicts, g_wm_entries, g_wm_kinds, g_wm_pos,
+                 rr_frame_timing(0), rr_frame_timing(1), rr_frame_timing(2),
+                 rr_frame_timing(3),
+                 /* fresh / reused / rig changes / oldest reuse, milliseconds */
+                 rr_pose_stat(0), rr_pose_stat(1), rr_pose_stat(2), rr_pose_stat(3),
+                 g_dbg);
         set_status("%s", msg);
     }
     return 0;
@@ -5577,10 +5587,21 @@ static const VEH_CHAM_POSE* sample_vehicle_poses(const VEH_CACHE* vehicles, int 
     static VEH_CHAM_KEY keys[RR_MAX_VEHICLES];
     static unsigned last_generation;
     static DWORD last_sample;
-    if (!g_pose_clock_changed && last_generation == generation &&
-        now - last_sample < (g_batch_state < 0 ? 8u : 4u)) return poses;
+    /* Within one simulation tick the poses cannot have changed, so the window is
+     * the tick period rather than a 4 ms literal. `g_batch_state < 0` means the
+     * batched reader failed and single reads cost more, so it keeps a wider
+     * window (double) to avoid hammering a failing path.
+     */
+    uint32_t window = pose_reuse_window((uint32_t)InterlockedCompareExchange(&g_tick_period, 0, 0));
+    if (g_batch_state < 0) window *= 2u;
+    if (last_generation == generation &&
+        pose_reuse_allowed((uint32_t)(now - last_sample), window, g_pose_clock_changed != 0)) {
+        if (now != last_sample) frame_pose_reused(&g_frame_stats, (uint32_t)(now - last_sample));
+        return poses;
+    }
     last_generation = generation;
     last_sample = now;
+    frame_pose_fresh(&g_frame_stats);
 
     RR_RD_REQ requests[BATCH_MAX];
     int requested = 0;
@@ -5684,9 +5705,34 @@ static int build_cham_skin(const ENT_CACHE* e, RR_PLAYER* p, const MESH_TRS* trs
     p->cham_valid=1; return 1;
 }
 
+/* The pose path's two hold windows, read from the simulation clock once per
+ * use. Every comparison below goes through these instead of a literal, so the
+ * numbers move together when the tick rate does.
+ */
+static uint32_t hold_cham_ms(void) {
+    return pose_hold_window((uint32_t)InterlockedCompareExchange(&g_tick_period, 0, 0));
+}
+
+static uint32_t hold_mesh_ms(void) {
+    return pose_hold_window_mesh((uint32_t)InterlockedCompareExchange(&g_tick_period, 0, 0));
+}
+
+/* One invalidation path. Three reset blocks had drifted: each remembered a
+ * different subset of the cached state, so a rig change could leave the quat
+ * diagnostic counter behind.
+ */
+static void pose_cache_invalidate(MOTION* m) {
+    if (!m) return;
+    m->mesh_valid = 0;
+    m->mesh_cham_valid = 0;
+    m->diag_quat_count = 0;
+    m->diag_rotation_count = 0;
+    m->cham_hold_pending = 0;
+}
+
 static void reuse_cham_pose(const ENT_CACHE* e, const MOTION* m, RR_PLAYER* p,
                             RR_V3 origin, DWORD now) {
-    if (!m->mesh_cham_valid || now - m->cham_time >= 100 ||
+    if (!m->mesh_cham_valid || now - m->cham_time >= hold_cham_ms() ||
         (e->mesh_h && (m->mesh_h != e->mesh_h || m->mesh_head != e->mesh_native[0])) ||
         (e->cham_ready && m->cham_root != e->cham_native[0])) return;
     float dx = origin.x - m->cham_origin.x;
@@ -5710,7 +5756,7 @@ static void reuse_cham_pose(const ENT_CACHE* e, const MOTION* m, RR_PLAYER* p,
 static int reuse_mesh_pose(const ENT_CACHE* e, const MOTION* m, RR_PLAYER* p,
                            RR_V3 origin, DWORD now) {
     if (!m->mesh_valid || m->mesh_nbones<1 || m->mesh_nbones>RR_MAX_BONES ||
-        now - m->mesh_time >= 150 || !PL(e->mesh_h) ||
+        now - m->mesh_time >= hold_mesh_ms() || !PL(e->mesh_h) ||
         m->mesh_h != e->mesh_h || m->mesh_head != e->mesh_native[0] ||
         (e->cham_ready && m->cham_root != e->cham_native[0])) return 0;
     float dx = origin.x - m->mesh_origin.x, dy = origin.y - m->mesh_origin.y;
@@ -5807,7 +5853,7 @@ static void filter_arm_branches(const ENT_CACHE* e,MOTION* motion,MESH_TRS* trs,
                                 DWORD now) {
     if(!motion || !e->cham_ready)return;
     int reset=!motion->mesh_valid || motion->mesh_h!=e->mesh_h || motion->mesh_head!=e->mesh_native[0] ||
-              motion->cham_root!=e->cham_native[0] || now-motion->mesh_time>=100;
+              motion->cham_root!=e->cham_native[0] || now-motion->mesh_time>=hold_cham_ms();
     const int chain_parents[4]={-1,0,1,2};
     MESH_TRS torso[4];float torso_q[4][4];int valid_torso=1;
     for(int b=0;b<4;++b) {
@@ -5874,7 +5920,9 @@ static int build_mesh_bones(const ENT_CACHE* e, RR_PLAYER* p, DWORD now) {
         motion->mesh_head==e->mesh_native[0] && motion->mesh_cham_ready==e->cham_ready &&
         (!e->cham_ready || motion->cham_root==e->cham_native[0]) &&
         motion->mesh_nbones>0 && motion->mesh_nbones<=RR_MAX_BONES &&
-        !g_pose_clock_changed && now-motion->mesh_time<4
+        pose_reuse_allowed((uint32_t)(now - motion->mesh_time),
+            pose_reuse_window((uint32_t)InterlockedCompareExchange(&g_tick_period, 0, 0)),
+            g_pose_clock_changed != 0)
 #ifdef RR_INTERNAL
         && !p->inveh
 #endif
@@ -5890,17 +5938,15 @@ static int build_mesh_bones(const ENT_CACHE* e, RR_PLAYER* p, DWORD now) {
         }
     }
     if (motion && (motion->mesh_h!=e->mesh_h || motion->mesh_head!=e->mesh_native[0])) {
-        motion->mesh_valid=0;
-        motion->mesh_cham_valid=0;
-        motion->diag_quat_count=0;
-        motion->diag_rotation_count=0;
-        motion->cham_hold_pending=0;
+        /* The rig changed under the cache: a different mesh, or a skeleton root
+         * that moved. Counted because this is the only silent reason a pose is
+         * re-read when the clock says nothing changed.
+         */
+        frame_pose_discontinuous(&g_frame_stats);
+        pose_cache_invalidate(motion);
     }
     if (motion && e->cham_ready && motion->cham_root!=e->cham_native[0]) {
-        motion->mesh_cham_valid=0;
-        motion->diag_quat_count=0;
-        motion->diag_rotation_count=0;
-        motion->cham_hold_pending=0;
+        pose_cache_invalidate(motion);
     }
     /* +0x10 is the allocated array size; +0x38 is a free-list index and can
      * be smaller than a valid index or -1. Verify each slot's native pointer. */
@@ -5989,7 +6035,7 @@ static int build_mesh_bones(const ENT_CACHE* e, RR_PLAYER* p, DWORD now) {
             }
             if (g_pose_diag_enabled && motion->mesh_cham_valid && motion->mesh_valid && motion->mesh_h==e->mesh_h &&
                 motion->mesh_head==e->mesh_native[0] && motion->cham_root==e->cham_native[0] &&
-                hx*hx+hy*hy+hz*hz<=.0225f && now-motion->cham_time<100) {
+                hx*hx+hy*hy+hz*hz<=.0225f && now-motion->cham_time<hold_cham_ms()) {
                 const int bones[3]={RR_RIG_M_HEAD_1_JNT,RR_RIG_L_ARM_1_JNT,RR_RIG_R_ARM_1_JNT}; int mask=0;
                 for (int b=0;b<3;++b) {
                     float sum=0;
@@ -6022,7 +6068,7 @@ static int build_mesh_bones(const ENT_CACHE* e, RR_PLAYER* p, DWORD now) {
             memcpy(motion->cham_skin,p->cham_skin,sizeof(motion->cham_skin));
         }
         if (!p->full_rig && motion->mesh_valid && motion->mesh_full_rig &&
-            now-motion->mesh_time < 150) return 1;
+            now-motion->mesh_time < hold_mesh_ms()) return 1;
         motion->mesh_h=e->mesh_h; motion->mesh_head=e->mesh_native[0];
         motion->mesh_time=now; motion->mesh_origin=origin; motion->mesh_cham_ready=e->cham_ready;
         motion->mesh_nbones=p->nbones; motion->mesh_full_rig=p->full_rig;
@@ -7883,6 +7929,7 @@ int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     if (have_clock && read_frame_clock(&after)) {
         if (frame_clock_changed(&before, &after)) {
             g_pose_clock_changed = 1;
+            frame_split_retry(&g_frame_stats);
             count = snapshot_read(out, max, cam);
         }
         previous = after;
@@ -7922,52 +7969,7 @@ int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
 
 int game_w2s(const RR_CAMERA* cam, const RR_V3* world, int w, int h,
              float* sx, float* sy) {
-    if (!cam || !cam->valid || !world) return 0;
-
-    float fx = cam->fwd.x, fy = cam->fwd.y, fz = cam->fwd.z;
-    float fl = sqrtf(fx * fx + fy * fy + fz * fz);
-    if (fl < 1e-6f) return 0;
-    fx /= fl; fy /= fl; fz /= fl;
-
-    /* Prefer the camera's own basis (+0x48 right, +0x54 up): deriving it from
-     * world up ignores camera roll and skews markers when the view tilts. */
-    float rx = cam->right.x, ry = cam->right.y, rz = cam->right.z;
-    float rl = sqrtf(rx * rx + ry * ry + rz * rz);
-    float vx = cam->up.x, vy = cam->up.y, vz = cam->up.z;
-    float vl = sqrtf(vx * vx + vy * vy + vz * vz);
-    if (rl < 0.5f || rl > 1.5f || vl < 0.5f || vl > 1.5f) {
-        const float ux = 0.0f, uy = 1.0f, uz = 0.0f;
-        rx = uy * fz - uz * fy;
-        ry = uz * fx - ux * fz;
-        rz = ux * fy - uy * fx;
-        rl = sqrtf(rx * rx + ry * ry + rz * rz);
-        if (rl < 1e-4f) { rx = 1.0f; ry = 0.0f; rz = 0.0f; rl = 1.0f; }
-        vx = fy * rz - fz * ry;
-        vy = fz * rx - fx * rz;
-        vz = fx * ry - fy * rx;
-        vl = sqrtf(vx * vx + vy * vy + vz * vz);
-        if (vl < 1e-4f) vl = 1.0f;
-    }
-    rx /= rl; ry /= rl; rz /= rl;
-    vx /= vl; vy /= vl; vz /= vl;
-
-    float dx = world->x - cam->pos.x;
-    float dy = world->y - cam->pos.y;
-    float dz = world->z - cam->pos.z;
-    float cx = dx * rx + dy * ry + dz * rz;
-    float cy = dx * vx + dy * vy + dz * vz;
-    float cz = dx * fx + dy * fy + dz * fz;
-
-    if (cz <= 0.05f) return 0;
-
-    float aspect = (h > 0) ? (float)w / (float)h : 1.7778f;
-    float tan_half = tanf(cam->fov * 3.14159265f / 360.0f);
-    float ndc_x = (cx / cz) / (tan_half * aspect);
-    float ndc_y = (cy / cz) / tan_half;
-
-    if (sx) *sx = (ndc_x * 0.5f + 0.5f) * (float)w;
-    if (sy) *sy = (0.5f - ndc_y * 0.5f) * (float)h;
-    return (ndc_x > -1.2f && ndc_x < 1.2f && ndc_y > -1.2f && ndc_y < 1.2f) ? 1 : 0;
+    return rr_project(cam, world, w, h, sx, sy);
 }
 
 /* Normalize the camera and compute the lens once per mesh projection

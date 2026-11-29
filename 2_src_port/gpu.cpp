@@ -231,11 +231,117 @@ static int make_format(float px) {
     return 1;
 }
 
+/* ---- draw-command digest ------------------------------------------------
+ * A hash over every primitive the renderer issues, in order. Used by the
+ * offline harness to prove a refactor changed no pixels: if the command stream
+ * is identical, the image is identical. Off by default, so the shipping overlay
+ * pays one predictable branch per primitive and nothing else.
+ */
+static uint64_t g_digest = 1469598103934665603ULL;
+static uint32_t g_digest_cmds = 0;
+static int      g_digest_on = 0;
+static FILE*    g_dump = NULL;
+static uint32_t g_digest_kinds[12];
+
+void gpu_digest_reset(void) {
+    g_digest = 1469598103934665603ULL;
+    g_digest_cmds = 0;
+    memset(g_digest_kinds, 0, sizeof g_digest_kinds);
+    g_digest_on = 1;
+}
+void gpu_digest_off(void) { g_digest_on = 0; }
+void gpu_digest_dump(const char* path) {
+    if (g_dump) { fclose(g_dump); g_dump = NULL; }
+    if (path) g_dump = fopen(path, "w");
+}
+static void dg_out(const char* kind, float a, float b, float c, float d, uint32_t col) {
+    if (!g_dump) return;
+    fprintf(g_dump, "%s %.3f %.3f %.3f %.3f %08x\n", kind, a, b, c, d, col);
+}
+uint64_t gpu_digest_value(void) { return g_digest; }
+uint32_t gpu_digest_commands(void) { return g_digest_cmds; }
+void gpu_digest_tally(uint32_t* out, int n) {
+    if (!out) return;
+    for (int i = 0; i < n && i < 12; ++i) out[i] = g_digest_kinds[i];
+}
+
+static inline void dg_u32(uint32_t v) {
+    g_digest ^= v;
+    g_digest *= 1099511628211ULL;
+}
+
+static void dg_begin(uint32_t kind) {
+    if (!g_digest_on) return;
+    ++g_digest_cmds;
+    if (kind < 12) ++g_digest_kinds[kind];
+    dg_u32(kind);
+}
+
+static void dg_f(float v) {
+    uint32_t bits;
+    memcpy(&bits, &v, 4);
+    dg_u32(bits);
+}
+
+static void dg_f4(float a, float b, float c, float d) {
+    if (!g_digest_on) return;
+    dg_f(a); dg_f(b); dg_f(c); dg_f(d);
+}
+
+static void dg_text(const wchar_t* s, int n) {
+    if (!g_digest_on) return;
+    dg_u32((uint32_t)n);
+    for (int i = 0; i < n; ++i) dg_u32((uint32_t)s[i]);
+}
+
 void gpu_font(float px) {
+    dg_begin(8); dg_f(px); dg_out("font", px, 0, 0, 0, 0);
     if (px < 6.0f) px = 6.0f;
     if (px > 96.0f) px = 96.0f;
     if (g_fmt && fabsf(px - g_fmt_px) < 0.5f) return;
     make_format(px);
+}
+
+/* One switch for both text caches: they are measured as a unit. */
+static int g_text_cache_on = 1;
+void gpu_text_cache_enable(int on) { g_text_cache_on = on ? 1 : 0; }
+
+/* Layout cache: measuring and then drawing the same string used to build two
+ * IDWriteTextLayout objects. One layout per (font, string) per frame serves
+ * both, which is where the label cost actually lives.
+ */
+struct TEXT_LAY { float px; int n; wchar_t key[40]; IDWriteTextLayout* lay; };
+static TEXT_LAY g_lay[128];
+static int      g_lay_n = 0;
+
+static void layout_cache_reset(void) {
+    for (int i = 0; i < g_lay_n; ++i) if (g_lay[i].lay) g_lay[i].lay->Release();
+    g_lay_n = 0;
+}
+
+static IDWriteTextLayout* layout_for(const wchar_t* s, int n) {
+    if (!g_dwf || !g_fmt || n <= 0) return NULL;
+    if (g_text_cache_on) {
+        for (int i = 0; i < g_lay_n; ++i) {
+            if (g_lay[i].px == g_fmt_px && g_lay[i].n == n &&
+                memcmp(g_lay[i].key, s, (size_t)n * sizeof(wchar_t)) == 0) {
+                g_lay[i].lay->AddRef();
+                return g_lay[i].lay;
+            }
+        }
+    }
+    IDWriteTextLayout* lay = NULL;
+    if (FAILED(g_dwf->CreateTextLayout(s, (UINT32)n, g_fmt, 4096.0f, 4096.0f, &lay)) || !lay)
+        return NULL;
+    if (g_text_cache_on && g_lay_n < (int)(sizeof g_lay / sizeof g_lay[0]) && n < 40) {
+        TEXT_LAY* e = &g_lay[g_lay_n++];
+        e->px = g_fmt_px;
+        e->n = n;
+        memcpy(e->key, s, (size_t)n * sizeof(wchar_t));
+        e->lay = lay;
+        lay->AddRef();          /* the cache owns one reference */
+    }
+    return lay;
 }
 
 static void text_run(float x, float y, const wchar_t* s, int n, RGBA c, int flags) {
@@ -243,8 +349,8 @@ static void text_run(float x, float y, const wchar_t* s, int n, RGBA c, int flag
     ensure_batch();
 
     float w = 0.0f;
-    IDWriteTextLayout* lay = NULL;
-    if (SUCCEEDED(g_dwf->CreateTextLayout(s, (UINT32)n, g_fmt, 4096.0f, 4096.0f, &lay)) && lay) {
+    IDWriteTextLayout* lay = layout_for(s, n);
+    if (lay) {
         DWRITE_TEXT_METRICS m;
         if (SUCCEEDED(lay->GetMetrics(&m))) w = m.width;
     }
@@ -276,6 +382,8 @@ static void text_run(float x, float y, const wchar_t* s, int n, RGBA c, int flag
 }
 
 void r_text_w(float x, float y, const wchar_t* s, int len, RGBA c, int flags) {
+    dg_begin(9); dg_f4(x, y, (float)len, 0.0f); dg_u32(c); dg_u32((uint32_t)flags);
+    dg_text(s, len);
     text_run(x, y, s, len, c, flags);
 }
 
@@ -284,31 +392,77 @@ void r_text(float x, float y, const char* utf8, RGBA c, int flags) {
     wchar_t buf[512];
     int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, buf, 512);
     if (n <= 0) return;
+    dg_begin(9); dg_f4(x, y, (float)(n - 1), 0.0f); dg_u32(c); dg_u32((uint32_t)flags);
+    dg_text(buf, n - 1);
+    if (g_dump) fprintf(g_dump, "text %.3f %.3f %08x %d %ls\n", x, y, c, flags, buf);
     text_run(x, y, buf, n - 1, c, flags);
 }
 
 float r_text_height(void) { return g_fmt_px * 1.30f; }
 
+/* ---- text measurement cache ---------------------------------------------
+ * r_text_width() builds an IDWriteTextLayout to measure a string, which costs
+ * far more than drawing it. The renderer measures the same few strings every
+ * frame (name, distance, weapon, tags), so results are cached per frame, keyed
+ * by font size and string bytes. Cleared by gpu_begin().
+ */
+struct TEXT_W { float px; uint32_t len; char key[48]; float w; };
+static TEXT_W g_text_cache[96];
+static int     g_text_n = 0;
+
+static void text_cache_reset(void) { g_text_n = 0; }
+
+static int text_cache_lookup(float px, const char* s, uint32_t len, float* out) {
+    for (int i = 0; i < g_text_n; ++i) {
+        if (g_text_cache[i].px == px && g_text_cache[i].len == len &&
+            memcmp(g_text_cache[i].key, s, len) == 0) {
+            *out = g_text_cache[i].w;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void text_cache_store(float px, const char* s, uint32_t len, float w) {
+    if (g_text_n >= (int)(sizeof g_text_cache / sizeof g_text_cache[0])) return;
+    if (len >= sizeof g_text_cache[0].key) return;   /* too long to cache */
+    TEXT_W* e = &g_text_cache[g_text_n++];
+    e->px = px;
+    e->len = len;
+    memcpy(e->key, s, len);
+    e->key[len] = 0;
+    e->w = w;
+}
+
 float r_text_width(const char* utf8) {
     if (!utf8 || !*utf8 || !g_dwf || !g_fmt) return 0.0f;
+    size_t slen = strlen(utf8);
+    float cached = 0.0f;
+    if (g_text_cache_on && text_cache_lookup(g_fmt_px, utf8, (uint32_t)slen, &cached)) return cached;
     wchar_t buf[512];
     int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, buf, 512);
     if (n <= 0) return 0.0f;
-    IDWriteTextLayout* lay = NULL;
     float w = 0.0f;
-    if (SUCCEEDED(g_dwf->CreateTextLayout(buf, (UINT32)(n - 1), g_fmt, 4096.0f, 4096.0f, &lay)) && lay) {
+    IDWriteTextLayout* lay = layout_for(buf, n - 1);
+    if (lay) {
         DWRITE_TEXT_METRICS m;
         if (SUCCEEDED(lay->GetMetrics(&m))) w = m.width;
         lay->Release();
     }
+    if (g_text_cache_on) text_cache_store(g_fmt_px, utf8, (uint32_t)slen, w);
     return w;
 }
 
 /* Primitives. */
 
-void gpu_pen(RGBA c, float width) { g_pen_col = c; g_pen_w = width < 1.0f ? 1.0f : width; }
+void gpu_pen(RGBA c, float width) {
+    g_pen_col = c;
+    g_pen_w = width < 1.0f ? 1.0f : width;
+    dg_begin(1); dg_u32(c); dg_f(g_pen_w); dg_out("pen", g_pen_w, 0, 0, 0, c);
+}
 
 void r_line(float x1, float y1, float x2, float y2) {
+    dg_begin(2); dg_f4(x1, y1, x2, y2); dg_out("line", x1, y1, x2, y2, 0);
     if (!g_d2dc) return;
     ensure_batch();
     ID2D1SolidColorBrush* b = brush_for(g_pen_col);
@@ -316,6 +470,7 @@ void r_line(float x1, float y1, float x2, float y2) {
 }
 
 void r_line_c(float x1, float y1, float x2, float y2, RGBA c, float w) {
+    dg_begin(3); dg_f4(x1, y1, x2, y2); dg_u32(c); dg_f(w); dg_out("linec", x1, y1, x2, y2, c);
     if (!g_d2dc) return;
     ensure_batch();
     ID2D1SolidColorBrush* b = brush_for(c);
@@ -323,6 +478,7 @@ void r_line_c(float x1, float y1, float x2, float y2, RGBA c, float w) {
 }
 
 void r_rect(float x, float y, float w, float h, RGBA c, float stroke) {
+    dg_begin(4); dg_f4(x, y, w, h); dg_u32(c); dg_f(stroke); dg_out("rect", x, y, w, h, c);
     if (!g_d2dc || w <= 0.0f || h <= 0.0f) return;
     ensure_batch();
     ID2D1SolidColorBrush* b = brush_for(c);
@@ -331,6 +487,7 @@ void r_rect(float x, float y, float w, float h, RGBA c, float stroke) {
 }
 
 void r_fill(float x, float y, float w, float h, RGBA c) {
+    dg_begin(5); dg_f4(x, y, w, h); dg_u32(c); dg_out("fill", x, y, w, h, c);
     if (!g_d2dc || w <= 0.0f || h <= 0.0f) return;
     ensure_batch();
     ID2D1SolidColorBrush* b = brush_for(c);
@@ -338,6 +495,7 @@ void r_fill(float x, float y, float w, float h, RGBA c) {
 }
 
 void r_ellipse(float cx, float cy, float rx, float ry, RGBA c, float stroke) {
+    dg_begin(6); dg_f4(cx, cy, rx, ry); dg_u32(c); dg_f(stroke); dg_out("ell", cx, cy, rx, ry, c);
     if (!g_d2dc || rx <= 0.0f) return;
     ensure_batch();
     ID2D1SolidColorBrush* b = brush_for(c);
@@ -346,6 +504,7 @@ void r_ellipse(float cx, float cy, float rx, float ry, RGBA c, float stroke) {
 }
 
 void r_fill_ellipse(float cx, float cy, float rx, float ry, RGBA c) {
+    dg_begin(7); dg_f4(cx, cy, rx, ry); dg_u32(c); dg_out("fell", cx, cy, rx, ry, c);
     if (!g_d2dc || rx <= 0.0f) return;
     ensure_batch();
     ID2D1SolidColorBrush* b = brush_for(c);
@@ -688,6 +847,8 @@ void gpu_size(int w, int h) {
 /* Frame. */
 
 void gpu_begin(void) {
+    text_cache_reset();
+    layout_cache_reset();
     if (!g_ready || !g_swap) return;
     if (g_batch) return;   /* a frame was never presented; do not nest */
     g_mesh_vertices.clear();

@@ -31,7 +31,7 @@ if not exist "%WV2%\include\WebView2.h" (
     exit /b 1
 )
 
-set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT"
+set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I."
 set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc"
 
 echo [1/9] rr_esp.c
@@ -45,9 +45,26 @@ cl %CFLAGS% /c rr_unity.c /Fo:rr_unity.obj || goto fail
 echo [5/9] rr_chain.c
 cl %CFLAGS% /c rr_chain.c /Fo:rr_chain.obj || goto fail
 echo [6/9] rr_draw.c
-cl %CFLAGS% /c rr_draw.c /Fo:rr_draw.obj || goto fail
+cl %CFLAGS% /c rr_draw.c /Fo:rr_draw.obj || goto fail
+cl %CFLAGS% /c render\rr_skin.c /Fo:rr_skin.obj || goto fail
+cl %CFLAGS% /c render\rr_radar.c /Fo:rr_radar.obj || goto fail
+cl %CFLAGS% /c render\rr_vehicles.c /Fo:rr_vehicles.obj || goto fail
+cl %CFLAGS% /c render\rr_loot.c /Fo:rr_loot.obj || goto fail
+
+cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes.obj || goto fail
+
+cl %CFLAGS% /c render\rr_plates.c /Fo:rr_plates.obj || goto fail
+cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof.obj rr_test_config.obj || goto fail
+cl %CFLAGS% /c render\rr_test_config.c /Fo:rr_test_config.obj || goto fail
+
 cl %CFLAGS% /c rr_paths.c /Fo:rr_paths.obj || goto fail
 cl %CFLAGS% /c rr_icons.c /Fo:rr_icons.obj || goto fail
+
+cl %CFLAGS% /c rr_scene.c /Fo:rr_scene.obj || goto fail
+
+cl %CFLAGS% /c rr_replay.c /Fo:rr_replay.obj || goto fail
+cl %CFLAGS% /c rr_frame.c /Fo:rr_frame.obj || goto fail
+cl %CFLAGS% /c rr_render.c /Fo:rr_render.obj || goto fail
 cl %CFLAGS% /c rr_aim.c /Fo:rr_aim.obj || goto fail
 cl %CFLAGS% /c rr_auth.c /Fo:rr_auth.obj || goto fail
 cl %CFLAGS% /c rr_los_geom.c /Fo:rr_los_geom.obj || goto fail
@@ -73,7 +90,7 @@ ping -n 3 127.0.0.1 >nul
 del /q /f app.res >nul 2>&1
 rc /nologo /fo app.res app.rc || goto fail
 link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunPort.new.exe ^
-  rr_esp.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_icons.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
+  rr_esp.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
  rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj ^
   gpu.obj menu_webview.obj app.res ^
@@ -101,6 +118,23 @@ copy /Y RobRunPort.new.exe "..\1_run\RobRunPort.exe" >nul || goto fail
 move /Y RobRunPort.new.exe RobRunPort.exe >nul
 fc /b RobRunPort.exe "..\1_run\RobRunPort.exe" >nul || goto fail
 :built
+rem Renderer regression gate. The digest hashes every draw primitive in order,
+rem so a change to what is drawn fails the build instead of shipping quietly.
+rem Skip with: set SKIP_VERIFY=1
+if "%SKIP_VERIFY%"=="1" goto verify_skip
+echo.
+echo [10/10] render digest gate
+call build_scene_test.bat >nul || goto verify_fail
+powershell -NoProfile -ExecutionPolicy Bypass -File "..\tools\verify_render.ps1" || goto verify_fail
+goto verify_ok
+:verify_skip
+echo.
+echo [10/10] render digest gate skipped (SKIP_VERIFY=1)
+goto verify_ok
+:verify_fail
+echo BUILD_FAIL  -^> render digest gate
+exit /b 1
+:verify_ok
 echo.
 echo BUILD_OK  -^>  RobRunPort.exe  (copied to ..\1_run)
 echo Run build_aio.bat so RobRunAIO.exe embeds the new overlay.

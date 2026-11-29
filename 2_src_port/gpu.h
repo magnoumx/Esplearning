@@ -35,6 +35,16 @@ int  gpu_present(void);      /* 1 when accepted, 0 when caller must retry */
 int  gpu_frame_ready(void);  /* nonblocking compositor pacing */
 
 /* State. */
+/* Draw-command digest: a hash over every primitive issued, in order. Lets the
+ * offline harness prove a renderer change altered no pixels. Off by default. */
+void     gpu_text_cache_enable(int on);   /* measurement A/B, default 1 */
+void     gpu_digest_reset(void);
+void     gpu_digest_off(void);
+uint64_t gpu_digest_value(void);
+uint32_t gpu_digest_commands(void);
+void     gpu_digest_tally(uint32_t* out, int n);
+void     gpu_digest_dump(const char* path);   /* command stream to a file, NULL stops */   /* per-kind counts, 12 slots */
+
 void gpu_pen(RGBA c, float width);
 void gpu_font(float px);     /* text size for the next r_text calls */
 

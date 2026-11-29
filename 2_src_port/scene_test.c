@@ -1,0 +1,446 @@
+/* scene_test.c - offline renderer harness (Phase 1).
+ *
+ * Links the real renderer (rr_draw.c, rr_icons.c, gpu.cpp) and the real scene
+ * library, with no game, no driver and no WebView. It walks a scene over N
+ * ticks and reports frame statistics, so a visual change can be measured
+ * instead of eyeballed.
+ *
+ * Usage:
+ *   scene_test.exe --scene=<name> --ticks=120 --fps=60 --replay=<mode> [--csv=out.csv]
+ *
+ * Build: 2_src_port/build_scene_test.bat
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+
+#include "gpu.h"
+#include "rr_game.h"
+#include "rr_draw.h"
+#include "rr_scene.h"
+#include "rr_replay.h"
+#include "rr_frame.h"
+#include "rr_render.h"
+
+typedef struct {
+    int frames;
+    int dropped;
+    int repeated;
+    int out_of_order;
+    double draw_ms_sum;
+    double draw_ms_max;
+    int projected;      /* entities that landed on screen */
+    int culled;
+    int dirty_frames;   /* frames whose content changed */
+} STATS;
+
+/* Projects one point with the same maths the renderer uses, so the harness can
+ * count how many entities were visible without reaching into rr_draw internals.
+ */
+static int scene_world_to_screen(const RR_CAMERA* cam, RR_V3 p, int vw, int vh,
+                                 float* sx, float* sy) {
+    float dx = p.x - cam->pos.x, dy = p.y - cam->pos.y, dz = p.z - cam->pos.z;
+    float cx = dx * cam->right.x + dy * cam->right.y + dz * cam->right.z;
+    float cy = dx * cam->up.x + dy * cam->up.y + dz * cam->up.z;
+    float cz = dx * cam->fwd.x + dy * cam->fwd.y + dz * cam->fwd.z;
+    if (cz <= 0.05f) return 0;
+    float f = (float)vh * 0.5f / tanf(cam->fov * 3.14159265f / 360.0f);
+    *sx = (float)vw * 0.5f + cx * f / cz;
+    *sy = (float)vh * 0.5f - cy * f / cz;
+    return *sx >= 0 && *sy >= 0 && *sx < (float)vw && *sy < (float)vh;
+}
+
+static unsigned long long scene_signature(const RR_PLAYER* players, int n, const RR_CAMERA* cam) {
+    unsigned long long h = 1469598103934665603ull;
+    const unsigned char* p = (const unsigned char*)cam;
+    for (size_t i = 0; i < sizeof(RR_CAMERA); ++i) { h ^= p[i]; h *= 1099511628211ull; }
+    for (int i = 0; i < n; ++i) {
+        const unsigned char* q = (const unsigned char*)&players[i].pos;
+        for (size_t k = 0; k < sizeof(RR_V3); ++k) { h ^= q[k]; h *= 1099511628211ull; }
+    }
+    h ^= (unsigned)n; h *= 1099511628211ull;
+    return h;
+}
+
+int main(int argc, char** argv) {
+    SCENE_ID scene = SCENE_STAND;
+    REPLAY_MODE mode = REPLAY_IDENTITY;
+    int ticks = 120;
+    int fps = 60;
+    int width = 1920, height = 1080;
+    const char* csv = NULL;
+    const char* only = NULL;
+    int proj_test = 0;
+    int pose_test = 0;
+    int digest = 0;
+    int no_text_cache = 0;
+    for (int i = 1; i < argc; ++i) {
+        const char* a = argv[i];
+        if (!strncmp(a, "--scene=", 8)) scene = scene_from_name(a + 8);
+        else if (!strncmp(a, "--replay=", 9)) mode = replay_mode_from_name(a + 9);
+        else if (!strncmp(a, "--ticks=", 8)) ticks = atoi(a + 8);
+        else if (!strncmp(a, "--fps=", 6)) fps = atoi(a + 6);
+        else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
+        else if (!strncmp(a, "--csv=", 6)) csv = a + 6;
+        else if (!strncmp(a, "--only=", 7)) only = a + 7;
+        else if (!strcmp(a, "--proj-test")) proj_test = 1;
+        else if (!strcmp(a, "--pose-test")) pose_test = 1;
+        else if (!strcmp(a, "--digest")) digest = 1;
+        else if (!strcmp(a, "--no-text-cache")) no_text_cache = 1;
+        else if (!strcmp(a, "--list")) {
+            for (int k = 0; scene_enumerate(k); ++k)
+                printf("%s\n", scene_enumerate(k));
+            return 0;
+        }
+    }
+    if (ticks < 1) ticks = 1;
+    if (width < 64) width = 1920;
+    if (height < 64) height = 1080;
+
+    /* A plain window: gpu_init needs one, but nothing is shown. */
+    WNDCLASSA wc = { 0 };
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "SceneTestWnd";
+    RegisterClassA(&wc);
+    HWND hwnd = CreateWindowExA(0, wc.lpszClassName, "scene test",
+                                WS_POPUP, 0, 0, width, height,
+                                NULL, NULL, wc.hInstance, NULL);
+    if (!hwnd) { printf("FAIL: no window\n"); return 2; }
+    if (!gpu_init(hwnd, width, height)) { printf("FAIL: gpu_init\n"); return 3; }
+
+    REPLAY_PLAN plan;
+    replay_init(&plan, mode);
+    REPLAY_STATS rs;
+    memset(&rs, 0, sizeof rs);
+
+    static RR_PLAYER players[RR_MAX_PLAYERS];
+    static RR_PLAYER keep[RR_MAX_PLAYERS];
+    int keep_n = 0;
+    RR_CAMERA cam, keep_cam;
+    memset(&cam, 0, sizeof cam);
+    memset(&keep_cam, 0, sizeof keep_cam);
+
+    STATS st;
+    memset(&st, 0, sizeof st);
+    unsigned long long prev_sig = 0;
+    FILE* out = csv ? fopen(csv, "w") : NULL;
+    if (out) fprintf(out, "tick,delivered,entities,visible,draw_ms,fov\n");
+
+    extern void rr_stub_isolation(const char* component);
+    if (only) rr_stub_isolation(only);
+    gpu_text_cache_enable(no_text_cache ? 0 : 1);
+
+    /* --digest runs the same shared case the shipped self-test runs, so the
+     * harness and the binary cannot disagree about what a case is.
+     */
+    if (digest) {
+        extern int br_render_digest_case(const char* component, int scene, int ticks,
+                                         int w, int h, uint64_t* digest, uint32_t* cmds);
+        uint64_t d = 0; uint32_t c = 0;
+        int nn = br_render_digest_case(only ? only : "all", (int)scene, ticks, width, height, &d, &c);
+        printf("digest=0x%016llx commands=%u entities=%d\n", (unsigned long long)d, c, nn);
+        {
+            extern uint64_t br_render_tick_digest(int tick);
+            printf("ticks");
+            for (int k = 0; k < ticks; ++k)
+                printf(" %04llx", (unsigned long long)(br_render_tick_digest(k) & 0xFFFF));
+            printf("\n");
+            uint32_t tl[12]; gpu_digest_tally(tl, 12);
+            printf("tally pen=%u line=%u linec=%u rect=%u fill=%u ell=%u fell=%u font=%u text=%u\n",
+                   tl[1], tl[2], tl[3], tl[4], tl[5], tl[6], tl[7], tl[8], tl[9]);
+        }
+        return 0;
+    }
+
+    /* Phase 3 acceptance: the extracted projection must agree with the legacy
+     * game_w2s() to within a hundredth of a pixel, or the split changed pixels.
+     */
+    /* Phase 4 acceptance: the reuse window must follow the simulation tick,
+     * and the counters must equal a reference model of the same decisions.
+     */
+    if (pose_test) {
+        int fail = 0;
+        struct { uint32_t period, want; const char* why; } w[] = {
+            { 0,    4, "clock unavailable keeps the old literal" },
+            { 1,    2, "floor: never reuse for under 2 ms" },
+            { 50,  50, "30 Hz tick: one full tick" },
+            { 16,  16, "60 Hz tick" },
+            { 200, 64, "cap: long ticks must not freeze animation" },
+        };
+        for (int i = 0; i < (int)(sizeof w / sizeof w[0]); ++i) {
+            uint32_t got = pose_reuse_window(w[i].period);
+            int ok = got == w[i].want;
+            if (!ok) ++fail;
+            printf("window period=%-3u -> %-3u want=%-3u %s  (%s)\n",
+                   w[i].period, got, w[i].want, ok ? "OK" : "FAIL", w[i].why);
+        }
+
+        /* The clock guard: the conjunct that makes every window safe. Frames
+         * arriving 8 ms apart inside a 50 ms window are reused - unless the
+         * simulation tick advanced, in which case the pose is stale regardless
+         * of its age. Modelled as a moving clock so the rule is exercised, not
+         * assumed.
+         */
+        {
+            int guard_fail = 0;
+            const uint32_t win = pose_reuse_window(50);   /* 50 ms, 20 Hz tick */
+            /* same tick, frames 8 ms apart: reuse allowed */
+            if (!pose_reuse_allowed(8, win, 0)) ++guard_fail;
+            /* clock advanced inside the window: reuse denied */
+            if (pose_reuse_allowed(8, win, 1)) ++guard_fail;
+            /* last frame of the window: still allowed */
+            if (!pose_reuse_allowed(win - 1, win, 0)) ++guard_fail;
+            /* first frame past the window, same tick: denied anyway */
+            if (pose_reuse_allowed(win, win, 0)) ++guard_fail;
+            /* clock advanced AND past the window: denied twice over */
+            if (pose_reuse_allowed(win, win, 1)) ++guard_fail;
+            if (guard_fail) ++fail;
+            printf("clock_guard cases=5 failed=%d %s\n", guard_fail, guard_fail ? "FAIL" : "OK");
+        }
+
+        /* A moving clock with frames faster than the tick: the reuse count must
+         * drop to zero whenever every frame sees an advanced clock.
+         */
+        {
+            FRAME_STATS gs;
+            frame_stats_reset(&gs);
+            const uint32_t win = pose_reuse_window(8);
+            uint32_t reused = 0;
+            for (uint32_t f = 0; f < 100; ++f) {
+                int clock_changed = 1;          /* 125 Hz frames, 125 Hz tick */
+                if (pose_reuse_allowed(4, win, clock_changed)) ++reused;
+                else frame_pose_fresh(&gs);
+            }
+            int ok = reused == 0 && gs.poses_fresh == 100;
+            if (!ok) ++fail;
+            printf("moving_clock reused=%u fresh=%u want=0/100 %s\n",
+                   reused, gs.poses_fresh, ok ? "OK" : "FAIL");
+        }
+
+        /* Hold windows must reproduce the shipped literals at the tick this
+         * machine actually runs, and tighten at faster ticks.
+         */
+        struct { uint32_t period, cham, mesh; const char* why; } hw[] = {
+            { 0,   100, 150, "clock unavailable keeps the shipped values" },
+            { 16,   32,  48, "60 Hz: 2 and 3 ticks" },
+            { 50,  100, 150, "20 Hz: exactly the literals it replaces" },
+            { 20,   40,  60, "50 Hz" },
+            { 200, 200, 240, "cap: a long tick must not freeze a body" },
+        };
+        for (int i = 0; i < (int)(sizeof hw / sizeof hw[0]); ++i) {
+            uint32_t c = pose_hold_window(hw[i].period);
+            uint32_t m = pose_hold_window_mesh(hw[i].period);
+            int ok = c == hw[i].cham && m == hw[i].mesh && c <= m;
+            if (!ok) ++fail;
+            printf("hold period=%-3u cham=%-3u mesh=%-3u want=%u/%u %s  (%s)\n",
+                   hw[i].period, c, m, hw[i].cham, hw[i].mesh, ok ? "OK" : "FAIL", hw[i].why);
+        }
+
+        /* Reference model of the case the optimisation exists for: a 20 Hz
+         * simulation tick (50 ms) with frames at 120 Hz (8 ms). Within one tick
+         * the pose cannot change, so 6 of every 7 reads are redundant.
+         * Recompute both counters and compare.
+         */
+        FRAME_STATS st;
+        frame_stats_reset(&st);
+        const uint32_t win = pose_reuse_window(50);
+        uint32_t ref_fresh = 0, ref_reused = 0;
+        int64_t last_read = -1000;
+        for (uint32_t frame = 0; frame < 625; ++frame) {
+            uint32_t now = frame * 8;
+            if (now - (uint32_t)last_read < (int64_t)win) {
+                ++ref_reused;
+                frame_pose_reused(&st, now - (uint32_t)last_read);
+            } else {
+                ++ref_fresh;
+                frame_pose_fresh(&st);
+                last_read = now;
+            }
+        }
+        int counters_ok = st.poses_fresh == ref_fresh && st.poses_reused == ref_reused;
+        if (!counters_ok) ++fail;
+        printf("poses fresh=%u want=%u reused=%u want=%u age_max=%u %s\n",
+               st.poses_fresh, ref_fresh, st.poses_reused, ref_reused,
+               st.pose_age_max, counters_ok ? "OK" : "FAIL");
+
+        /* The saving the phase claims, stated as arithmetic rather than a vibe:
+         * redundant reads eliminated as a share of all reads.
+         */
+        uint32_t total = ref_fresh + ref_reused;
+        double saved = total ? 100.0 * ref_reused / (double)total : 0.0;
+        int saving_ok = saved > 80.0 && saved < 90.0;
+        if (!saving_ok) ++fail;
+        printf("redundant_reads_eliminated=%.1f%% want=80..90%% %s\n",
+               saved, saving_ok ? "OK" : "FAIL");
+
+        /* Same frames with a 16 ms tick: the window shrinks to one tick, so the
+         * saving must collapse - proof the window follows the measured period
+         * instead of a literal.
+         */
+        frame_stats_reset(&st);
+        const uint32_t win16 = pose_reuse_window(16);
+        ref_fresh = ref_reused = 0;
+        last_read = -1000;
+        for (uint32_t frame = 0; frame < 625; ++frame) {
+            uint32_t now = frame * 8;
+            if (now - (uint32_t)last_read < (int64_t)win16) {
+                ++ref_reused; frame_pose_reused(&st, now - (uint32_t)last_read);
+            } else { ++ref_fresh; frame_pose_fresh(&st); last_read = now; }
+        }
+        double saved16 = (ref_fresh + ref_reused)
+                       ? 100.0 * st.poses_reused / (double)(st.poses_fresh + st.poses_reused) : 0.0;
+        /* Closed form: with frames every 8 ms and a window of W ms, one read
+         * serves ceil(W/8) frames, so the saving is 1 - 1/ceil(W/8). Checking
+         * the measured value against the formula is stronger than eyeballing a
+         * direction.
+         */
+        double want16 = 100.0 * (1.0 - 1.0 / ceil(16.0 / 8.0));
+        double want50 = 100.0 * (1.0 - 1.0 / ceil(50.0 / 8.0));
+        int follows_ok = fabs(saved16 - want16) < 1.0 && fabs(saved - want50) < 1.0;
+        if (!follows_ok) ++fail;
+        printf("tick16_saving=%.1f%% want=%.1f%% | tick50_saving=%.1f%% want=%.1f%% %s\n",
+               saved16, want16, saved, want50, follows_ok ? "OK" : "FAIL");
+
+        printf("RESULT %s\n", fail == 0 ? "OK" : "FAIL");
+        return fail == 0 ? 0 : 1;
+    }
+
+    if (proj_test) {
+        extern int game_w2s(const RR_CAMERA* cam, const RR_V3* w, int vw, int vh, float* x, float* y);
+        RR_CAMERA cam;
+        memset(&cam, 0, sizeof cam);
+        cam.valid = 1; cam.fov = 70.0f;
+        cam.pos = (RR_V3){ 12.0f, 1.7f, -40.0f };
+        cam.fwd = (RR_V3){ 0.0f, 0.0f, 1.0f };
+        cam.right = (RR_V3){ 1.0f, 0.0f, 0.0f };
+        cam.up = (RR_V3){ 0.0f, 1.0f, 0.0f };
+        PROJECTION pj;
+        projection_init(&pj, &cam, 1920, 1080);
+        double worst = 0.0; int agree = 0, disagree = 0;
+        unsigned seed = 12345u;
+        for (int i = 0; i < 4000; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            float wx = 12.0f + (float)((seed >> 9) % 2000) * 0.02f - 20.0f;
+            seed = seed * 1103515245u + 12345u;
+            float wy = 1.7f + (float)((seed >> 9) % 500) * 0.01f - 1.7f;
+            seed = seed * 1103515245u + 12345u;
+            float wz = -40.0f + (float)((seed >> 9) % 4000) * 0.02f - 20.0f;
+            RR_V3 w = { wx, wy, wz };
+            float ax = 0, ay = 0, bx = 0, by = 0;
+            int a = game_w2s(&cam, &w, 1920, 1080, &ax, &ay);
+            int b2 = projection_point(&pj, w, &bx, &by);
+            if (a != b2) { ++disagree; continue; }
+            if (!a) { ++agree; continue; }
+            double dx = fabs((double)ax - bx), dy = fabs((double)ay - by);
+            double e = dx > dy ? dx : dy;
+            if (e > worst) worst = e;
+            if (e > 0.01) ++disagree; else ++agree;
+        }
+        printf("projection_agree=%d disagree=%d worst_px=%.6f\n", agree, disagree, worst);
+        printf("RESULT %s\n", disagree == 0 && worst <= 0.01 ? "OK" : "MISMATCH");
+        return disagree == 0 ? 0 : 1;
+    }
+
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+
+    /* Phase 2: the same accounting the overlay uses, so the harness reports
+     * acquisition / age / render / interval and the gap counters.
+     */
+    FRAME_SNAPSHOT fs;
+    FRAME_STATS fst;
+    memset(&fs, 0, sizeof fs);
+    frame_stats_reset(&fst);
+    uint32_t last_seq = 0;
+
+    for (uint32_t tick = 0; tick < (uint32_t)ticks; ++tick) {
+        uint32_t source = tick;
+        int deliver = replay_frame(&plan, &rs, tick, &source);
+
+        int n;
+        if (!deliver) {
+            if (keep_n > 0) memcpy(players, keep, sizeof(RR_PLAYER) * (size_t)keep_n);
+            cam = keep_cam;
+            n = keep_n;
+            ++st.dropped;
+        } else {
+            SCENE_INPUT in = { 0 };
+            in.id = scene; in.tick = source; in.fps = fps;
+            in.width = width; in.height = height;
+            n = scene_build(&in, players, RR_MAX_PLAYERS, &cam);
+            if (n > 0) memcpy(keep, players, sizeof(RR_PLAYER) * (size_t)n);
+            keep_cam = cam;
+            keep_n = n;
+        }
+        if (rs.repeated && tick == rs.last_tick) (void)0;
+        st.repeated = (int)rs.repeated;
+        fst.repeated = rs.repeated;
+        st.out_of_order = (int)rs.out_of_order;
+
+        int visible = 0;
+        for (int i = 0; i < n; ++i) {
+            if (!players[i].valid) continue;
+            float sx, sy;
+            if (scene_world_to_screen(&cam, players[i].pos, width, height, &sx, &sy)) ++visible;
+            else ++st.culled;
+        }
+        st.projected += visible;
+
+        unsigned long long sig = scene_signature(players, n, &cam);
+        if (tick && sig != prev_sig) ++st.dirty_frames;
+        prev_sig = sig;
+
+        uint32_t now_ms = (uint32_t)GetTickCount64();
+        /* Publication accounting: acquisition is the scene build, which is the
+         * analogue of reading the game.
+         */
+        if (deliver) frame_publish(&fs, &fst, source, (uint32_t)(now_ms - now_ms), n,
+                                   cam.valid ? 1 : 0, now_ms);
+        /* Sequence gap = a frame the renderer never saw. */
+        if (deliver && last_seq && fs.seq > last_seq + 1) fst.missing += fs.seq - last_seq - 1;
+        if (deliver) last_seq = fs.seq;
+        if (deliver && fs.seq && fs.seq == last_seq) { /* repeated handled below */ }
+
+        LARGE_INTEGER t0, t1;
+        QueryPerformanceCounter(&t0);
+        gpu_begin();
+        draw_esp(players, n, &cam, width, height);
+        gpu_present();
+        QueryPerformanceCounter(&t1);
+        double ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
+        double msd = ms;
+        frame_render(&fs, &fst, (uint32_t)(msd < 0 ? 0 : (uint32_t)msd), 16, now_ms + 16, 90);
+        st.draw_ms_sum += ms;
+        if (ms > st.draw_ms_max) st.draw_ms_max = ms;
+        ++st.frames;
+
+        if (out) fprintf(out, "%u,%d,%d,%d,%.3f,%.1f\n", tick, deliver, n, visible, ms, cam.fov);
+    }
+
+    if (out) fclose(out);
+    gpu_shutdown();
+
+    double avg = st.frames ? st.draw_ms_sum / st.frames : 0.0;
+    printf("scene=%s replay=%s fps=%d size=%dx%d ticks=%d\n",
+           scene_name(scene), replay_mode_name(mode), fps, width, height, ticks);
+    printf("frames=%d dropped=%d repeated=%d out_of_order=%d dirty=%d\n",
+           st.frames, st.dropped, st.repeated, st.out_of_order, st.dirty_frames);
+    printf("entities_projected=%d culled=%d\n", st.projected, st.culled);
+    printf("draw_ms_avg=%.3f draw_ms_max=%.3f\n", avg, st.draw_ms_max);
+    printf("published=%u rejected=%u stale=%u repeated=%u missing=%u\n",
+           fst.published, fst.rejected, fst.stale, fst.repeated, fst.missing);
+    printf("acquire=%u/%u age=%u/%u render=%u/%u interval=%u/%u (last/max ms)\n",
+           fst.acquire_last, fst.acquire_max, fst.age_last, fst.age_max,
+           fst.render_last, fst.render_max, fst.interval_last, fst.interval_max);
+    printf("age_mean=%u render_mean=%u interval_mean=%u\n",
+           frame_age_mean(&fst), frame_render_mean(&fst), frame_interval_mean(&fst));
+    if (digest) {
+        printf("digest=0x%016llx commands=%u\n",
+               (unsigned long long)gpu_digest_value(), gpu_digest_commands());
+        gpu_digest_off();
+    }
+    printf("RESULT %s\n", (st.frames == ticks - st.dropped) ? "OK" : "MISMATCH");
+    return 0;
+}

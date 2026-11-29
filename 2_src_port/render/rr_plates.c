@@ -1,0 +1,161 @@
+/* rr_plates.c - name plate, weapon, range and the state tags.
+ * Extracted from rr_draw.c. Text is the most expensive thing the renderer
+ * draws, so it lives in one module that can be measured and optimised alone.
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <ctype.h>
+
+#include "gpu.h"
+#include "menu_bridge.h"
+#include "rr_game.h"
+#include "rr_draw.h"
+#include "nexus_theme.h"
+#include "rr_render.h"
+#include "render/rr_render_internal.h"
+
+/* Small integer formatter used for the #id fallback. */
+static void fmt_num(char* out, size_t n, unsigned v, const char* suffix) {
+    if (!n) return;
+    if (suffix) snprintf(out, n, "%u%s", v, suffix);
+    else snprintf(out, n, "%u", v);
+}
+
+/* "PREFIXsuffix" without the compiler questioning the format string. */
+static void fmt_copy(char* out, size_t n, const char* a, const char* b) {
+    if (!n) return;
+    if (b && *b) snprintf(out, n, "%s%s", a ? a : "", b);
+    else snprintf(out, n, "%s", a ? a : "");
+}
+
+void plates_draw(const CONTACT* c, int* plates_drawn) {
+    const RR_PLAYER* p = c->p;
+    const BR_Config* b = c->b;
+    RGBA col = c->col;
+    float fx = c->fx, fy = c->fy, hx = c->hx, hy = c->hy;
+    float by = c->by, bh = c->bh;
+    int vw = c->vw, vh = c->vh;
+    (void)fy; (void)vw; (void)vh;
+
+    /* Plate. Name on the card above the box; range and weapon hang off their
+     * own edges so the name never competes with them for width. Text is
+     * outline-only, which stays legible over sky, walls and shopfront neon
+     * without the old solid black slab.
+     */
+    /* Plate budget: names are the widest element, so a crowd at one depth
+     * turns into a wall of text. Nearest contacts keep their plate, the rest
+     * fall back to the box alone; 14 plates fits a 1080p frame.
+     */
+    if (b->show_name && *plates_drawn < 14 &&
+        (b->name_distance <= 0 || p->dist <= (float)b->name_distance / 100.0f)) {
+        const char* nm = p->local ? "YOU"
+                       : p->name[0] ? p->name
+                       : 0;
+        char idbuf[16];
+        if (!nm && p->id) {
+            idbuf[0] = '#';
+            fmt_num(idbuf + 1, sizeof(idbuf) - 1, (unsigned)p->id, 0);
+            nm = idbuf;
+        }
+        if (nm) {
+            const char* rt = 0;
+            if (b->show_role_tag) {
+                if (p->relationships == (RR_REL_CLAN | RR_REL_POLICE)) rt = "CLAN+PD";
+                else if (p->relationships & RR_REL_CLAN) rt = "CLAN";
+                else if (p->relationships & RR_REL_POLICE) rt = "POLICE";
+                else if (strstr(p->role, "cop")) rt = "COP";
+                else if (strstr(p->role, "robber")) rt = "ROBBER";
+                else if (strstr(p->role, "hubber") || strstr(p->role, "citizen")) rt = "CIV";
+            }
+            char who[RR_NAME_MAX + 20];
+            if (rt) snprintf(who, sizeof who, "%s  %s", rt, nm);
+            else snprintf(who, sizeof who, "%s", nm);
+            ++(*plates_drawn);
+
+            /* Scale with distance, but start large: the name is the thing the
+             * eye needs first, so far contacts still read. */
+            float sz = p->dist > 45.0f ? 12.0f : p->dist > 20.0f ? 13.5f : 15.0f;
+            gpu_font(sz);
+            float tw = r_text_width(who);
+            float th = sz + 3.0f;
+            /* Name sits one row higher so the weapon line above the head has
+             * room; the plate and weapon never overlap. */
+            float lx = fx;
+            float ty = label_place(fx, by - th - (b->show_weapon ? 17.0f : 4.0f), tw, th, &lx);
+            /* Role bar only, no slab behind the text: an outline keeps the
+             * glyphs readable and the scene stays visible through them. */
+            if (b->name_plate) r_fill(lx - tw * 0.5f - 4.0f, ty, 2.0f, th, col);
+            r_text(lx - tw * 0.5f, ty, who, style_slot(6), RT_LEFT | RT_OUTLINE);
+            /* If the plate was pushed sideways off the box centre, a short
+             * tick ties it back to the owner. */
+            if (fabsf(lx - fx) > 6.0f) {
+                gpu_pen(NX_RGBA(150, col), 1.0f);
+                r_line(fx, ty + th, lx, ty + th);
+            }
+        }
+    }
+    /* Weapon above the head and range below the feet: both read as belonging
+     * to this contact and neither pushes the name off its plate.
+     */
+    if (b->show_weapon && b->weapon_label >= 1 &&
+        (b->detail_distance <= 0 || p->dist <= (float)b->detail_distance / 100.0f)) {
+        char wbuf[24] = "";
+        if (p->weapon[0]) {
+            size_t at = 0;
+            for (const char* w = p->weapon; *w && *w != '_' && at + 1 < sizeof wbuf; ++w)
+                wbuf[at++] = (char)toupper((unsigned char)*w);
+        } else {
+            snprintf(wbuf, sizeof wbuf, "FISTS");
+        }
+        gpu_font(11.0f);
+        float ww = r_text_width(wbuf);
+        if (b->weapon_icons) r_rect(hx - ww * 0.5f - 7.0f, hy - 8.0f, 5.0f, 5.0f, style_slot(7), 1.0f);
+        float wx = fx;
+        float wy = label_place(fx, by - 15.0f, ww, 11.0f, &wx);
+        r_text(wx, wy, wbuf, style_slot(7), RT_CENTER | RT_OUTLINE);
+    }
+    if (b->show_distance && p->dist >= 1.0f) {
+        char dbuf[12];
+        snprintf(dbuf, sizeof dbuf, "%.0fm", p->dist);
+        gpu_font(11.5f);
+        float dw = r_text_width(dbuf);
+        float dx2 = fx;
+        float dy2 = label_place(fx, by + bh + 3.0f, dw, 12.0f, &dx2);
+        r_text(dx2, dy2, dbuf, style_slot(8), RT_CENTER | RT_OUTLINE);
+    }
+    if (p->hidden_in_object) {
+        gpu_font(11.0f);
+        r_text(fx, by - 40.0f,
+               p->hidden_in_object == 2 ? "POSSIBLY HIDING" : "HIDING",
+               style_slot(12), RT_CENTER | RT_OUTLINE);
+    }
+    if (p->inveh) {
+        char vbuf[32];
+        if (p->veh[0]) fmt_copy(vbuf, sizeof(vbuf), "IN ", p->veh);
+        else fmt_copy(vbuf, sizeof(vbuf), "IN VEHICLE", 0);
+        gpu_font(11.0f);
+        r_text(fx, by - 40.0f, vbuf, style_slot(10), RT_CENTER | RT_OUTLINE);
+    }
+    /* Crouch state rides with the weapon line; the weapon itself is drawn
+     * above the head now, so only the state tag remains here. */
+    if (b->show_crouch && p->crouch == 1 &&
+        (b->detail_distance <= 0 || p->dist <= (float)b->detail_distance / 100.0f)) {
+        gpu_font(9.5f);
+        float cw2 = r_text_width("CRCH");
+        float cx2 = fx;
+        float cy2 = label_place(fx, by + bh + 15.0f, cw2, 11.0f, &cx2);
+        r_text(cx2, cy2, "CRCH", style_slot(7), RT_CENTER | RT_OUTLINE);
+    }
+    if (b->show_armor && p->armor == 1) {
+        gpu_font(9.0f);
+        float aw = r_text_width("ARMOR");
+        float ax = fx, ay = label_place(fx, by - 27.0f, aw, 10.0f, &ax);
+        r_text(ax, ay, "ARMOR", style_slot(9), RT_CENTER | RT_OUTLINE);
+    }
+    if (p->dead) {
+        gpu_font(10.0f);
+        r_text(fx, by + bh * 0.5f, "DOWN", style_slot(5), RT_CENTER | RT_OUTLINE);
+    }
+}

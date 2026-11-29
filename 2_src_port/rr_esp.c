@@ -39,6 +39,9 @@ static volatile LONG g_rescan_now = 0;
 #include "rr_chain.h"
 #include "rr_game.h"
 #include "rr_paths.h"
+#include "rr_scene.h"
+#include "rr_replay.h"
+#include "rr_frame.h"
 
 extern uint64_t g_world;   /* owned by rr_game.c */
 
@@ -70,6 +73,42 @@ static RR_CAMERA g_cam[2];
 static int       g_nbuf[2];
 static int       g_front = 0;
 static unsigned  g_snapshot_seq;
+/* Frame timing: acquisition, publication age, render cost and presentation
+ * interval are tracked separately (see rr_frame.h). */
+static FRAME_SNAPSHOT g_frame;
+/* Shared with rr_game.c: the pose counters are incremented in the reader and
+ * printed by the status formatter, so there is one struct, not two.
+ */
+FRAME_STATS    g_frame_stats;
+static volatile LONG  g_paint_last_at;
+
+/* 0 acquisition, 1 publication age, 2 render cost, 3 presentation interval.
+ * Exposed as a function so the status formatter in rr_game.c does not need the
+ * stats struct, and so the four values cannot be confused at a call site.
+ */
+/* Pose counters: 0 fresh, 1 reused, 2 discontinuous, 3 oldest reused age,
+ * 4 split-tick retries. Same accessor style as the timings, for the same reason.
+ */
+int rr_pose_stat(int which) {
+    switch (which) {
+    case 0: return (int)g_frame_stats.poses_fresh;
+    case 1: return (int)g_frame_stats.poses_reused;
+    case 2: return (int)g_frame_stats.poses_discontinuous;
+    case 3: return (int)g_frame_stats.pose_age_max;
+    case 4: return (int)g_frame_stats.split_retries;
+    default: return 0;
+    }
+}
+
+int rr_frame_timing(int which) {
+    switch (which) {
+    case 0: return (int)g_frame_stats.acquire_last;
+    case 1: return (int)g_frame_stats.age_last;
+    case 2: return (int)g_frame_stats.render_last;
+    case 3: return (int)g_frame_stats.interval_last;
+    default: return 0;
+    }
+}
 static DWORD     g_snapshot_at;
 static volatile LONG g_repaint_pending;
 static volatile LONG g_present_retry;
@@ -693,90 +732,139 @@ static void aa_move_mouse(int dx, int dy) {
     SendInput(1, &in, sizeof(in));
 }
 
-/* Recoil control, closed loop.
+/* ---- input calibration -------------------------------------------------
  *
- * A fixed pixel amount only suits the weapon it was tuned on. This measures how
- * far the view actually climbed since the previous tick (from the camera basis,
- * which the overlay already reads every frame) and pulls the pointer back by
- * exactly that angle, converted to pixels through the current FOV and viewport
- * height. Every weapon calibrates itself, and heavy recoil is compensated in
- * proportion instead of being under-corrected.
+ * Every aim/RCS path needs one number: how many mouse counts turn the view by
+ * one radian. The game scales raw counts by its own sensitivity, so a constant
+ * (aa_aim_cal) is wrong for some player and some optic - which is why tracking
+ * overshot at high sensitivity and crawled at low sensitivity.
+ *
+ * This measures the factor instead: it records the counts it issued and reads
+ * the resulting camera rotation on the next tick. The quotient is the factor,
+ * signed, so the mouse-direction convention answers itself. Both axes are kept
+ * separately because many titles scale pitch and yaw differently.
  */
-static DWORD g_rcs_last;
-static float g_rcs_prev_pitch;
-static int   g_rcs_have_pitch;
-static float g_rcs_prev_yaw;
-static int   g_rcs_have_yaw;
+static float g_cpr_yaw, g_cpr_pitch;
+static float g_issued_x, g_issued_y;
+static float g_issued_yaw, g_issued_pitch;
+static int   g_issued_valid;
+static int   g_cpr_samples;
 
-static float rcs_pitch(const RR_CAMERA* cam) {
-    /* Pitch from the forward vector: +pi/2 looks up, -pi/2 looks down. */
-    float y = cam->fwd.y;
+static float cam_yaw_of(const RR_CAMERA* c) { return atan2f(c->fwd.x, c->fwd.z); }
+
+static float cam_pitch_of(const RR_CAMERA* c) {
+    float y = c->fwd.y;
     if (y > 1.0f) y = 1.0f;
     if (y < -1.0f) y = -1.0f;
     return asinf(y);
 }
 
-static float rcs_yaw(const RR_CAMERA* cam) {
-    /* Heading from the forward vector on the world plane. */
-    float a = atan2f(cam->fwd.x, cam->fwd.z);
-    float prev = a;
-    static float last;
-    static int have;
-    if (!have) { last = a; have = 1; }
-    else { float d = a - last; if (d > 3.14159265f) d -= 6.28318531f; if (d < -3.14159265f) d += 6.28318531f; prev = last + d; last = a; }
-    return prev;
+static float wrap_pi(float a) {
+    while (a > 3.14159265f) a -= 6.28318531f;
+    while (a < -3.14159265f) a += 6.28318531f;
+    return a;
 }
+
+static void cal_observe(const RR_CAMERA* cam, int mx, int my) {
+    if (!cam || !cam->valid) { g_issued_valid = 0; return; }
+    float yaw = cam_yaw_of(cam), pitch = cam_pitch_of(cam);
+    if (g_issued_valid) {
+        float dyaw = wrap_pi(yaw - g_issued_yaw);
+        float dpitch = pitch - g_issued_pitch;
+        if (fabsf(g_issued_x) >= 2.0f && fabsf(dyaw) > 2e-4f && fabsf(dyaw) < 0.6f) {
+            float v = g_issued_x / dyaw;
+            if (isfinite(v) && fabsf(v) > 1.0f && fabsf(v) < 400000.0f) {
+                g_cpr_yaw = g_cpr_yaw != 0.0f ? g_cpr_yaw * 0.8f + v * 0.2f : v;
+                if (g_cpr_samples < 64) ++g_cpr_samples;
+            }
+        }
+        if (fabsf(g_issued_y) >= 2.0f && fabsf(dpitch) > 2e-4f && fabsf(dpitch) < 0.6f) {
+            float v = g_issued_y / dpitch;
+            if (isfinite(v) && fabsf(v) > 1.0f && fabsf(v) < 400000.0f)
+                g_cpr_pitch = g_cpr_pitch != 0.0f ? g_cpr_pitch * 0.8f + v * 0.2f : v;
+        }
+    }
+    g_issued_x = (float)mx;
+    g_issued_y = (float)my;
+    g_issued_yaw = yaw;
+    g_issued_pitch = pitch;
+    g_issued_valid = 1;
+}
+
+int rr_aim_calibrated(void) { return g_cpr_samples >= 3; }
+float rr_aim_counts_per_rad_yaw(void) { return g_cpr_yaw; }
+float rr_aim_counts_per_rad_pitch(void) { return g_cpr_pitch; }
+void rr_aim_cal_reset(void) { g_cpr_yaw = 0; g_cpr_pitch = 0; g_issued_valid = 0; g_cpr_samples = 0; }
+
+/* Recoil control.
+ *
+ * Two modes, and the difference matters:
+ *
+ *   measured  - the view climbed dpitch since the last tick and the factor is
+ *               known (cal_observe), so the counter-move is exact: one tick,
+ *               no oscillation;
+ *   guess     - no factor yet, so fall back to a bounded nudge and learn from
+ *               whatever rotation it produces.
+ *
+ * The earlier version only ever nudged, which is why RCS "did nothing" for a
+ * player whose sensitivity made 1-6 counts invisible, and jittered for one
+ * whose sensitivity made them a jump.
+ */
+static DWORD g_rcs_last;
 
 static void rcs_tick(void) {
     BR_Config* b = br_get();
     int firing = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    float strength = (float)(b->rcs_strength > 0 ? b->rcs_strength : 50) / 100.0f;
+
+    /* The counter-move has to be independent of the aim: while the aim is
+     * driving, the camera is already being corrected and RCS would fight it.
+     */
     if (!b->rcs_on || !b->enabled || b->menu_open || !game_focused() || !firing ||
         InterlockedCompareExchange(&g_aim_valid, 0, 0)) {
         g_rcs_last = 0;
-        g_rcs_have_pitch = 0;
-        g_rcs_have_yaw = 0;
         return;
     }
     DWORD now = timeGetTime();
     if (g_rcs_last && now - g_rcs_last < 8) return;
     g_rcs_last = now ? now : 1;
+    if (!g_rcam.valid) return;
 
-    if (!g_rcam.valid || g_rcam.fov < 1.0f) return;
-    float pitch = rcs_pitch(&g_rcam);
-    if (!g_rcs_have_pitch) { g_rcs_prev_pitch = pitch; g_rcs_have_pitch = 1; return; }
+    /* Measured counter-move: the climb since the previous tick, in counts. */
+    static float prev_pitch, prev_yaw;
+    static int have_prev;
+    float pitch = cam_pitch_of(&g_rcam);
+    float yaw = cam_yaw_of(&g_rcam);
+    if (!have_prev) { prev_pitch = pitch; prev_yaw = yaw; have_prev = 1; return; }
 
-    float climb = pitch - g_rcs_prev_pitch;      /* radians, + means the view rose */
-    g_rcs_prev_pitch = pitch;
-    if (!isfinite(climb) || fabsf(climb) > 0.35f) return;   /* a flick, not recoil */
+    float climb = pitch - prev_pitch;
+    float sway  = wrap_pi(yaw - prev_yaw);
+    prev_pitch = pitch;
+    prev_yaw = yaw;
+    /* A flick is the player aiming, not recoil. */
+    if (fabsf(climb) > 0.30f || fabsf(sway) > 0.30f) return;
 
-    int vh = g_sh > 0 ? g_sh : 1080;
-    float fov = g_rcam.fov * 3.14159265f / 180.0f;
-    if (fov < 0.05f) fov = 0.05f;
-    float px = climb / fov * (float)vh;
-    /* Strength scales the compensation around 100 % = full. */
-    px *= (float)b->rcs_strength / 100.0f;
-    int dy = (int)lroundf(px);
-    if (dy == 0 && px > 0.35f) dy = 1;            /* never round a real climb away */
-    if (dy > 24) dy = 24;
-    if (dy < -24) dy = -24;
-    /* Horizontal: some weapons pull to one side. Same closed loop on the
-     * heading, converted to horizontal pixels through the FOV and width.
-     */
-    float yaw = rcs_yaw(&g_rcam);
-    if (!g_rcs_have_yaw) { g_rcs_prev_yaw = yaw; g_rcs_have_yaw = 1; }
-    else {
-        float sway = yaw - g_rcs_prev_yaw;      /* radians, + means turning right */
-        g_rcs_prev_yaw = yaw;
-        if (isfinite(sway) && fabsf(sway) < 0.35f) {
-            float vw2 = g_sw > 0 ? g_sw : 1920;
-            float pxs = -sway / fov * (float)vw2 * ((float)b->rcs_strength / 100.0f);
-            int dx = (int)lroundf(pxs);
-            if (dx > 24) dx = 24;
-            if (dx < -24) dx = -24;
-            if (dx) aa_move_mouse(dx, 0);
-        }
+    int dx = 0, dy = 0;
+    float kp = rr_aim_counts_per_rad_pitch();
+    if (rr_aim_calibrated() && fabsf(kp) > 1.0f) {
+        /* Exact: the counts that undo the measured climb. */
+        dy = (int)lroundf(-climb * kp * strength);
+    } else {
+        /* No factor yet: a nudge that is visible at any sensitivity, and the
+         * calibration learns from its effect on the next tick.
+         */
+        dy = (int)lroundf(climb > 0.0f ? -1.0f : 1.0f);
     }
-    if (dy) aa_move_mouse(0, dy);
+    if (dy > 40) dy = 40;
+    if (dy < -40) dy = -40;
+
+    float ky = rr_aim_counts_per_rad_yaw();
+    if (rr_aim_calibrated() && fabsf(ky) > 1.0f) {
+        dx = (int)lroundf(-sway * ky * strength);
+        if (dx > 40) dx = 40;
+        if (dx < -40) dx = -40;
+    }
+    if (dx || dy) aa_move_mouse(dx, dy);
 }
 
 static int aa_clear_path(RR_V3 start, RR_V3 end) {
@@ -813,10 +901,13 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
      */
     if (b->aa_on && now - last_diag > 500) {
         last_diag = now;
-        hklogf("aim: held=%d key=0x%02X menu=%d focused=%d cam=%d n=%d age=%lu keydown=%d",
+        hklogf("aim: held=%d key=0x%02X menu=%d focused=%d cam=%d n=%d age=%lu keydown=%d "
+               "cpr=%.0f/%.0f cal=%d",
                held, b->aa_key, b->menu_open, game_focused(),
                g_rcam.valid, g_nrender, (unsigned long)(now - snapshot_at),
-               (GetAsyncKeyState(b->aa_key) & 0x8000) ? 1 : 0);
+               (GetAsyncKeyState(b->aa_key) & 0x8000) ? 1 : 0,
+               rr_aim_counts_per_rad_yaw(), rr_aim_counts_per_rad_pitch(),
+               rr_aim_calibrated());
     }
 
     /* 50 ms of staleness at 20 fps dropped every other frame; 90 ms still
@@ -917,6 +1008,25 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
             if (my > cap) my = cap; if (my < -cap) my = -cap;
         }
         if (getenv("RR_AIMDBG")) hklogf("aim: instant dx=%.1f dy=%.1f mx=%d my=%d", pick.dx, pick.dy, mx, my);
+    } else if (rr_aim_calibrated() && fabsf(rr_aim_counts_per_rad_pitch()) > 1.0f) {
+        /* Measured conversion: screen error -> angle -> counts. This is what makes
+         * tracking independent of the sensitivity slider, because the factor was
+         * measured rather than assumed.
+         */
+        float fov_rad = g_rcam.fov * 3.14159265f / 180.0f;
+        float per_px = fov_rad / (float)(vh > 0 ? vh : 1080);
+        float kp = rr_aim_counts_per_rad_pitch();
+        float ky = rr_aim_counts_per_rad_yaw();
+        if (fabsf(ky) < 1.0f) ky = kp;
+        float response = 12.0f + 8.0f * fmaxf(1.0f, fminf(10.0f, (float)b->aa_smooth));
+        float dt = (float)(elapsed > 24 ? 24 : elapsed);
+        float gain = 1.0f - expf(-dt / response);
+        mx = (int)lroundf(pick.dx * per_px * ky * gain);
+        my = (int)lroundf(pick.dy * per_px * kp * gain);
+        if (mx > 120) mx = 120;
+        if (mx < -120) mx = -120;
+        if (my > 120) my = 120;
+        if (my < -120) my = -120;
     } else {
         rr_aim_step(&steer, pick.dx, pick.dy, g_rcam.fov, vh, b->aa_smooth, b->aa_aim_cal,
                     elapsed, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, &mx, &my);
@@ -950,6 +1060,9 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
             InterlockedExchange(&g_aim_valid, 1);
         } else InterlockedExchange(&g_aim_valid, 0);
     }
+    /* Learn from the correction that was actually issued. */
+    cal_observe(&g_rcam, mx, my);
+
     if (mx || my) {
         /* Session gain from the server key. Unlicensed falls back to unity so
          * aim is usable during setup; a session only nudges it 0.90..1.10. */
@@ -972,46 +1085,87 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
 /* Deterministic synthetic players: six targets spread in front of a camera at
  * eye height looking down +Z. Positions rotate slowly so the frame is alive
  * and any projection mistake is obvious (boxes would slide together). */
+/* Offline scene source.
+ *
+ * --demo used to advance by wall-clock time, so two runs never produced the same
+ * frame and no defect could be reproduced. It is now tick-driven: the scene is a
+ * pure function of (scene id, tick), and a replay plan decides which ticks the
+ * renderer actually receives. That makes "the box lags one frame" a testable
+ * statement rather than a description.
+ */
+static SCENE_ID     g_scene_id = SCENE_STAND;
+static REPLAY_PLAN  g_replay;
+static REPLAY_STATS g_replay_stats;
+static uint32_t     g_demo_tick;
+static int          g_demo_fps = SCENE_FPS_60;
+static int          g_demo_record;
+static FILE*        g_demo_rec;
+/* Last delivered frame, re-served when the plan drops one. */
+static RR_PLAYER    g_demo_keep[RR_MAX_PLAYERS];
+static RR_CAMERA    g_demo_keep_cam;
+static int          g_demo_keep_n;
+
+/* Publishes a finished snapshot and stamps the timing counters. Called from the
+ * reader for the game path and from the demo path, so both are measured the same
+ * way.
+ */
+static void publish_frame(const RR_PLAYER* players, int n, RR_CAMERA* cam, DWORD acquire_ms) {
+    (void)players;
+    EnterCriticalSection(&g_cs);
+    int back = g_front ^ 1;
+    if (n > 0) memcpy(g_buf[back], players, sizeof(RR_PLAYER) * (size_t)n);
+    g_nbuf[back] = n;
+    g_cam[back] = *cam;
+    g_front = back;
+    LeaveCriticalSection(&g_cs);
+    ++g_snapshot_seq;
+    frame_publish(&g_frame, &g_frame_stats, g_snapshot_seq, acquire_ms, n,
+                  cam->valid ? 1 : 0, (uint32_t)timeGetTime());
+    frame_note_camera(&g_frame, g_snapshot_seq);
+}
+
 static int demo_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
-    static const char* names[] = { "PLAYER ONE", "PLAYER TWO", "PLAYER THREE",
-                                   "PLAYER FOUR", "PLAYER FIVE", "PLAYER SIX" };
     if (!out || max <= 0) return 0;
 
-    memset(cam, 0, sizeof(*cam));
-    cam->pos.x = 0.0f; cam->pos.y = 1.7f; cam->pos.z = 0.0f;
-    cam->fwd.x = 0.0f; cam->fwd.y = -0.02f; cam->fwd.z = 1.0f;
-    cam->rot.w = 1.0f;
-    cam->fov = 70.0f;
-    cam->valid = 1;
+    SCENE_INPUT in = { 0 };
+    in.id = g_scene_id;
+    in.tick = g_demo_tick;
+    in.fps = g_demo_fps;
+    in.fov = 70.0f;
+    in.width = g_sw;
+    in.height = g_sh;
 
-    static DWORD t0 = 0;
-    if (!t0) t0 = GetTickCount();
-    float t = (float)(GetTickCount() - t0) * 0.0004f;
+    uint32_t source = g_demo_tick;
+    int deliver = replay_frame(&g_replay, &g_replay_stats, g_demo_tick, &source);
+    in.tick = source;
 
-    int n = max < 7 ? max : 7;
-    for (int i = 0; i < n; i++) {
-        RR_PLAYER* p = &out[i];
-        memset(p, 0, sizeof(*p));
-        float a = t + (float)i * 1.0472f;
-        float dist = 9.0f + (float)i * 6.0f;
-        p->addr = 0x1000 + (uint64_t)i;
-        p->id = 100 + i;
-        p->pos.x = sinf(a) * dist * 0.55f;
-        p->pos.y = 0.0f;
-        p->pos.z = cosf(a) * dist + 6.0f;
-        p->head = p->pos;
-        p->head.y += 1.8f;
-        float dx = p->pos.x - cam->pos.x, dy = p->pos.y - cam->pos.y, dz = p->pos.z - cam->pos.z;
-        p->dist = sqrtf(dx * dx + dy * dy + dz * dz);
-        p->dead = (i == 4);
-        if (i == 6) { p->local = RR_LOCAL_CONFIRMED; p->pos = (RR_V3){0}; }
-        if (i == 1 || i == 3) p->relationships |= RR_REL_CLAN;
-        if (i == 2 || i == 3) p->relationships |= RR_REL_POLICE;
-        p->valid = 1;
-        snprintf(p->name, sizeof(p->name), "%s", names[i % 6]);
+    int n;
+    if (!deliver) {
+        /* A dropped frame still hands the renderer the previous camera. Clearing
+         * instead would flicker, and the flicker would be blamed on the renderer
+         * rather than on the missing data.
+         */
+        if (g_demo_keep_n > 0) memcpy(out, g_demo_keep, sizeof(RR_PLAYER) * (size_t)g_demo_keep_n);
+        *cam = g_demo_keep_cam;
+        n = g_demo_keep_n;
+    } else {
+        n = scene_build(&in, out, max, cam);
+        if (n > 0) memcpy(g_demo_keep, out, sizeof(RR_PLAYER) * (size_t)n);
+        g_demo_keep_cam = *cam;
+        g_demo_keep_n = n;
     }
+
+    /* Recording: one fixed-format line per delivered frame, so two runs diff. */
+    if (g_demo_record && g_demo_rec && deliver) {
+        fprintf(g_demo_rec, "%u %u %d %.3f %d %d\n",
+                (unsigned)g_demo_tick, (unsigned)in.tick, n, cam->fov,
+                cam->valid ? 1 : 0, g_demo_fps);
+    }
+
+    ++g_demo_tick;
     return n;
 }
+
 /* Exit the overlay without requesting driver unload or process relinking.
  * rr_drv_close() closes this client handle only. The mapped driver remains
  * resident; the current hide implementation leaves its detached list entry
@@ -1070,14 +1224,9 @@ static DWORD WINAPI ReadThread(LPVOID p) {
          * menu bridge without a driver, a game or an anchor. */
         if (g_demo) {
             RR_CAMERA cam;
+            DWORD t0 = timeGetTime();
             int n = demo_snapshot(tmp, RR_MAX_PLAYERS, &cam);
-            EnterCriticalSection(&g_cs);
-            int back = g_front ^ 1;
-            memcpy(g_buf[back], tmp, sizeof(RR_PLAYER) * (size_t)n);
-            g_nbuf[back] = n;
-            g_cam[back] = cam;
-            g_front = back;
-            LeaveCriticalSection(&g_cs);
+            publish_frame(tmp, n, &cam, timeGetTime() - t0);
             InterlockedExchange(&g_game_ok, 1);
             Sleep(16);
             continue;
@@ -1170,7 +1319,13 @@ static DWORD WINAPI ReadThread(LPVOID p) {
         ++g_snapshot_seq;
         g_snapshot_at = timeGetTime();
         LeaveCriticalSection(&g_cs);
+        /* Same accounting as the demo path: acquisition is the snapshot call,
+         * publication is now, and the camera is refreshed on the paint path.
+         */
+        frame_publish(&g_frame, &g_frame_stats, g_snapshot_seq, last_snap_ms, n,
+                      cam.valid ? 1 : 0, g_snapshot_at);
 
+        if (n <= 0 || !cam.valid) frame_reject(&g_frame_stats);
         InterlockedExchange(&g_game_ok, n > 0);
         if ((tick % 3000) == 0) {
             /* Own CPU time as a percentage of wall clock since the last sample:
@@ -1530,7 +1685,15 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 return 0;
             }
             gpu_size(vw, vh);
-            if (!g_demo) game_refresh_render_camera(&paint_camera);
+            DWORD paint_t0 = timeGetTime();
+            if (!g_demo) {
+                /* The camera is refreshed here, on the paint path, so its
+                 * freshness is a property of this frame rather than of the
+                 * snapshot the entities came from.
+                 */
+                if (game_refresh_render_camera(&paint_camera))
+                    frame_note_camera(&g_frame, g_snapshot_seq);
+            }
             __try {
                 gpu_begin();
                 __try { draw_esp(paint_players, paint_count, &paint_camera, vw, vh); }
@@ -1552,6 +1715,31 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 hklogf("exception in paint");
                 InterlockedExchange(&g_present_retry, 1);
             }
+            /* Render cost is the whole paint excluding the compositor wait;
+             * the presentation interval is the gap since the previous paint.
+             * They are different numbers and both are logged.
+             */
+            DWORD painted_at = timeGetTime();
+            /* Sequence gap on the render side: the painter skipped a published
+             * frame. Distinct from a stale sample, which is painted late.
+             */
+            {
+                static uint32_t last_painted_seq, last_entity_tick;
+                uint32_t seq = g_frame.seq;
+                if (last_painted_seq && seq == last_painted_seq) ++g_frame_stats.repeated;
+                else if (last_painted_seq && seq > last_painted_seq + 1)
+                    g_frame_stats.missing += seq - last_painted_seq - 1;
+                else if (last_painted_seq && seq < last_painted_seq) ++g_frame_stats.reordered;
+                /* Camera older than the entities it is paired with. */
+                if (g_frame.camera_tick && g_frame.tick > g_frame.camera_tick)
+                    ++g_frame_stats.rejected;
+                last_painted_seq = seq;
+                (void)last_entity_tick;
+            }
+            DWORD prev = (DWORD)InterlockedExchange(&g_paint_last_at, (LONG)painted_at);
+            DWORD interval = prev ? painted_at - prev : 0;
+            frame_render(&g_frame, &g_frame_stats, painted_at - paint_t0, interval,
+                         painted_at, frame_stale_budget(&g_frame_stats));
         }
         EndPaint(h, &ps);
         InterlockedExchange(&g_repaint_pending, 0);
@@ -1600,6 +1788,98 @@ static void check(int cond, const char* what) {
     if (!cond) g_fail++;
 }
 
+
+
+/* ---- render digest selftest ---------------------------------------------
+ * Runs the same scenarios the harness gate runs, in the shipped binary, and
+ * compares the draw-command digest. It needs a real window and a D2D device
+ * because text width comes from DWrite: a headless run would measure every
+ * label as zero and place it somewhere else, which is a different image and a
+ * different digest.
+ */
+void br_render_digest_set_dump(const char* path);
+static int render_digest_selftest(void) {
+    const int W = 1920, H = 1080;
+    /* Expected values are the same table the build gate checks. They agree
+     * because both binaries now call one projection: before that fix the two
+     * streams differed by one ulp and one culled contact.
+     */
+    static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
+        { "all",      SCENE_CROWD,    "2412232ac13f499b", 7864 },
+        { "boxes",    SCENE_CROWD,    "09a6cb719953c8a7", 3024 },
+        { "skeleton", SCENE_CROWD,    "759430683ff7b551", 1944 },
+        { "labels",   SCENE_CROWD,    "98449ad59ec19c5f", 1850 },
+        { "head",     SCENE_CROWD,    "ee17f28ff90425bd",  216 },
+        { "oof",      SCENE_CROWD,    "02d43fad569f120d",  400 },
+        { "radar",    SCENE_CROWD,    "3e986487f7af09c9",  830 },
+        { "loot",     SCENE_WORLD,    "9ca77bb6b69b4503",   30 },
+        { "world",    SCENE_WORLD,    "e154190bfd3ca693",  170 },
+        { "vehicles", SCENE_VEHICLES, "f2a0861fadb4c3c3",  270 },
+    };
+
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "RRSelfTest";
+    RegisterClassA(&wc);
+    HWND hwnd = CreateWindowExA(WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                                "RRSelfTest", "selftest", WS_POPUP, 0, 0, W, H,
+                                NULL, NULL, wc.hInstance, NULL);
+    if (!hwnd) { out("  [FAIL] render digest: no window (err=%lu)\n", (unsigned long)GetLastError()); ++g_fail; return 0; }
+    if (!gpu_init(hwnd, W, H)) { DestroyWindow(hwnd); out("  [INFO] render digest skipped: no D3D11 device\n"); return 0; }
+
+    /* Representative settings, identical to the harness defaults. */
+    BR_Config* b = br_get();
+    BR_Config saved = *b;
+    br_render_test_defaults(b);
+
+    draw_set_license_bypass(1);
+    int failures = 0;
+    for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); ++i) {
+        /* Twice, in the same process: a renderer that reads uninitialised state,
+         * a static buffer or a stale cache produces two different command
+         * streams for the same scene. That is the failure mode a single run
+         * cannot see, and it is the one this binary can check without a golden
+         * table the harness already owns.
+         */
+        uint64_t d1 = 0, d2 = 0;
+        uint32_t c1 = 0, c2 = 0;
+        int n1 = br_render_digest_case(cases[i].comp, cases[i].scene, 10, W, H, &d1, &c1);
+        int n2 = br_render_digest_case(cases[i].comp, cases[i].scene, 10, W, H, &d2, &c2);
+        /* Two checks in one: the case must match the recorded stream (the same
+         * table the build gate uses) and must repeat inside one process.
+         */
+        char got[32];
+        snprintf(got, sizeof got, "%016llx", (unsigned long long)d1);
+        int stable = (d1 == d2) && (c1 == c2) && (n1 == n2);
+        int matches = !strcmp(got, cases[i].digest) && (int)c1 == cases[i].cmds;
+        int ok = stable && matches;
+        out("  [%s] render digest %-8s %016llx cmds=%u entities=%d%s%s\n",
+            ok ? "PASS" : "FAIL", cases[i].comp, (unsigned long long)d1, c1, n1,
+            stable ? "" : " (unstable)", matches ? "" : " (differs from table)");
+        {
+            extern uint64_t br_render_tick_digest(int tick);
+            out("         ticks");
+            for (int k = 0; k < 10; ++k)
+                out(" %04llx", (unsigned long long)(br_render_tick_digest(k) & 0xFFFF));
+            out("\n");
+            uint32_t tl[12]; gpu_digest_tally(tl, 12);
+            out("         tally pen=%u line=%u linec=%u rect=%u fill=%u ell=%u fell=%u font=%u text=%u\n",
+                tl[1], tl[2], tl[3], tl[4], tl[5], tl[6], tl[7], tl[8], tl[9]);
+        }
+        if (!ok) {
+            out("         second run %016llx cmds=%u entities=%d\n",
+                (unsigned long long)d2, c2, n2);
+            ++failures;
+        }
+    }
+    draw_set_license_bypass(0);
+    *b = saved;
+    gpu_shutdown();
+    DestroyWindow(hwnd);
+    return failures;
+}
 
 static int run_selftest(void) {
     wchar_t temp_dir[MAX_PATH], config_path[MAX_PATH];
@@ -1709,6 +1989,36 @@ static int run_selftest(void) {
     p.x = 0; p.y = 0; p.z = -5;
     check(game_w2s(&cam, &p, W, H, &sx, &sy) == 0, "point behind the camera is rejected");
     (void)inside;
+
+    /* 3b. time derivations (no driver, no window, no GPU).
+     * These are the numbers Phase 4 and 5 replaced with formulas. If a later
+     * edit changes a window or drops the clock guard, this fails on the user's
+     * machine as well as in the harness.
+     */
+    check(pose_reuse_window(0) == 4 && pose_reuse_window(1) == 2 &&
+          pose_reuse_window(16) == 16 && pose_reuse_window(50) == 50 &&
+          pose_reuse_window(200) == 64,
+          "pose reuse window follows the tick, with floor and cap");
+    check(pose_hold_window(0) == 100 && pose_hold_window(50) == 100 &&
+          pose_hold_window(16) == 32 && pose_hold_window(200) == 200,
+          "cham hold window is two ticks, clamped");
+    check(pose_hold_window_mesh(0) == 150 && pose_hold_window_mesh(50) == 150 &&
+          pose_hold_window_mesh(16) == 48 && pose_hold_window_mesh(200) == 240,
+          "skeleton hold window is three ticks, clamped");
+    check(pose_hold_window(50) <= pose_hold_window_mesh(50),
+          "hold ordering: silhouette never outlives the skeleton");
+    {
+        /* The guard: an advanced clock denies reuse regardless of age. */
+        int guard_ok = (!pose_reuse_allowed(8, 50, 1)) &&
+                        pose_reuse_allowed(8, 50, 0) &&
+                       !pose_reuse_allowed(50, 50, 0) &&
+                        pose_reuse_allowed(49, 50, 0);
+        check(guard_ok, "clock change overrides the reuse window");
+    }
+    check(frame_stale_budget(NULL) == 48, "default staleness budget is three 16 ms intervals");
+
+    /* 3c. render digest: the same command stream the build gate checks. */
+    check(render_digest_selftest() == 0, "render digest matches the recorded stream and repeats");
 
     /* 4. chain file parser (no driver needed: parsing only) */
     {
@@ -3471,6 +3781,36 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_aimtest = lpCmd && strstr(lpCmd, "--aimtest");
     int mode_xfprobe = lpCmd && strstr(lpCmd, "--xfprobe");
     int mode_demo = lpCmd && strstr(lpCmd, "--demo");
+    if (mode_demo) {
+        /* --scene=<name> selects the scenario, --replay=<mode> the delivery
+         * plan, --fps=<30|60|120|144> the pacing, --record=<file> the log.
+         */
+        const char* p;
+        if (lpCmd && (p = strstr(lpCmd, "--scene=")) != NULL) {
+            char name[32]; size_t k = 0;
+            for (p += 8; *p && *p != ' ' && k + 1 < sizeof name; ++p) name[k++] = *p;
+            name[k] = 0;
+            g_scene_id = scene_from_name(name);
+        }
+        if (lpCmd && (p = strstr(lpCmd, "--replay=")) != NULL) {
+            char name[32]; size_t k = 0;
+            for (p += 9; *p && *p != ' ' && k + 1 < sizeof name; ++p) name[k++] = *p;
+            name[k] = 0;
+            replay_init(&g_replay, replay_mode_from_name(name));
+        } else {
+            replay_init(&g_replay, REPLAY_IDENTITY);
+        }
+        if (lpCmd && (p = strstr(lpCmd, "--fps=")) != NULL) g_demo_fps = atoi(p + 6);
+        if (lpCmd && (p = strstr(lpCmd, "--record=")) != NULL) {
+            char path[MAX_PATH]; size_t k = 0;
+            for (p += 9; *p && *p != ' ' && k + 1 < sizeof path; ++k, ++p) path[k] = *p;
+            path[k] = 0;
+            g_demo_rec = fopen(path, "w");
+            g_demo_record = g_demo_rec != NULL;
+        }
+        hklogf("demo scene=%s replay=%s fps=%d", scene_name(g_scene_id),
+               replay_mode_name(g_replay.mode), g_demo_fps);
+    }
     /* Process hiding requests a kernel process-list change. Availability and
      * behavior depend on the mapped driver and Windows build; check the request
      * result rather than assuming that the process became hidden.
@@ -3505,6 +3845,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
 
     if (mode_test) {
+        {
+            const char* dp = lpCmd ? strstr(lpCmd, "--dump=") : NULL;
+            if (dp) {
+                char path[MAX_PATH]; size_t k = 0;
+                for (dp += 7; *dp && *dp != ' ' && k + 1 < sizeof path; ++dp) path[k++] = *dp;
+                path[k] = 0;
+                br_render_digest_set_dump(path);
+            }
+        }
         out_open("selftest.log");
         out("RobRunESP selftest\n");
         int rc = run_selftest();

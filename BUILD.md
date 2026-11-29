@@ -86,6 +86,31 @@ for these checks, and `--nohide` skips the startup visibility request.
 requirements and side effects. Read their dispatch branches and implementations
 in `rr_esp.c` before running them.
 
+### Renderer regression gate
+
+Every overlay build ends with a draw-command digest check. The harness records a
+hash over every primitive the renderer issues, in order, and compares it with
+`2_src_port\render_digests.txt`. A mismatch means the image changed, not that a
+timing moved, so a refactor that alters output fails the build.
+
+```powershell
+# the gate on its own
+.\2_src_port\build_scene_test.bat
+powershell -ExecutionPolicy Bypass -File .\tools\verify_render.ps1
+
+# accept an intended visual change
+powershell -ExecutionPolicy Bypass -File .\tools\verify_render.ps1 -Update
+```
+
+`verify_render.ps1` exits 1 on any mismatch. `build_port.bat` runs it as step
+10 and reports `BUILD_FAIL -> render digest gate`. Skip it for a quick iteration
+with `set SKIP_VERIFY=1`; the overlay still builds, and the next unskipped build
+checks the result.
+
+The scenarios map one component to one scene (`loot` and `world` use the `world`
+scene, `vehicles` uses `vehicles`, everything else `crowd`), so a diff is
+attributable to a single layer.
+
 ## Build the driver
 
 ```powershell
