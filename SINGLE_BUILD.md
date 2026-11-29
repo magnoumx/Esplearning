@@ -1,198 +1,80 @@
-# ROB RUN AIO - Single Executable Build Guide
+# SINGLE_BUILD — user-mode build and packaging (corrected)
 
-## Overview
+**Verified against the source tree at `5a50bcd` (2026-11-30).** This document
+replaces an older version that named a driver (`SmxRing`) and a device path
+(`\Device\SmxRing*`) that do not exist in this repository.
 
-This guide shows how to build the complete ROB RUN AIO as a **single executable** that combines:
+## What actually gets built
 
-1. **Mapper** — Reads and maps the driver's resident image
-2. **Overlay** — Handles snapshotting, rendering, and UI  
-3. **Integration** — Bridges mapper and overlay via SmxRing driver
+| Component | File | Real size (2026-11-30) | What it is |
+|---|---|---|---|
+| Overlay | `2_src_port/RobRunPort.exe` | 3 966 976 B (3.78 MiB) | D3D11/D2D overlay + WebView2 menu. **Does not contain the mapper.** |
+| Offline harness | `2_src_port/scene_test.exe` | ~616 KB | 14 deterministic scenes, digests, PNG capture, suites |
+| Loader | `5_src_loader/Nexus.exe` | 4 724 224 B (4.51 MiB) | Packed overlay + mapper + driver + WebView2Loader |
+| Kernel driver | `3_src_driver/driver.sys` | 20 480 B (20 KiB) | `WmPort` implementation, device `\Device\NxPort` |
+| Mapper | `1_run/kd2.exe` | 222 720 B | kdmapper build; carries `RTCore64.sys` as the vulnerable driver |
 
-## File Structure
+The driver is **20 KiB**, not "~150 KB". Its name is `WmPort`
+(`3_src_driver/wm_drv.c`), not `SmxRing`.
 
-```
-RRTool_Public/
-├── 2_src_port/
-│   ├── build_port.bat (updated)
-│   ├── rr_single_aio.c (NEW - unified entry)
-│   └── rr_esp.c, rr_game.c, rr_mem.c, ... (existing)
-├── 3_src_driver/
-│   └── build_driver.bat (existing)
-├── 4_src_mapper/
-│   └── kd2_src/ (existing)
-└── SINGLE_BUILD.md (this file)
-```
-
-## Build Process
-
-### Step 1: Build the Driver
-
-```bash
-cd 3_src_driver
-build_driver.bat
-# Output: x64/Release/driver.sys
-```
-
-### Step 2: Build the Unified Overlay
-
-```bash
-cd 2_src_port
-build_port.bat
-# Output: RobRunPort.exe
-```
-
-**What `build_port.bat` now compiles:**
-
-1. `rr_main.c` (or `rr_single_aio.c`) — Unified entry point
-2. `rr_esp.c` — Overlay entry and lifecycle
-3. `rr_game.c` — Snapshot and roster management
-4. `rr_mem.c` — SmxRing transport (mapper bridge)
-5. `rr_unity.c` — Unity metadata
-6. `rr_chain.c` — Chain/instance management
-7. `rr_draw.c` — Rendering
-8. `rr_aim.c` — Aim calculations
-9. `rr_los_*.c` — Line-of-sight
-10. `rr_spawn.c`, `rr_nodescan.c`, `rr_classscan.c`, `rr_find.c` — Game object finding
-11. `gpu.cpp`, `menu_webview.cpp` — GPU/D2D rendering and WebView2 menu
-12. `rr_aim.c` — Aim calculations
-13. `rr_los_*.c` — Line-of-sight
-14. `app.rc` — Resources
-
-### Step 3: Build the Mapper (Optional - already integrated)
-
-The mapper functionality is **already integrated** in `rr_mem.c` via IOCTL_BASE operations. No separate build needed for the unified version.
-
-## Final Artifacts
-
-| Component | File | Size | Purpose |
-|-----------|------|------|---------|
-| Unified Executable | `RobRunPort.exe` | ~2-3 MB | Mapper + Overlay combined |
-| Kernel Driver | `driver.sys` | ~150 KB | SmxRing transport |
-| WebView2 Loader | `WebView2Loader.dll` | ~1 MB | WebView2 runtime component |
-| WebView2 Runtime | (separate) | ~100 MB | WebView2 runtime (Windows Update) |
-
-## Deployment
-
-1. Copy `RobRunPort.exe` and `driver.sys` to the target machine
-2. Run `RobRunPort.exe`
-3. The mapper reads `driver.sys` via SmxRing
-4. The overlay handles game interaction
-
-## How It Works
+## Build order
 
 ```
-┌─────────────────┐
-│  ROB RUN.exe    │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────────────────────────┐
-│ SmxRing (kernel driver)             │
-│ ───────────────────────────────     │
-│ • Memory read/write                 │
-│ • PEB/module access                 │
-│ • Process hiding                    │
-└──────────────┬──────────────────────┘
-                │
-        ┌───────┴──────┐
-        ▼             ▼
-┌──────────────┐ ┌─────────────────┐
-│ Mapper       │ │ Overlay        │
-│ (in exe)     │ │ (in exe)       │
-│ • Reads      │ │ • Snapshot     │
-│   driver     │ │ • Render       │
-│ • Maps       │ │ • UI           │
-│   sections   │ │ • Hotkeys      │
-└──────────────┘ └─────────────────┘
+2_src_port\build_port.bat      -> RobRunPort.exe, copies to ..\1_run, runs the
+                                  render gate (digest + projection + pose + frame
+                                  + motion + config + 10 golden images)
+5_src_loader\build_loader.bat  -> packs payloads from ..\1_run:
+                                  overlay.enc, mapper.enc, driver.enc, wv2.enc
+                                  -> Nexus.exe, copied to ..\1_run and ..\dist\release
 ```
 
-## Key Integration Points
+The loader reads its payloads from `..\1_run` **at build time**. A missing
+payload fails the build with `pack: cannot read <path>`; a *stale* payload
+(older overlay still lying in `1_run`) is embedded silently. Build the overlay
+first, then the loader.
 
-### 1. Mapper in `rr_mem.c`
+## Driver surface (from `3_src_driver/wm.h`)
 
-The mapper functionality is in the `rr_mem.c` file. It uses IOCTL_BASE to read the driver's resident image and map it into memory. This is already integrated — no changes needed.
+| Direction | IOCTL | Function |
+|---|---|---|
+| read | `WM_IO_READ` | target memory |
+| read | `WM_IO_BASE` | image base |
+| read | `WM_IO_PEB` | target PEB |
+| read | `WM_IO_REGION` | one region descriptor |
+| read | `WM_IO_BATCH` | up to 64 reads per call |
+| write | `WM_IO_WRITE` | target memory |
+| write | `WM_IO_ALLOC` | allocate in target |
+| control | `WM_IO_UNLOAD` | drop the DOS link |
+| control | `WM_IO_VEIL` | unlink/relink a process (registry `SYSTEM\NxPort\Veil`) |
+| control | `WM_IO_CONTEXT` | thread register snapshot |
+| control | `WM_IO_MOUSE` | kernel mouse packet injection |
 
-### 2. Overlay in `rr_esp.c`
+Device: `\Device\NxPort` (+ `\DosDevices\` alias unless
+`SYSTEM\NxPort\Symlink = 0`). The client probes `\Device\NxPort*` first.
 
-The overlay handles the main game loop, snapshotting, and rendering. It uses the mapper to get game data via the driver.
+## Release artefacts
 
-### 3. Unified Entry in `rr_single_aio.c`
+`dist/release/` contains `Nexus.exe`, `RobRunAIO.exe`, their `.ini` files,
+`README.txt`, and `CHECKSUMS.sha256` generated at packaging time. Verify with:
 
-The new `rr_single_aio.c` (or `rr_main.c`) ties everything together:
-
-- Starts system checks
-- Loads the driver
-- Waits for ROB RUN.exe
-- Initializes mapper
-- Initializes overlay
-- Runs the unified loop
-
-## Command Line Arguments
-
-| Argument | Short | Description |
-|----------|-------|-------------|
-| `--no-ui` | `-n` | Run without UI (mapper only) |
-| `--auto` | `-a` | Auto-start after game detection |
-| `--help` | `-h` | Show help |
-
-## Example Usage
-
-```bash
-# Full AIO with UI
-RobRunPort.exe
-
-# Mapper only (no UI)
-RobRunPort.exe --no-ui
-
-# Auto-start after game detected
-RobRunPort.exe --auto
-
-# Help
-RobRunPort.exe --help
+```powershell
+cd dist\release
+Get-FileHash -Algorithm SHA256 Nexus.exe, RobRunAIO.exe | Format-List
 ```
 
-## Troubleshooting
+## Troubleshooting (real causes)
 
-### "Mapper cannot initialize"
-- Ensure `driver.sys` is loaded (check device \Device\SmxRing*)
-- Verify SmxRing ring token is registered
-- Check for duplicate driver instances
+| Symptom | Cause | Check |
+|---|---|---|
+| Build fails at step 10 | a renderer/case/golden changed | the gate prints the failing case; `tools/verify_render.ps1 -Update` only if intended |
+| Loader build says `pack: cannot read …` | `1_run` payload missing | run `build_port.bat` first |
+| Overlay runs but draws nothing | licence gate (`rr_auth_live()` false) | run `--selftest`; a live session needs a valid key |
+| Driver device not found | driver not loaded, or symlink disabled | look for `\Device\NxPort`; check `SYSTEM\NxPort\Symlink` |
+| Overlay refuses a build | `.text` hash stamp mismatch | rebuild with `build_port.bat` |
 
-### "Driver not loaded"
-- Ensure `build_driver.bat` was run
-- Check antivirus/firewall isn't blocking device access
-- Verify SmxRing0 through SmxRing7 device names
+## Privileged note
 
-### "Game detection failed"
-- Ensure ROB RUN.exe is running
-- Check process name matching (case-insensitive)
-- Verify process is not in a suspended state
-
-## Performance Notes
-
-The unified executable runs efficiently because:
-
-1. **Single process** — No inter-process communication overhead
-2. **Integrated mapper** — Reads driver once, maps sections as needed
-3. **Shared memory** — Mapper and overlay share the same address space
-4. **No redundant copies** — One copy of each module
-
-## Future Enhancements
-
-Potential improvements for the unified build:
-
-1. **Dynamic module loading** — Load mapper/overlay modules on demand
-2. **Hot-code swapping** — Update code without restarting
-3. **Plugin architecture** — Allow third-party modules
-4. **Distributed mapping** — Multiple mapper instances for different drivers
-
-## Conclusion
-
-This unified build approach provides a clean, efficient AIO that combines mapper and overlay functionality into a single executable. The driver remains as a separate .sys file (required for kernel-mode operations), while the mapper and overlay work together seamlessly in one process.
-
-The build process is simple:
-1. Run `build_driver.bat` in 3_src_driver
-2. Run `build_port.bat` in 2_src_port  
-3. Deploy both files to target
-
-Ready to go! 🚀
+Loading `driver.sys` or running `kd2.exe` needs elevation and, for
+`RTCore64.sys`, a machine where a known-vulnerable driver is acceptable. Neither
+is part of the user-mode build or the automated tests. See
+`docs/QA/PRIVILEGED.md`.

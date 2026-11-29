@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 07-08 done; 09 BLOCKED (no UE project); 10 partially measured; Phase 11 next
-**Phase gate:** 00-08 MET (07 lifecycle 20/20, 08 offsets checked with 4 documented gaps); 09 BLOCKED; 10 partial
+**Active phase:** 11-12 done; Phases 00-08 + 11-12 complete, 09 BLOCKED, 10 partial
+**Phase gate:** 00-08, 11-12 MET with documented gaps; 09 BLOCKED (no UE project); 10 PARTIAL
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 11-A:** test the loader with a stale/empty `1_run` to confirm or refute ISSUES I-013, and document the packaging chain and checksums.
-2. **Phase 12-A:** audit every FEATURE_MATRIX row against its evidence class and write the release report.
+1. **Owner decision:** supply the Unreal arena or accept Phase 09 as BLOCKED permanently.
+2. **Owner decision:** resolve I-020 (4 offsets without provenance) by supplying the dump or removing the readers.
 
 ## Most recent session handoff
 

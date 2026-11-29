@@ -224,3 +224,16 @@ These are inventory facts, not fixes. They belong to Phases 06 (UI) and 11
 | Dead switches (no reader anywhere) | 2 (`hk_silent`, `show_fps_warn`) |
 | With a `menu.html` control | 130 unique keys (menu.html has 133 attributes); 31 settings have no control |
 | Settings with a dedicated automated test | 0 |
+
+## E. Phase 12 audit note
+
+Rows in section A that say VERIFIED_OFFLINE are backed by a command in
+`tools/verify_render.ps1` and a log in `docs/QA/TEST_RUNS/`. Rows C-010
+(vehicle/loot glyphs), C-012 (snapshot publication), C-013 (thread state),
+C-015 (loader) are PARTIAL or SUSPECTED and are not promoted by the existence of
+tests elsewhere.
+
+The 161 settings rows remain NOT_TESTED individually: what is verified is the
+*contract* every one of them shares (clamping, round-trip, master propagation,
+unknown-key rejection) via `--ui-test`, not the visual effect of each switch in
+a running game.
