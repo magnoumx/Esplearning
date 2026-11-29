@@ -63,6 +63,28 @@ static unsigned long long scene_signature(const RR_PLAYER* players, int n, const
     return h;
 }
 
+/* Wall-clock pacing: the scene content is a pure function of the tick, so
+ * pacing changes when a frame arrives, never what it contains. Used to produce
+ * the 30/60/120/144 Hz reference streams without a game.
+ */
+static void pace_wait(LARGE_INTEGER start, LARGE_INTEGER freq, int fps, int tick) {
+    if (fps <= 0) return;
+    double target = (double)(tick + 1) * (double)freq.QuadPart / (double)fps;
+    LARGE_INTEGER now;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        double elapsed = (double)(now.QuadPart - start.QuadPart);
+        double left_ms = (target - elapsed) * 1000.0 / (double)freq.QuadPart;
+        if (left_ms <= 0.0) break;
+        /* Sleep only the coarse part. Sleep(0) was the first version and it
+         * yields a full 15.6 ms timeslice on an idle machine, which made a
+         * 120 Hz stream run at 65 Hz. The last millimetre is a spin.
+         */
+        if (left_ms > 2.0) Sleep((DWORD)(left_ms - 1.5));
+        else YieldProcessor();
+    }
+}
+
 int main(int argc, char** argv) {
     SCENE_ID scene = SCENE_STAND;
     REPLAY_MODE mode = REPLAY_IDENTITY;
@@ -75,12 +97,14 @@ int main(int argc, char** argv) {
     int pose_test = 0;
     int digest = 0;
     int no_text_cache = 0;
+    int paced = 0;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (!strncmp(a, "--scene=", 8)) scene = scene_from_name(a + 8);
         else if (!strncmp(a, "--replay=", 9)) mode = replay_mode_from_name(a + 9);
         else if (!strncmp(a, "--ticks=", 8)) ticks = atoi(a + 8);
         else if (!strncmp(a, "--fps=", 6)) fps = atoi(a + 6);
+        else if (!strcmp(a, "--paced")) paced = 1;
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
         else if (!strncmp(a, "--csv=", 6)) csv = a + 6;
         else if (!strncmp(a, "--only=", 7)) only = a + 7;
@@ -125,8 +149,9 @@ int main(int argc, char** argv) {
     STATS st;
     memset(&st, 0, sizeof st);
     unsigned long long prev_sig = 0;
+    double last_t_ms = 0.0;
     FILE* out = csv ? fopen(csv, "w") : NULL;
-    if (out) fprintf(out, "tick,delivered,entities,visible,draw_ms,fov\n");
+    if (out) fprintf(out, "tick,delivered,entities,visible,draw_ms,fov,t_ms,interval_ms\n");
 
     extern void rr_stub_isolation(const char* component);
     if (only) rr_stub_isolation(only);
@@ -345,6 +370,8 @@ int main(int argc, char** argv) {
 
     LARGE_INTEGER freq;
     QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER pace_start;
+    QueryPerformanceCounter(&pace_start);
 
     /* Phase 2: the same accounting the overlay uses, so the harness reports
      * acquisition / age / render / interval and the gap counters.
@@ -416,7 +443,14 @@ int main(int argc, char** argv) {
         if (ms > st.draw_ms_max) st.draw_ms_max = ms;
         ++st.frames;
 
-        if (out) fprintf(out, "%u,%d,%d,%d,%.3f,%.1f\n", tick, deliver, n, visible, ms, cam.fov);
+        LARGE_INTEGER after;
+        QueryPerformanceCounter(&after);
+        double t_ms = (double)(after.QuadPart - pace_start.QuadPart) * 1000.0 / (double)freq.QuadPart;
+        double interval = (tick > 0) ? (t_ms - last_t_ms) : 0.0;
+        last_t_ms = t_ms;
+        if (out) fprintf(out, "%u,%d,%d,%d,%.3f,%.1f,%.2f,%.2f\n",
+                         tick, deliver, n, visible, ms, cam.fov, t_ms, interval);
+        if (paced) pace_wait(pace_start, freq, fps, tick);
     }
 
     if (out) fclose(out);

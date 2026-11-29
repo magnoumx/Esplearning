@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 00 (inventory and baseline)
-**Phase gate:** **MET for inventory scope** — environment, scope, architecture, baseline, issue list (19 rows), full 161-setting inventory, privileged read-only inventory, secret scan and documentation contradictions recorded. No privileged code was executed; no live game test exists (not required by the gate).
+**Active phase:** 01 (offline build + harness) — 01-A/01-B done, menu smoke run pending
+**Phase gate:** Phase 00 MET (inventory scope); Phase 01 MET for build + offline harness, menu smoke run not exercised
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 01-A:** record the reproducible user-mode build + offline harness as the Phase 01 deliverable (commands already proven in `BASELINE.md`); state "no game, no driver, no network" in `BUILD.md`.
-2. **Phase 01-B:** add a non-interactive `--selftest` runner note and test the loader with an empty `1_run` (ISSUES I-013).
+1. **Phase 02-A:** map the snapshot producer/consumer and add a stale/mixed/repeated fault-injection test in `scene_test` (`--replay` already covers delivery; generation mismatch is not covered).
+2. **Phase 02-B:** record the frame contract (source id, camera tick, entity tick, timestamps) in `docs/QA/ARCHITECTURE.md` and assert it in the harness.
 
 ## Most recent session handoff
 
