@@ -1,0 +1,3 @@
+all entities_projected=835 culled=765 draw_ms_avg=2.788 draw_ms_max=9.798 
+labels entities_projected=835 culled=765 draw_ms_avg=1.983 draw_ms_max=7.752 
+boxes entities_projected=835 culled=765 draw_ms_avg=0.564 draw_ms_max=3.292 

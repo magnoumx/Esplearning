@@ -1,0 +1,62 @@
+RobRunESP selftest
+  [PASS] config round trip saves radar, aim and colors
+  [PASS] config round trip saves loot and vehicle chams switches
+  [PASS] config round trip saves self ESP switch
+  [PASS] loot tier filters round trip and map each rarity
+  [PASS] config save replaces the previous profile
+  [PASS] config imports legacy aim settings and retains unspecified values
+  [PASS] config prefers current keys over legacy aliases
+  [PASS] IL2CPP object header is 16 bytes
+  [PASS] Il2CppClass.static_fields at 0xB8 (metadata 39 layout)
+  [PASS] Il2CppString length/char layout
+  [PASS] Dictionary _entries/_count layout
+  [PASS] BattleCharacterModel.Transform from dump (0x58)
+  [PASS] WorldEntitiesModel._battleCharacters from dump (0x18)
+  [PASS] WorldModel.WorldEntitiesModel from dump (0x38)
+  [PASS] BattleCameraModel Position/Orientation
+  [PASS] world point on the axis projects to the screen centre
+  [PASS] 45 deg right ray lands where the aspect ratio puts it
+  [PASS] ray on the horizontal edge lands on the right border
+  [PASS] 45 deg up ray lands on the top edge
+  [PASS] point behind the camera is rejected
+  [PASS] pose reuse window follows the tick, with floor and cap
+  [PASS] cham hold window is two ticks, clamped
+  [PASS] skeleton hold window is three ticks, clamped
+  [PASS] hold ordering: silhouette never outlives the skeleton
+  [PASS] clock change overrides the reuse window
+  [PASS] default staleness budget is three 16 ms intervals
+  [PASS] render digest all      2412232ac13f499b cmds=7864 entities=40
+         ticks 5e4f 1a7a 1215 f4f2 336b 9a54 bbcc 6e79 d885 499b
+         tally pen=702 line=4158 linec=0 rect=176 fill=572 ell=0 fell=1212 font=522 text=522
+  [PASS] render digest boxes    09a6cb719953c8a7 cmds=3024 entities=40
+         ticks 25d2 d00d fff4 b037 888d f5bf 4651 7d0b 983f c8a7
+         tally pen=432 line=2592 linec=0 rect=0 fill=0 ell=0 fell=0 font=0 text=0
+  [PASS] render digest skeleton 759430683ff7b551 cmds=1944 entities=40
+         ticks bb70 3440 f9be b92c 55c9 79c7 823f afd6 d168 b551
+         tally pen=216 line=1512 linec=0 rect=0 fill=0 ell=0 fell=216 font=0 text=0
+  [PASS] render digest labels   98449ad59ec19c5f cmds=1850 entities=40
+         ticks e0f2 38ad bb86 9173 4543 7730 1af1 8f66 0341 9c5f
+         tally pen=34 line=34 linec=0 rect=166 fill=572 ell=0 fell=0 font=522 text=522
+  [PASS] render digest head     ee17f28ff90425bd cmds=216 entities=40
+         ticks 3a57 bbbd 4c0b ebc3 7f14 08c1 8533 2313 cca3 25bd
+         tally pen=0 line=0 linec=0 rect=0 fill=0 ell=0 fell=216 font=0 text=0
+  [PASS] render digest oof      02d43fad569f120d cmds=400 entities=40
+         ticks 94a6 2584 28fa 2776 1d70 c977 9b0c e15f a483 120d
+         tally pen=80 line=160 linec=0 rect=0 fill=0 ell=0 fell=0 font=80 text=80
+  [PASS] render digest radar    3e986487f7af09c9 cmds=830 entities=40
+         ticks 6d3e 4e9d 4f48 4ec3 914e 8c99 da80 01d3 f232 09c9
+         tally pen=20 line=20 linec=0 rect=10 fill=0 ell=0 fell=780 font=0 text=0
+  [PASS] render digest loot     9ca77bb6b69b4503 cmds=30 entities=10
+         ticks 0c4d b303 decd be83 b94d 0a03 73cd 3583 aa4d 4503
+         tally pen=0 line=0 linec=0 rect=0 fill=0 ell=10 fell=0 font=10 text=10
+  [PASS] render digest world    e154190bfd3ca693 cmds=170 entities=10
+         ticks d80b 5ad3 e23b 88a3 f1eb e9f3 a39b 6a43 49cb a693
+         tally pen=0 line=0 linec=0 rect=0 fill=0 ell=10 fell=20 font=70 text=70
+  [PASS] render digest vehicles f2a0861fadb4c3c3 cmds=270 entities=5
+         ticks 9107 f8c3 1047 0603 9787 2543 ecc7 ea83 8607 c3c3
+         tally pen=0 line=0 linec=0 rect=0 fill=100 ell=10 fell=0 font=80 text=80
+  [PASS] render digest matches the recorded stream and repeats
+  [PASS] chain file parsed two symbols
+  [PASS] chain symbols are registered
+
+SELFTEST OK (0 failures)

@@ -26,6 +26,7 @@ typedef struct {
     uint32_t acquire_ms;       /* acquisition duration                        */
     uint32_t publish_ms;       /* timeGetTime() when the snapshot was published */
     uint32_t camera_tick;      /* tick the camera was last refreshed at       */
+    uint64_t generation;       /* world/model identity this frame belongs to  */
     int      entities;
     int      camera_valid;
 } FRAME_SNAPSHOT;
@@ -55,6 +56,8 @@ typedef struct {
     uint32_t poses_discontinuous; /* rig changed: bone count, mesh or root    */
     uint32_t pose_age_max;     /* oldest reused pose, milliseconds           */
     uint32_t split_retries;    /* snapshots re-read because the tick split   */
+    uint32_t generation_mismatch; /* frame carries entities from two worlds  */
+    uint32_t camera_skew;         /* camera tick older than the entity tick  */
 
     /* derived, recomputed on demand */
     uint32_t paint_count;
@@ -66,7 +69,7 @@ void frame_stats_reset(FRAME_STATS* s);
 /* Reader side: stamps a snapshot as it is published. `now` is timeGetTime(). */
 void frame_publish(FRAME_SNAPSHOT* snap, FRAME_STATS* stats,
                    uint32_t tick, uint32_t acquire_ms, int entities, int camera_valid,
-                   uint32_t now);
+                   uint64_t generation, uint32_t now);
 
 /* Reader side: a snapshot that failed validation never becomes a frame. */
 void frame_reject(FRAME_STATS* stats);
@@ -113,6 +116,12 @@ void frame_pose_fresh(FRAME_STATS* s);
 void frame_pose_reused(FRAME_STATS* s, uint32_t age_ms);
 void frame_pose_discontinuous(FRAME_STATS* s);
 void frame_split_retry(FRAME_STATS* s);
+
+/* Paint-side sequence accounting: repeated, missing, reordered and camera
+ * skew for the frame actually painted. One owner so the overlay and the
+ * harness count the same way.
+ */
+void frame_paint_seq(FRAME_SNAPSHOT* snap, FRAME_STATS* stats);
 
 /* Derived means; 0 when nothing has been painted. */
 /* Staleness budget derived from the measured presentation interval. */

@@ -98,6 +98,9 @@ int main(int argc, char** argv) {
     int digest = 0;
     int no_text_cache = 0;
     int paced = 0;
+    int frame_test = 0;
+    int gen_switch = 0;
+    uint64_t gen_val = 1;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (!strncmp(a, "--scene=", 8)) scene = scene_from_name(a + 8);
@@ -105,6 +108,8 @@ int main(int argc, char** argv) {
         else if (!strncmp(a, "--ticks=", 8)) ticks = atoi(a + 8);
         else if (!strncmp(a, "--fps=", 6)) fps = atoi(a + 6);
         else if (!strcmp(a, "--paced")) paced = 1;
+        else if (!strcmp(a, "--frame-test")) frame_test = 1;
+        else if (!strncmp(a, "--gen-switch=", 13)) gen_switch = atoi(a + 13);
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
         else if (!strncmp(a, "--csv=", 6)) csv = a + 6;
         else if (!strncmp(a, "--only=", 7)) only = a + 7;
@@ -156,6 +161,55 @@ int main(int argc, char** argv) {
     extern void rr_stub_isolation(const char* component);
     if (only) rr_stub_isolation(only);
     gpu_text_cache_enable(no_text_cache ? 0 : 1);
+
+    /* Phase 02 acceptance: the frame contract must count a mixed generation,
+     * a repeated, a missing and a reordered paint, and camera skew, exactly.
+     */
+    if (frame_test) {
+        int fail = 0;
+        FRAME_SNAPSHOT fs; FRAME_STATS st;
+        memset(&fs, 0, sizeof fs);
+        frame_stats_reset(&st);
+
+        frame_publish(&fs, &st, 1, 0, 10, 1, 0xAAAA, 100);
+        frame_publish(&fs, &st, 2, 0, 10, 1, 0xAAAA, 116);
+        frame_publish(&fs, &st, 3, 0, 10, 1, 0xBBBB, 132);
+        frame_publish(&fs, &st, 4, 0, 10, 1, 0,      148);
+        int ok = 1;
+        printf("generation_mismatch=%u want=1 %s\n", st.generation_mismatch,
+               st.generation_mismatch == 1 ? "OK" : "FAIL");
+        if (st.generation_mismatch != 1) ok = 0;
+
+        frame_paint_seq(&fs, &st);
+        frame_paint_seq(&fs, &st);
+        printf("repeated=%u want=1 %s\n", st.repeated, st.repeated == 1 ? "OK" : "FAIL");
+        if (st.repeated != 1) ok = 0;
+
+        frame_publish(&fs, &st, 5, 0, 10, 1, 0, 164);
+        frame_publish(&fs, &st, 6, 0, 10, 1, 0, 180);
+        frame_paint_seq(&fs, &st);
+        printf("missing=%u want=1 %s\n", st.missing, st.missing == 1 ? "OK" : "FAIL");
+        if (st.missing != 1) ok = 0;
+
+        fs.seq = 2;
+        frame_paint_seq(&fs, &st);
+        printf("reordered=%u want=1 %s\n", st.reordered, st.reordered == 1 ? "OK" : "FAIL");
+        if (st.reordered != 1) ok = 0;
+
+        fs.seq = 7; fs.tick = 20; fs.camera_tick = 15;
+        frame_paint_seq(&fs, &st);
+        printf("camera_skew=%u want=1 %s\n", st.camera_skew, st.camera_skew == 1 ? "OK" : "FAIL");
+        if (st.camera_skew != 1) ok = 0;
+
+        fs.camera_tick = 20;
+        frame_paint_seq(&fs, &st);
+        printf("camera_skew_after_match=%u want=1 %s\n", st.camera_skew,
+               st.camera_skew == 1 ? "OK" : "FAIL");
+        if (st.camera_skew != 1) ok = 0;
+
+        printf("RESULT %s\n", ok ? "OK" : "FAIL");
+        return ok ? 0 : 1;
+    }
 
     /* --digest runs the same shared case the shipped self-test runs, so the
      * harness and the binary cannot disagree about what a case is.
@@ -423,8 +477,8 @@ int main(int argc, char** argv) {
         /* Publication accounting: acquisition is the scene build, which is the
          * analogue of reading the game.
          */
-        if (deliver) frame_publish(&fs, &fst, source, (uint32_t)(now_ms - now_ms), n,
-                                   cam.valid ? 1 : 0, now_ms);
+        if (deliver) frame_publish(&fs, &fst, source, 0, n,
+                                   cam.valid ? 1 : 0, gen_val, now_ms);
         /* Sequence gap = a frame the renderer never saw. */
         if (deliver && last_seq && fs.seq > last_seq + 1) fst.missing += fs.seq - last_seq - 1;
         if (deliver) last_seq = fs.seq;

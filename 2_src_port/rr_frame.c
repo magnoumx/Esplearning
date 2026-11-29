@@ -8,7 +8,7 @@ void frame_stats_reset(FRAME_STATS* s) {
 
 void frame_publish(FRAME_SNAPSHOT* snap, FRAME_STATS* stats,
                    uint32_t tick, uint32_t acquire_ms, int entities, int camera_valid,
-                   uint32_t now) {
+                   uint64_t generation, uint32_t now) {
     if (!snap) return;
     snap->seq += 1;
     snap->tick = tick;
@@ -18,10 +18,17 @@ void frame_publish(FRAME_SNAPSHOT* snap, FRAME_STATS* stats,
     snap->camera_valid = camera_valid;
 
     if (stats) {
+        /* A frame that changes world/model mid-read is a mixed frame: entities
+         * and camera came from two different scenes. Counting it here is the
+         * only place that sees both the previous and the new generation.
+         */
+        if (snap->generation && generation && snap->generation != generation)
+            ++stats->generation_mismatch;
         ++stats->published;
         stats->acquire_last = acquire_ms;
         if (acquire_ms > stats->acquire_max) stats->acquire_max = acquire_ms;
     }
+    snap->generation = generation;
 }
 
 void frame_reject(FRAME_STATS* stats) {
@@ -136,4 +143,16 @@ uint32_t frame_render_mean(const FRAME_STATS* s) {
 uint32_t frame_interval_mean(const FRAME_STATS* s) {
     if (!s || !s->paint_count) return 0;
     return (uint32_t)(s->interval_sum / s->paint_count);
+}
+
+/* One painter thread owns this state, exactly like the overlay's paint path. */
+void frame_paint_seq(FRAME_SNAPSHOT* snap, FRAME_STATS* stats) {
+    static uint32_t last_seq;
+    if (!snap || !stats) return;
+    uint32_t seq = snap->seq;
+    if (last_seq && seq == last_seq) ++stats->repeated;
+    else if (last_seq && seq > last_seq + 1) stats->missing += seq - last_seq - 1;
+    else if (last_seq && seq < last_seq) ++stats->reordered;
+    if (snap->camera_tick && snap->tick > snap->camera_tick) ++stats->camera_skew;
+    last_seq = seq;
 }

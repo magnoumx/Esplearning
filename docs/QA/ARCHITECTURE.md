@@ -89,3 +89,36 @@
   owned-arena phase. It is linked into the overlay.
 - `rr_auth.c` (licence) gates `draw_esp`; the harness and self-test bypass it
   explicitly (`draw_set_license_bypass`).
+
+## Frame contract (Phase 02)
+
+A published frame carries, and the painter asserts:
+
+| Field | Meaning | Invariant |
+|---|---|---|
+| `seq` | publication counter, monotonic for the process lifetime | never reset on detach, so the painter's repeat/gap logic stays valid |
+| `tick` | reader tick the scene was sampled at | strictly increases while attached |
+| `acquire_ms` | how long the snapshot took | 0 when the demo path synthesises it |
+| `publish_ms` | `timeGetTime()` at publication | used for sample age |
+| `camera_tick` | tick the camera was refreshed at | equal to `tick` in a consistent frame; older = skew |
+| `generation` | world identity (`game_world_addr()`) | changes only when the world does; 0 = unknown |
+| `entities`, `camera_valid` | payload shape | `entities > 0` and `camera_valid` for a drawable frame |
+
+Counters that prove a violation are in `FRAME_STATS`:
+
+- `generation_mismatch` — a frame whose generation differs from the previous
+  one (entities and camera from two worlds).
+- `repeated`, `missing`, `reordered` — painter saw the same, skipped or older
+  `seq`.
+- `camera_skew` — painted with a camera sampled before the entities.
+- `stale` — painted later than `frame_stale_budget()` allows.
+
+All five are produced by one function, `frame_paint_seq()` / `frame_publish()`,
+and are checked by `scene_test --frame-test` (six cases) inside the build gate.
+
+### Detach behaviour
+
+On game exit the reader calls `game_clear()` and zeroes `generation` and
+`camera_tick` but **not** `seq`. Rationale: a reattach to a different world must
+not be reported as a mixed frame, and a reset `seq` would make the painter count
+the first new frame as reordered.

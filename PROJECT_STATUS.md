@@ -7,8 +7,8 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 01 (offline build + harness) — 01-A/01-B done, menu smoke run pending
-**Phase gate:** Phase 00 MET (inventory scope); Phase 01 MET for build + offline harness, menu smoke run not exercised
+**Active phase:** 02 (snapshot contract + frame clocks) — 02-A/02-B done; Phase 03 next
+**Phase gate:** Phase 00 MET; Phase 01 MET (build + offline harness); Phase 02 MET (frame contract test in the gate)
 
 ## Current facts
 
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Phase 02-A:** map the snapshot producer/consumer and add a stale/mixed/repeated fault-injection test in `scene_test` (`--replay` already covers delivery; generation mismatch is not covered).
-2. **Phase 02-B:** record the frame contract (source id, camera tick, entity tick, timestamps) in `docs/QA/ARCHITECTURE.md` and assert it in the harness.
+1. **Phase 03-A:** extend `--proj-test` with centre / translate / roll / pitch / yaw / behind-camera / near-plane / non-finite cases and aspect ratios 16:9, 21:9, 4:3; report worst-case pixel error per case.
+2. **Phase 03-B:** record the coordinate conventions (handedness, units, vertical FOV, NDC cull) in `docs/QA/ARCHITECTURE.md` and state the measured tolerance.
 
 ## Most recent session handoff
 

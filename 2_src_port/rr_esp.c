@@ -1120,7 +1120,7 @@ static void publish_frame(const RR_PLAYER* players, int n, RR_CAMERA* cam, DWORD
     LeaveCriticalSection(&g_cs);
     ++g_snapshot_seq;
     frame_publish(&g_frame, &g_frame_stats, g_snapshot_seq, acquire_ms, n,
-                  cam->valid ? 1 : 0, (uint32_t)timeGetTime());
+                  cam->valid ? 1 : 0, game_world_addr(), (uint32_t)timeGetTime());
     frame_note_camera(&g_frame, g_snapshot_seq);
 }
 
@@ -1299,6 +1299,13 @@ static DWORD WINAPI ReadThread(LPVOID p) {
                     g_rr_pid = 0;
                     game_gone = 0;
                     game_clear();
+                    /* Keep the sequence monotonic (the painter's repeat/gap
+                     * logic depends on it) but forget the world identity and
+                     * the camera tick, or the first frame after a reattach
+                     * would be counted as a mixed frame and as camera skew.
+                     */
+                    g_frame.generation = 0;
+                    g_frame.camera_tick = 0;
                 }
             } else {
                 game_gone = 0;
@@ -1323,7 +1330,7 @@ static DWORD WINAPI ReadThread(LPVOID p) {
          * publication is now, and the camera is refreshed on the paint path.
          */
         frame_publish(&g_frame, &g_frame_stats, g_snapshot_seq, last_snap_ms, n,
-                      cam.valid ? 1 : 0, g_snapshot_at);
+                      cam.valid ? 1 : 0, game_world_addr(), g_snapshot_at);
 
         if (n <= 0 || !cam.valid) frame_reject(&g_frame_stats);
         InterlockedExchange(&g_game_ok, n > 0);
@@ -1723,19 +1730,7 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             /* Sequence gap on the render side: the painter skipped a published
              * frame. Distinct from a stale sample, which is painted late.
              */
-            {
-                static uint32_t last_painted_seq, last_entity_tick;
-                uint32_t seq = g_frame.seq;
-                if (last_painted_seq && seq == last_painted_seq) ++g_frame_stats.repeated;
-                else if (last_painted_seq && seq > last_painted_seq + 1)
-                    g_frame_stats.missing += seq - last_painted_seq - 1;
-                else if (last_painted_seq && seq < last_painted_seq) ++g_frame_stats.reordered;
-                /* Camera older than the entities it is paired with. */
-                if (g_frame.camera_tick && g_frame.tick > g_frame.camera_tick)
-                    ++g_frame_stats.rejected;
-                last_painted_seq = seq;
-                (void)last_entity_tick;
-            }
+            frame_paint_seq(&g_frame, &g_frame_stats);
             DWORD prev = (DWORD)InterlockedExchange(&g_paint_last_at, (LONG)painted_at);
             DWORD interval = prev ? painted_at - prev : 0;
             frame_render(&g_frame, &g_frame_stats, painted_at - paint_t0, interval,
