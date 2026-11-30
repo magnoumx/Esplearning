@@ -1,13 +1,13 @@
 # ESPLEARNING — PERSISTENT PROJECT STATUS
 
-**Last updated:** 2026-11-30 (Phase 00-A/00-B/00-C executed)
+**Last updated:** 2026-12-01 (Phase UI-01 design inventory)
 **Repository path:** `C:\Users\hgjk\Downloads\podkladka\podkladka`
 **Git branch / SHA:** `qa/phase00-baseline`, base `ad193621a2`, work commit
 `fa7c5f7` + Phase 00 documentation commit (see `git log -1`)
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 09 — all nine WPs built; live QA BLOCKED (game not running); offset hardening done
+**Active phase:** UI-01 complete (design review inventory); phase 09 live QA paused
 **Phase gate:** 00-08, 11-12 MET; 09 open on live validation (owner runs RobRun); 10 PARTIAL
 
 ## Current facts
@@ -112,3 +112,62 @@ documentation reconciliation.
 - **Verification:** `build_port.bat` gate PASS (digests 10/10, goldens 0),
   `--ui-test` drift 0, overlay live and drawing labels after the change.
   Static-scene digests are unchanged by construction (velocity is zero).
+
+## 2026-12-01 — Phase UI-01 (design review inventory, no implementation)
+
+**Branches:** source `qa/phase00-baseline` @ `24e9166`; design branch
+`design/nexus-visual-system-v2` fetched read-only (`6674c12`, 3 commits) —
+worktree not reset, not merged, user files (`1_run/plan.md`,
+`2_src_port/NxMenu.html`, `1_run/kd2*.txt`, `1_run/nexus_out.txt`) untouched.
+
+### Read
+
+- `docs/OVERLAY_VISUAL_SYSTEM_V2.md`, `docs/NEXT_AGENT_PHASE.md` (design branch)
+- `design-preview/nexus-visual-v2.html` (24,457 B)
+- `2_src_port/menu.html` (905,920 B), `menu_bridge.h` (181 settings),
+  `menu_webview.cpp`, `config_table.c`
+- `AGENTS.md`, `MASTER_PLAN.md`, this file
+
+### Added (UI-01 deliverables)
+
+- `docs/ui/UI_CONTROL_INVENTORY.md` — 151 keyed elements / 148 unique keys,
+  181 schema settings, 33 without a control (6 bind-only, 27 unreachable),
+  21 colours, 6 key binders, full protocol + ack contract, 14 static-seed
+  mismatches, 3 duplicate bindings.
+- `docs/ui/UI_PROTOTYPE_REVIEW.md` — 16 executed browser tests, defects
+  D-01…D-08 (P1: nav is headings-only, dead “Readable names”, forced-colours
+  loses switch state; P2: 4.37:1 help text, padding-only “expanded”, demo data).
+- `docs/ui/UI_MIGRATION_PLAN.md` — 9 sequenced steps, contract list, rollback,
+  fonts/assets provenance, size targets, UI-02 gate. No menu rewrite.
+- `docs/ui/UI_TEST_MATRIX.md` — A–F matrix; browser tests PASS, host/live
+  NOT TESTED, forced-colours FAIL.
+- `docs/ui/evidence/*.png` — 9 screenshots (prototype 1440/980/420, dim,
+  forced colours, characters page, production menu 1440/980).
+- `tools/ui_inventory.py` — reproduces the counts (exit 0).
+
+### Commands and results
+
+- `git fetch … design/nexus-visual-system-v2` → new ref, no worktree change.
+- `scene_test.exe --ui-test` → `RESULT OK`, keys=181, drift=0.
+- `python tools/ui_inventory.py` → 181 / 151 / 148 / 33 / 21 / 5+1, exit 0.
+- Browser (headless Chromium): navigation, toggles, density, slider, reset,
+  focus, 420/980/1440, dim, forced colours — results in the review doc.
+- Production `menu.html` opened offline: preview mode, 10 tabs, optimistic
+  toggle works without a host.
+
+### Confirmed vs suspected
+
+- Confirmed by execution: prototype interaction results, contrast ratios,
+  forced-colours failure, production menu offline behaviour, schema counts.
+- Source-confirmed only: host ack/`state!` semantics, `hitf:` fallback,
+  `NavigateToString` origin problem, dead host paths (`friend:`, `auth:`,
+  `act:paste`).
+- Suspected/open: whether `VIP`/auth surfaces even exist in the production
+  page (host supports `auth:*`, page never sends it); licence/font provenance.
+
+### Next 2 tasks (UI-02 candidates, not started)
+
+1. Build the standalone V2 shell with the fake bridge and all 148 keys
+   (UI-02-1), no native writes.
+2. Add the forced-colours and 4.5:1 component fixes to that shell before the
+   host flag exists.
