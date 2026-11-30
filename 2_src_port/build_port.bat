@@ -59,7 +59,8 @@ cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof.obj rr_test_config.obj || goto fail
 cl %CFLAGS% /c render\rr_test_config.c /Fo:rr_test_config.obj || goto fail
 
 cl %CFLAGS% /c rr_paths.c /Fo:rr_paths.obj || goto fail
-cl %CFLAGS% /c rr_icons.c /Fo:rr_icons.obj || goto fail
+cl %CFLAGS% /c rr_icons.c /Fo:rr_icons.obj || goto fail
+cl %CFLAGS% /c rr_icon_pack.c /Fo:rr_icon_pack.obj || goto fail
 
 cl %CFLAGS% /c rr_scene.c /Fo:rr_scene.obj || goto fail
 
@@ -96,7 +97,7 @@ ping -n 3 127.0.0.1 >nul
 del /q /f app.res >nul 2>&1
 rc /nologo /fo app.res app.rc || goto fail
 link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunPort.new.exe ^
-  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
+  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
  rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj ^
   gpu.obj menu_webview.obj app.res ^

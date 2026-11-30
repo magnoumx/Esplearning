@@ -15,6 +15,7 @@
 #include "rr_body_joints.h"
 #include "rr_vehicle_cham_model.h"
 #include "rr_icons.h"
+#include "rr_icon_pack.h"
 
 #include "nexus_theme.h"
 #include "rr_render.h"
@@ -153,6 +154,8 @@ void draw_vehicle_icon(float cx, float cy, int kind, RGBA color, float dist,
      * class: a helicopter used to be "kind 2" and everything else a car.
      */
     ICON_KIND k = (kind == 2) ? ICON_HELI : icon_vehicle(name);
+    /* Game sprite when the pack has this model, vector hull otherwise. */
+    if (icon_pack_draw(name, k, cx, cy, s, color)) return;
     icon_draw(k, cx, cy, s, color, s > 9.0f ? 1.9f : 1.4f);
 }
 

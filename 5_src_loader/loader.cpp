@@ -342,102 +342,24 @@ static bool game_running(void) {
     return found;
 }
 
-
-/* ---- game launch -------------------------------------------------------
- *
- * ROB RUN must be started through its Easy Anti-Cheat bootstrap
- * (start_protected_game.exe). Starting ROB RUN.exe directly makes the game show
- * "ERROR - Easy Anti-Cheat is not running", which looks like the overlay not
- * working: the process is alive but no match world ever loads.
- *
- * It is also launched at medium integrity. EAC refuses a game that inherits an
- * elevated token, and a launcher that maps a driver is elevated by definition,
- * so the game is created with explorer.exe's token instead.
+/* Wait for the game instead of launching it. A user-started game has already
+ * gone through Easy Anti-Cheat; starting it from this (elevated) console is the
+ * classic "Easy Anti-Cheat is not running" trap. Once the game is up, give it
+ * ten seconds to settle before the overlay spawns.
  */
-static std::wstring game_dir(void) {
-    wchar_t ini[MAX_PATH * 2], value[MAX_PATH * 2] = L"";
-    swprintf_s(ini, L"%sNexus.ini", exe_dir().c_str());
-    GetPrivateProfileStringW(L"loader", L"game_dir", L"", value, _countof(value), ini);
-    if (value[0]) return value;
-    return L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Rob Run";
-}
-
-static std::wstring game_exe(void) {
-    std::wstring dir = game_dir();
-    /* Prefer the EAC bootstrap; fall back to the plain image. */
-    std::wstring prot = dir + L"\\start_protected_game.exe";
-    if (GetFileAttributesW(prot.c_str()) != INVALID_FILE_ATTRIBUTES) return prot;
-    return dir + L"\\ROB RUN.exe";
-}
-
-/* Creates a process with the shell's (medium) token so the game does not
- * inherit this loader's elevation.
- */
-static bool spawn_deelevated(const std::wstring& exe, const std::wstring& cwd) {
-    HWND shell = GetShellWindow();
-    if (!shell) return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(shell, &pid);
-    if (!pid) return false;
-    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!proc) return false;
-    HANDLE token = nullptr, dup = nullptr;
-    bool ok = false;
-    if (OpenProcessToken(proc, TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY, &token)) {
-        if (DuplicateTokenEx(token, TOKEN_ALL_ACCESS, nullptr, SecurityImpersonation,
-                             TokenPrimary, &dup)) {
-            std::wstring cmd = L"\"" + exe + L"\"";
-            std::vector<wchar_t> mutable_cmd(cmd.begin(), cmd.end());
-            mutable_cmd.push_back(0);
-            std::vector<wchar_t> env = build_env();
-            STARTUPINFOW si = {};
-            si.cb = sizeof si;
-            si.dwFlags = STARTF_USESHOWWINDOW;
-            si.wShowWindow = SW_SHOWNORMAL;
-            PROCESS_INFORMATION pi = {};
-            if (CreateProcessWithTokenW(dup, 0, nullptr, mutable_cmd.data(),
-                                        CREATE_UNICODE_ENVIRONMENT, env.data(),
-                                        cwd.c_str(), &si, &pi)) {
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-                ok = true;
-            }
-        }
-    }
-    if (dup) CloseHandle(dup);
-    if (token) CloseHandle(token);
-    CloseHandle(proc);
-    return ok;
-}
-
-/* Starts the game and waits until the process list shows it. Returns true when
- * a game process exists afterwards.
- */
-static bool launch_game(void) {
-    std::wstring exe = game_exe();
-    std::wstring dir = game_dir();
-    if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        warn("game not found - set game_dir= in Nexus.ini");
-        return false;
-    }
-    step("starting the game (Easy Anti-Cheat bootstrap)");
-    if (!spawn_deelevated(exe, dir)) {
-        /* The shell token can be unavailable under some session types; starting
-         * the image directly still works, minus de-elevation.
-         */
-        warn("shell token unavailable - starting the image directly");
-        if (!spawn(exe, L"", dir, nullptr)) {
-            fail("the game would not start");
-            return false;
-        }
-    }
-    for (int i = 0; i < 60; ++i) {
+static void wait_for_game(void) {
+    if (game_running()) return;   /* game is up: inject immediately, no text */
+    step("waiting for ROB RUN - launch the game now");
+    int half = 0;
+    while (!game_running()) {
         Sleep(500);
-        if (game_running()) { ok("game started"); return true; }
+        if (++half % 60 == 0) out("%s  still waiting (%d s) - start ROB RUN%s\n", kDim, half / 2, kReset);
     }
-    fail("the game did not appear within 30 s");
-    return false;
+    ok("game detected");
+    out("%s  starting the overlay in 10 s%s\n", kDim, kReset);
+    Sleep(10000);
 }
+
 
 /* Process-name sweep used after the window lookup: the overlay runs under a
  * random sXXXXXX.exe name, and the debug build keeps the plain one, so both
@@ -715,6 +637,37 @@ static bool spawn(const std::wstring& exe, const std::wstring& args, const std::
     if (out_process) *out_process = pi.hProcess;
     else CloseHandle(pi.hProcess);
     return true;
+}
+
+/* Install the sprite pack that ships inside this executable. The overlay
+ * reads <home>\icons\*.png; a missing pack only downgrades icons to vector
+ * glyphs, so a failure here is a warning, not an abort.
+ */
+static bool install_icons(const std::vector<unsigned char>& blob) {
+    char home[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return false;
+    char dir[MAX_PATH];
+    snprintf(dir, sizeof dir, "%s\\icons", home);
+    CreateDirectoryA(dir, nullptr);
+    char probe[MAX_PATH];
+    snprintf(probe, sizeof probe, "%s\\car_longhorn_wild_1.png", dir);
+    if (GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES) return true;
+    const std::wstring tmp = make_temp_dir();
+    const std::wstring zip = tmp + L"\\icons.zip";
+    bool ok = false;
+    if (write_blob(zip, blob)) {
+        wchar_t args[600];
+        swprintf_s(args, L"-xf \"%ls\" -C \"%hs\"", zip.c_str(), dir);
+        HANDLE proc = nullptr;
+        if (spawn(L"C:\\Windows\\System32\\tar.exe", args, tmp, &proc)) {
+            WaitForSingleObject(proc, 30000);
+            CloseHandle(proc);
+            ok = GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES;
+        }
+    }
+    DeleteFileW(zip.c_str());
+    RemoveDirectoryW(tmp.c_str());
+    return ok;
 }
 
 static void discard(const std::wstring& path) {
@@ -1329,10 +1282,12 @@ int wmain(int argc, wchar_t** argv) {
 
     HINSTANCE inst = GetModuleHandleW(nullptr);
     std::vector<unsigned char> overlay, mapper, driver, wv2;
+    std::vector<unsigned char> icons;
     if (!read_payload(inst, IDR_PAYLOAD_OVERLAY, overlay) ||
         !read_payload(inst, IDR_PAYLOAD_MAPPER, mapper) ||
         !read_payload(inst, IDR_PAYLOAD_DRIVER, driver) ||
-        !read_payload(inst, IDR_PAYLOAD_WV2, wv2)) {
+        !read_payload(inst, IDR_PAYLOAD_WV2, wv2) ||
+        !read_payload(inst, IDR_PAYLOAD_ICONS, icons)) {
         fail("this build is incomplete: a payload blob is missing");
         out("\n  press any key to close (%d s)\n", 5);
         Sleep(5000);
@@ -1397,6 +1352,16 @@ int wmain(int argc, wchar_t** argv) {
         reboot_for_install();
         return 0;
     } else {
+        /* EAC's driver denies the vulnerable-driver load while the game runs
+         * (measured: kd2 0xC0000022 with the game up, STATUS_SUCCESS once it
+         * closed). The launcher maps first, then waits for the game.
+         */
+        if (game_running()) {
+            step("close ROB RUN - Easy Anti-Cheat blocks the driver while the game is open");
+            out("%s  the launcher maps the driver, then waits for the game to be started again%s\n", kDim, kReset);
+            while (game_running()) Sleep(1000);
+            ok("game closed - mapping the driver");
+        }
         const std::wstring dir0 = make_temp_dir();
         wchar_t name[64];
         swprintf_s(name, L"%s\\k%06x.exe", dir0.c_str(), next_random() & 0xFFFFFF);
@@ -1502,6 +1467,12 @@ int wmain(int argc, wchar_t** argv) {
     args += L" --key=";
     args.append(akey.begin(), akey.end());
 
+    step("checking the sprite pack");
+    if (install_icons(icons)) ok("game icons ready");
+    else warn("icon pack missing - vector glyphs only");
+
+    wait_for_game();
+
     HANDLE proc = nullptr;
     if (!spawn(overlay_path, args, dir, &proc)) {
         fail("the overlay would not start");
@@ -1584,24 +1555,6 @@ int wmain(int argc, wchar_t** argv) {
     out("%s%s%sINSERT%s  %sToggle overlay%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
     out("%s%s%sEND%s     %sQuit overlay%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
     out("\n");
-    /* The overlay waits for the game by itself, so nothing is refused here. */
-    /* Start the game through its EAC bootstrap when it is not up. A direct
-     * ROB RUN.exe start shows "Easy Anti-Cheat is not running", so the bootstrap
-     * is what makes the overlay attach to a real match world.
-     */
-    if (!game_running()) {
-        if (FindWindowW(L"UnityWndClass", nullptr)) {
-            /* Window exists but the process sweep missed it: treat as running. */
-            ok("game window present");
-        } else if (launch_game()) {
-            /* give the engine a moment to create its window */
-            for (int i = 0; i < 40 && !FindWindowW(L"UnityWndClass", nullptr); ++i) Sleep(500);
-        }
-        out("\n");
-    } else {
-        ok("game already running");
-    }
-
     out("%s%sRunning. Close this console and the overlay keeps going.%s\n", pad_str().c_str(), kDim, kReset);
     CloseHandle(proc);
     return 0;

@@ -58,6 +58,13 @@ void r_fill(float x, float y, float w, float h, RGBA c);
 void r_ellipse(float cx, float cy, float rx, float ry, RGBA c, float stroke);
 void r_fill_ellipse(float cx, float cy, float rx, float ry, RGBA c);
 int  r_fill_triangles(const float* xy, int vertex_count, const unsigned short* indices, int triangle_count, RGBA color);
+
+/* Bitmap icons: one decode per sprite, drawn as a quad. `r_image_load`
+ * returns NULL when the file is missing or the surface is not up yet, and the
+ * caller falls back to the vector glyph. */
+void* r_image_load(const wchar_t* path);
+void  r_image_size(void* img, float* w, float* h);
+void  r_image_draw(void* img, float x, float y, float w, float h, float alpha);
 void gpu_mesh_flush(void);
 void r_polyline(const float* xy, int n, RGBA c, float w);
 

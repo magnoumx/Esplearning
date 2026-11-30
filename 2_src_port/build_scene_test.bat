@@ -43,7 +43,8 @@ cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes_test.obj || goto fail
 cl %CFLAGS% /c render\rr_plates.c /Fo:rr_plates_test.obj || goto fail
 cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof_test.obj || goto fail
 cl %CFLAGS% /c render\rr_test_config.c /Fo:rr_test_config_test.obj || goto fail
-cl %CFLAGS% /c rr_icons.c   /Fo:rr_icons_test.obj || goto fail
+cl %CFLAGS% /c rr_icons.c   /Fo:rr_icons_test.obj || goto fail
+cl %CFLAGS% /c rr_icon_pack.c /Fo:rr_icon_pack_test.obj || goto fail
 cl %CFLAGS% /c rr_paths.c   /Fo:rr_paths_test.obj || goto fail
 cl %CFLAGS% /c rr_auth.c    /Fo:rr_auth_test.obj || goto fail
 cl %CFLAGS% /c rr_aim.c     /Fo:rr_aim_test.obj || goto fail
@@ -56,7 +57,7 @@ if errorlevel 1 goto fail
 
 echo [2/2] link
 cl %CFLAGS% scene_test.obj rr_scene_test.obj rr_replay_test.obj rr_frame_test.obj rr_render_test.obj rr_draw_test.obj rr_skin_test.obj rr_radar_test.obj rr_vehicles_test.obj rr_loot_test.obj rr_boxes_test.obj rr_plates_test.obj rr_oof_test.obj rr_test_config_test.obj config_table_test.obj ^
-   rr_icons_test.obj rr_paths_test.obj rr_aim_test.obj rr_friends_test.obj ^
+   rr_icons_test.obj rr_icon_pack_test.obj rr_paths_test.obj rr_aim_test.obj rr_friends_test.obj ^
    gpu_test.obj rr_esp_stub.obj /Fe:scene_test.exe /link /SUBSYSTEM:CONSOLE %LIBS% || goto fail
 
 del /q *_test.obj scene_test.obj 2>nul

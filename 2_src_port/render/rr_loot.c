@@ -1,6 +1,7 @@
 /* rr_loot.c - carryable and container markers.
  * Extracted from rr_draw.c.
  */
+#include "rr_icon_pack.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -44,7 +45,9 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
         /* Fixtures and carried items get their own glyph; a container should
          * not read as a soldier's loot dot.
          */
-        icon_draw(icon_loot(p->name, p->is_loot), x, y, 6.0f, color, 1.3f);
+        ICON_KIND gi = icon_loot(p->name, p->is_loot);
+        if (!icon_pack_draw(p->name, gi, x, y, 7.0f, color))
+            icon_draw(gi, x, y, 6.0f, color, 1.3f);
     }
     if (mode == 1 && show_icon) return;   /* icon only */
     if (minimal) return;

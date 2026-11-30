@@ -12,9 +12,14 @@
 #include "rr_game.h"
 #include "rr_draw.h"
 #include "rr_scene.h"
+#include "rr_icon_pack.h"
 
 void br_render_test_defaults(BR_Config* b) {
     if (!b) return;
+    /* Digests and goldens describe the vector glyph build. */
+    icon_pack_enable(0);
+    /* Opt-in for manual icon checks: NX_ICONS=1 keeps the pack on. */
+    { const char* e = getenv("NX_ICONS"); if (e && *e && *e != '0') icon_pack_enable(1); }
     memset(b, 0, sizeof(*b));
 #define X(field, initial, minimum, maximum) b->field = (initial);
     BR_SETTINGS(X)

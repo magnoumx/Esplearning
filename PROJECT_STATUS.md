@@ -65,3 +65,34 @@ documentation reconciliation.
 - Third-party live game run: `AWAITING OWNER`.
 - Driver/mapper execution: `AWAITING OWNER` + isolated VM.
 - Owned UE arena for Phase 09: **does not exist locally**.
+
+## 2026-11-30 — live session: driver, loader, icon pack
+
+- **Driver blocklist root cause (measured):** `kd2` → `0xC0000022` with EAC
+  running, `STATUS_SUCCESS` with the game closed. `--drvcheck` `open=1` after a
+  clean boot + `VulnerableDriverBlocklistEnable=0`.
+- **First-run bootstrap:** `Nexus.exe` disables the blocklist and HVCI when both
+  the driver is absent and either is on, schedules a `RunOnce` resume, reboots
+  once, then maps. User edits nothing.
+- **Game launch:** loader no longer starts the game. It waits for `ROB RUN.exe`,
+  prints `waiting for ROB RUN`, then waits 10 s after detection before the
+  overlay starts. If the game is already up there is no message and no delay.
+  If the game is up while the driver is absent, it asks for the game to close
+  (EAC blocks the mapper), maps, then waits for it again.
+- **Icon pack:** 543 sprites extracted from the game's own Unity atlases
+  (`ui-spriteatlas_assets_*`), installed to `<home>\icons`, embedded in
+  `Nexus.exe` (6.9 MB). Verified live: `bmp=ok` for
+  `car_buletti_soltempra_1`, in-game labels show the game's car icons.
+  `build_port` gate stays green: digests 10/10, goldens 0 mismatches (harness
+  forces vector icons).
+- Commands run: `build_port.bat` (BUILD_OK, gate PASS), `build_loader.bat`
+  (BUILD_OK), `scene_test --ui-test` (drift 0), `verify_render.ps1`
+  (10/10 + goldens), `--drvcheck` (open=1), icons auto-install test
+  (539 files restored after deleting `C:\Nexus\icons`).
+
+### Two next tasks
+
+1. Moving-vehicle ESP: box/icon trails when a car moves (pose reuse window vs
+   snapshot age) — measure per-frame delta and tighten.
+2. Item sprites beyond the three atlases (phone/necklace rows still vector):
+   locate their Texture2D sources or accept the category icons.

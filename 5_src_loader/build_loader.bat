@@ -43,12 +43,16 @@ pack_payload.exe "%SRC%\RobRunPort.exe"      payload\overlay.enc || goto fail
 pack_payload.exe "%SRC%\kd2.exe"             payload\mapper.enc  || goto fail
 pack_payload.exe "%SRC%\driver.sys"          payload\driver.enc  || goto fail
 pack_payload.exe "%SRC%\WebView2Loader.dll"  payload\wv2.enc     || goto fail
+if not exist "..\2_src_port\icons" ( echo [ERROR] icon pack missing - run tools\extract_icons.py & exit /b 1 )
+tar -a -c -f payload\icons.zip -C "..\2_src_port\icons" . || goto fail
+pack_payload.exe payload\icons.zip           payload\icons.enc   || goto fail
 
 set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc"
 set "LIBS=shell32.lib user32.lib advapi32.lib winhttp.lib"
 
 echo [3/4] compile
-cl %CFLAGS% /I "..\2_src_port" /c loader.cpp /Fo:loader.obj || goto fail
+cl %CFLAGS% /I "..\2_src_port" /c loader.cpp /Fo:loader.obj || goto fail
+
 rem rr_protect_check_debugger is a static inline in rr_protect.h, no object needed
 
 cl %CFLAGS% /c "..\2_src_port\rr_paths.c" /Fo:rr_paths.obj || goto fail

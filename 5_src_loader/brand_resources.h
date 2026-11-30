@@ -9,4 +9,5 @@
 #define IDR_PAYLOAD_MAPPER  211
 #define IDR_PAYLOAD_DRIVER  212
 #define IDR_PAYLOAD_WV2     213
+#define IDR_PAYLOAD_ICONS   214
 #endif

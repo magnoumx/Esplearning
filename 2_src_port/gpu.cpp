@@ -592,6 +592,60 @@ void gpu_mesh_flush(void) {
     g_mesh_vertices.clear();
 }
 
+/* ---- bitmap icons ------------------------------------------------------
+ * Sprite PNGs decoded with WIC and drawn as a premultiplied D2D bitmap. The
+ * decode happens once per icon; the caller owns the pointer and frees it by
+ * process exit (icons live for the whole run).
+ */
+void* r_image_load(const wchar_t* path) {
+    if (!g_d2dc || !path || !*path) return NULL;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    IWICImagingFactory* wic = NULL;
+    HRESULT hr0 = CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&wic));
+    if (FAILED(hr0) || !wic) return NULL;
+    IWICBitmapDecoder* dec = NULL;
+    IWICBitmapFrameDecode* frame = NULL;
+    IWICFormatConverter* conv = NULL;
+    ID2D1Bitmap1* bmp = NULL;
+    HRESULT hra = wic->CreateDecoderFromFilename(path, NULL, GENERIC_READ,
+                                                  WICDecodeMetadataCacheOnLoad, &dec);
+    HRESULT hrb = (SUCCEEDED(hra) && dec) ? dec->GetFrame(0, &frame) : E_FAIL;
+    HRESULT hrc = (SUCCEEDED(hrb) && frame) ? wic->CreateFormatConverter(&conv) : E_FAIL;
+    HRESULT hrd = (SUCCEEDED(hrc) && conv)
+        ? conv->Initialize(frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
+                           NULL, 0.0, WICBitmapPaletteTypeCustom) : E_FAIL;
+    if (SUCCEEDED(hrd)) {
+        D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        g_d2dc->CreateBitmapFromWicBitmap(conv, &bp, &bmp);
+    }
+    if (conv) conv->Release();
+    if (frame) frame->Release();
+    if (dec) dec->Release();
+    wic->Release();
+    return bmp;
+}
+
+void r_image_size(void* img, float* w, float* h) {
+    if (w) *w = 0.0f;
+    if (h) *h = 0.0f;
+    ID2D1Bitmap* b = (ID2D1Bitmap*)img;
+    if (!b) return;
+    D2D1_SIZE_F s = b->GetSize();
+    if (w) *w = s.width;
+    if (h) *h = s.height;
+}
+
+void r_image_draw(void* img, float x, float y, float w, float h, float alpha) {
+    dg_begin(10); dg_f4(x, y, w, h); dg_u32((uint32_t)(alpha * 255.0f)); dg_out("image", x, y, w, h, 0);
+    if (!g_d2dc || !img || w <= 0.0f || h <= 0.0f || alpha <= 0.0f) return;
+    ensure_batch();
+    g_d2dc->DrawBitmap((ID2D1Bitmap*)img, D2D1::RectF(x, y, x + w, y + h), alpha,
+                       D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, NULL);
+}
+
 void r_polyline(const float* xy, int n, RGBA c, float w) {
     if (!g_d2dc || !xy || n < 2) return;
     ensure_batch();
