@@ -72,6 +72,10 @@ float label_place(float cx, float y, float w, float h, float* out_x);
 
 /* ---- styles ------------------------------------------------------------ */
 
+/* Local vehicle: the car the local player is seated in. */
+int rr_local_vehicle_id(const RR_PLAYER* arr, int n);
+int rr_is_local_vehicle(const RR_PLAYER* arr, int n, const RR_PLAYER* p);
+
 /* Palette accessors. Extracted from rr_draw.c unchanged: one owner for slot
  * colours, the rarity ramp and the world-kind ramp.
  */

@@ -197,6 +197,8 @@ extern "C" {
     X(pred_network_ms, 0, 0, 300) \
     X(pred_scale, 100, 10, 300) \
     X(esp_priority, 0, 0, 7) \
+    X(show_hitbox, 0, 0, 1) \
+    X(hitbox_style, 0, 0, 1) \
     X(text_outline8, 1, 0, 1) \
     X(no_shake, 0, 0, 1) \
     X(friends_on, 1, 0, 1) \

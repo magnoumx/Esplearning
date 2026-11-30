@@ -288,3 +288,70 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
         }
     }
 }
+
+/* ---- 3D hitbox visualisation (WP-05) -----------------------------------
+ * The aim math already uses spheres and capsules; this draws them so the user
+ * can see exactly what the picker samples. Radii are metres, projected to
+ * pixels per frame, so the shape scales with distance like the body does.
+ */
+static float hitbox_screen_radius(const RR_CAMERA* cam, RR_V3 centre, float radius_m,
+                                  int vw, int vh) {
+    if (!cam || !cam->valid || radius_m <= 0.0f) return 0.0f;
+    RR_V3 edge = { centre.x + cam->right.x * radius_m,
+                   centre.y + cam->right.y * radius_m,
+                   centre.z + cam->right.z * radius_m };
+    float ax, ay, bx, by;
+    if (!game_w2s(cam, &centre, vw, vh, &ax, &ay)) return 0.0f;
+    if (!game_w2s(cam, &edge, vw, vh, &bx, &by)) return 0.0f;
+    float r = fabsf(bx - ax);
+    return isfinite(r) ? r : 0.0f;
+}
+
+void hitboxes_draw(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh) {
+    if (!c || !c->p || !cam) return;
+    const RR_PLAYER* p = c->p;
+    const BR_Config* b = c->b;
+    if (!b->show_hitbox || p->nbones < 1) return;
+
+    /* Joint -> radius. The aim picker uses the same head/chest/pelvis ring. */
+    static const struct { int joint; float radius; } shapes[] = {
+        { RR_RIG_M_HEAD_1_JNT, 0.11f },
+        { RR_RIG_M_NECK_JNT,   0.07f },
+        { RR_RIG_M_SPINE_3_JNT, 0.16f },
+        { RR_RIG_M_SPINE_1_JNT, 0.15f },
+    };
+    RGBA col = style_slot(7);
+    int capsule = b->hitbox_style != 0;
+
+    for (int i = 0; i < (int)(sizeof shapes / sizeof shapes[0]); ++i) {
+        int j = shapes[i].joint;
+        if (j < 0 || j >= RR_CHAM_BONES || j >= p->nbones) continue;
+        RR_V3 centre = *(const RR_V3*)p->bone[j];
+        float r = hitbox_screen_radius(cam, centre, shapes[i].radius, vw, vh);
+        if (r < 1.2f || r > 220.0f) continue;
+        float sx, sy;
+        if (!game_w2s(cam, &centre, vw, vh, &sx, &sy)) continue;
+        if (capsule) {
+            /* Capsule = the joint sphere plus the segment to the next ring,
+             * drawn as a thick stroke so it reads as volume at a distance.
+             */
+            int next = shapes[i].joint;
+            (void)next;
+            float pen = r * 0.55f;
+            if (pen < 1.0f) pen = 1.0f;
+            if (pen > 18.0f) pen = 18.0f;
+            gpu_pen(col, pen);
+            if (i + 1 < (int)(sizeof shapes / sizeof shapes[0])) {
+                int jn = shapes[i + 1].joint;
+                if (jn >= 0 && jn < RR_CHAM_BONES && jn < p->nbones) {
+                    float nx, ny;
+                    RR_V3 nc = *(const RR_V3*)p->bone[jn];
+                    if (game_w2s(cam, &nc, vw, vh, &nx, &ny))
+                        r_line(sx, sy, nx, ny);
+                }
+            }
+        } else {
+            r_ellipse(sx, sy, r, r, col, 1.1f);
+        }
+    }
+}

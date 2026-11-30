@@ -261,3 +261,11 @@ a running game.
 | Motion prediction: per-target velocity table, lead = network buffer + sample age, scaled | IMPLEMENTED, NOT_TESTED live | `rr_aim.c:rr_aim_lead_*`, applied in `aa_tick` and `trigger_tick` | strafing target at configured ping → crosshair leads, no overshoot at 0 ms |
 | ESP priorities (8 positions incl. Default) | IMPLEMENTED, NOT_TESTED live | `esp_priority`, `render/rr_plates.c`, `rr_draw.c` vehicle card, `render/rr_loot.c` | each mode changes the promised property; Default reproduces the current frame |
 | Lead reset on world change | PARTIAL | `rr_aim_lead_reset` exists; not called on detach | call it from `game_clear()` next pass |
+
+## I. WP-05 / WP-07 (built, live validation pending)
+
+| Feature | State | Where | Live acceptance |
+|---|---|---|---|
+| 3D hitbox visualisation (sphere / capsule rings) | IMPLEMENTED, NOT_TESTED live | `render/rr_skin.c:hitboxes_draw`, `show_hitbox`, `hitbox_style` | rings sit on head/neck/spine joints and scale with distance; capsule strokes connect the same joints |
+| Local-vehicle suppression in every layer | IMPLEMENTED, NOT_TESTED live | shared `rr_is_local_vehicle` used by boxes, vehicle chams, radar, aim picker, triggerbot | seated car has no box, no cham, no radar blip; occupants of it are not targeted |
+| Lead table reset on detach | IMPLEMENTED | `rr_aim_lead_reset()` called from the detach branch | after reattach there is no stale velocity |

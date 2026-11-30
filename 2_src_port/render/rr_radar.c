@@ -20,11 +20,9 @@
 #include "rr_render.h"
 #include "rr_render_internal.h"
 
-int local_vehicle_id(const RR_PLAYER* arr, int n) {
-    for (int i = 0; i < n; ++i)
-        if (arr[i].local && arr[i].inveh) return arr[i].vehicle_id;
-    return -1;
-}
+/* Thin alias so the module keeps its short call sites; the owner is
+ * rr_render.c and is shared with boxes, chams and aim. */
+int local_vehicle_id(const RR_PLAYER* arr, int n) { return rr_local_vehicle_id(arr, n); }
 
 int world_marker_visible(const RR_PLAYER* p, const BR_Config* b) {
     /* value == -1 is the "empty" mark published by the scanner for containers. */
@@ -165,6 +163,7 @@ void draw_radar(const RR_PLAYER* arr, int n, const RR_CAMERA* cam,
          */
         RGBA color = (p->relationships & (RR_REL_CLAN | RR_REL_PARTY)) ||
                      strcmp(p->role, "robber") != 0 ? style_slot(19) : style_slot(18);
+        if (b->hide_local_vehicle && rr_is_local_vehicle(arr, n, p)) continue;
         float ms = (float)(b->radar_marker_size > 0 ? b->radar_marker_size : 3);
         if (p->dead) r_ellipse(x, y, ms + 0.4f, ms + 0.4f, color, 1.2f);   /* knocked: hollow */
         else {

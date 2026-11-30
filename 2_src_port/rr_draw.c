@@ -125,6 +125,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         if (b->vehicle_chams) for (int i = 0; i < n; ++i) {
             const RR_PLAYER* p = &arr[i];
             if (!p->valid || !p->is_vehicle || !p->vehicle_cham_valid || !m_world ||
+                (b->hide_local_vehicle && rr_is_local_vehicle(arr, n, p)) ||
                 (b->max_distance > 0 && p->dist > (float)b->max_distance / 100.0f)) continue;
             draw_vehicle_cham(p, cam, vw, vh);
         }
@@ -172,7 +173,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
             continue;
         }
         if (p->is_vehicle) {
-            if (b->hide_local_vehicle && p->id == local_vehicle_id(arr, n)) continue;
+            if (b->hide_local_vehicle && rr_is_local_vehicle(arr, n, p)) continue;
             if (m_world && b->show_vehicle_markers) {
                 float x, y;
                 if (game_w2s(cam, &p->pos, vw, vh, &x, &y)) {
@@ -305,6 +306,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         ct.line_w = line_w; ct.vw = vw; ct.vh = vh;
         boxes_draw(&ct, vw, vh);
         skin_draw_skeleton(&ct, cam, vw, vh, m_look);
+        if (m_look && b->show_hitbox) hitboxes_draw(&ct, cam, vw, vh);
         plates_draw(&ct, &plates_drawn);
         drawn++;
     }

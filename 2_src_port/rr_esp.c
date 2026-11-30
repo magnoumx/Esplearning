@@ -41,6 +41,7 @@ static volatile LONG g_rescan_now = 0;
 #include "rr_paths.h"
 #include "rr_scene.h"
 #include "rr_replay.h"
+#include "rr_render.h"
 #include "rr_friends.h"
 #include "rr_frame.h"
 
@@ -851,6 +852,10 @@ static void trigger_tick(void) {
     for (int i = 0; i < g_nrender; ++i) {
         const RR_PLAYER* p = &g_render[i];
         if (!p->valid || p->local || p->is_loot || p->is_vehicle) continue;
+        if (b->hide_local_vehicle && p->inveh) {
+            int lid = rr_local_vehicle_id(g_render, g_nrender);
+            if (lid >= 0 && p->vehicle_id == lid) continue;
+        }
         if (b->friends_on && rr_friend_matches(p->name)) continue;
         if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
         RR_V3 point;
@@ -1358,6 +1363,7 @@ static DWORD WINAPI ReadThread(LPVOID p) {
                      */
                     g_frame.generation = 0;
                     g_frame.camera_tick = 0;
+                    rr_aim_lead_reset();
                 }
             } else {
                 game_gone = 0;

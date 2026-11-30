@@ -251,3 +251,19 @@ float style_line_width(int line_w) {
     if (line_w > 4) line_w = 4;
     return (float)line_w;
 }
+
+/* ---- local vehicle (WP-07) ---------------------------------------------
+ * One answer for "is this the car I am sitting in", used by boxes, chams,
+ * radar and the aim filters, so hiding it cannot drift between layers.
+ */
+int rr_local_vehicle_id(const RR_PLAYER* arr, int n) {
+    for (int i = 0; i < n; ++i)
+        if (arr[i].local && arr[i].inveh) return arr[i].vehicle_id;
+    return -1;
+}
+
+int rr_is_local_vehicle(const RR_PLAYER* arr, int n, const RR_PLAYER* p) {
+    if (!p || !p->is_vehicle) return 0;
+    int id = rr_local_vehicle_id(arr, n);
+    return id >= 0 && p->id == id;
+}

@@ -2,6 +2,7 @@
  * Selection uses snapshot data; the caller decides whether to send input.
  */
 #include "rr_aim.h"
+#include "rr_render.h"
 #include "rr_friends.h"
 #include "menu_bridge.h"
 #include "rr_cham_anchors.h"
@@ -86,6 +87,10 @@ RR_AIM_PICK rr_aim_pick(const RR_PLAYER* players, int count, const RR_CAMERA* ca
         const RR_PLAYER* p = &players[i];
         if (locked_addr && (p->addr != locked_addr || p->id != locked_id)) continue;
         if (!p->addr || !p->valid || p->dead || p->is_vehicle || p->is_loot || p->local || p->hidden_in_object) continue;
+        if (config->hide_local_vehicle && p->inveh && p->vehicle_id >= 0) {
+            int lid = rr_local_vehicle_id(players, count);
+            if (lid >= 0 && p->vehicle_id == lid) continue;
+        }
         if (config->friends_on && rr_friend_matches(p->name)) continue;
         if (!rr_relationship_allowed3(p->relationships, config->aa_target_clan, config->aa_target_police, config->aa_target_party)) continue;
         if (!aim_role_allowed(p->role, config)) continue;

@@ -62,6 +62,7 @@ const CHAM_VISUAL_POSE* cham_visual_pose(const RR_PLAYER* p);
 int  mesh_highlight(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh, RGBA color);
 void draw_full_skeleton(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh);
 void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, int look_on);
+void hitboxes_draw(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh);
 
 /* radar: minimap contacts and the world-prop visibility rules it shares */
 int  world_marker_visible(const RR_PLAYER* p, const BR_Config* b);
