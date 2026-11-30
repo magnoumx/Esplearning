@@ -347,11 +347,17 @@ static bool game_running(void) {
  * classic "Easy Anti-Cheat is not running" trap. Once the game is up, give it
  * ten seconds to settle before the overlay spawns.
  */
+static int game_window(void) {
+    return FindWindowW(L"UnityWndClass", nullptr) != nullptr;
+}
+
 static void wait_for_game(void) {
-    if (game_running()) return;   /* game is up: inject immediately, no text */
+    // A process alone is the EAC bootstrap, not the game: starting the overlay
+    // while EAC is still initialising makes it refuse with "unload <name>".
+    if (game_window()) return;
     step("waiting for ROB RUN - launch the game now");
     int half = 0;
-    while (!game_running()) {
+    while (!game_window()) {
         Sleep(500);
         if (++half % 60 == 0) out("%s  still waiting (%d s) - start ROB RUN%s\n", kDim, half / 2, kReset);
     }
@@ -520,6 +526,37 @@ static bool enable_shutdown_privilege(void) {
 }
 
 /* Reboot with a short confirmation, then let RunOnce finish the install. */
+/* Reboot without a dialog. Used when the driver is mapped but the overlay
+ * still reports the previous boot's session key; one reboot fixes it.
+ */
+static void reboot_silent(void) {
+    if (!enable_shutdown_privilege()) {
+        out("%s  reboot required - could not get the shutdown privilege%s\n", kYellow, kReset);
+        return;
+    }
+    out("%s  finishing installation - rebooting%s\n", kYellow, kReset);
+    Sleep(700);
+    ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_MINOR_INSTALLATION);
+}
+
+static int install_attempts(void) {
+    char home[MAX_PATH], path[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return 0;
+    snprintf(path, sizeof path, "%s\\install_attempts.txt", home);
+    FILE* f = fopen(path, "r");
+    int n = 0;
+    if (f) { if (fscanf(f, "%d", &n) != 1) n = 0; fclose(f); }
+    return n;
+}
+
+static void set_install_attempts(int n) {
+    char home[MAX_PATH], path[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return;
+    snprintf(path, sizeof path, "%s\\install_attempts.txt", home);
+    FILE* f = fopen(path, "w");
+    if (f) { fprintf(f, "%d\n", n); fclose(f); }
+}
+
 static bool reboot_for_install(void) {
     int answer = MessageBoxW(nullptr,
         L"Nexus first run\n\n"
@@ -561,11 +598,10 @@ static bool driver_present(void) {
             if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return true; }
         }
     }
-    HKEY hk = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\NxPort", 0, KEY_READ, &hk) == ERROR_SUCCESS) {
-        RegCloseKey(hk);
-        return true;
-    }
+    /* No registry fallback: a stale SYSTEM\NxPort from the previous boot is
+     * exactly the state that makes the overlay exit 2. Only a device that
+     * actually opens counts as "mapped".
+     */
     return false;
 }
 
@@ -643,7 +679,8 @@ static bool spawn(const std::wstring& exe, const std::wstring& args, const std::
  * reads <home>\icons\*.png; a missing pack only downgrades icons to vector
  * glyphs, so a failure here is a warning, not an abort.
  */
-static bool install_icons(const std::vector<unsigned char>& blob) {
+/* 0 = failed, 1 = already present, 2 = installed now. */
+static int install_icons(const std::vector<unsigned char>& blob) {
     char home[MAX_PATH];
     if (!rr_home_dir(home, sizeof home)) return false;
     char dir[MAX_PATH];
@@ -651,7 +688,7 @@ static bool install_icons(const std::vector<unsigned char>& blob) {
     CreateDirectoryA(dir, nullptr);
     char probe[MAX_PATH];
     snprintf(probe, sizeof probe, "%s\\car_longhorn_wild_1.png", dir);
-    if (GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES) return true;
+    if (GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES) return 1;
     const std::wstring tmp = make_temp_dir();
     const std::wstring zip = tmp + L"\\icons.zip";
     bool ok = false;
@@ -667,7 +704,7 @@ static bool install_icons(const std::vector<unsigned char>& blob) {
     }
     DeleteFileW(zip.c_str());
     RemoveDirectoryW(tmp.c_str());
-    return ok;
+    return ok ? 2 : 0;
 }
 
 static void discard(const std::wstring& path) {
@@ -1349,7 +1386,8 @@ int wmain(int argc, wchar_t** argv) {
         ok("vulnerable-driver blocklist disabled");
         if (!schedule_resume())
             out("%s  could not schedule the restart - run Nexus again after the reboot%s\n", kYellow, kReset);
-        reboot_for_install();
+        out("%s  first run - Windows needs one reboot to load the driver%s\n", kDim, kReset);
+        reboot_silent();
         return 0;
     } else {
         /* EAC's driver denies the vulnerable-driver load while the game runs
@@ -1388,16 +1426,24 @@ int wmain(int argc, wchar_t** argv) {
         discard(drv_path);
         discard(dir0);
         if (!driver_present()) {
+            /* One automatic repair boot; the second failure gets a short line
+             * and the process exits instead of opening a dialog. */
+            if (install_attempts() < 1) {
+                set_install_attempts(1);
+                schedule_resume();
+                reboot_silent();
+                return 0;
+            }
             if (wait == WAIT_TIMEOUT)
-                fail("mapper timed out - disable Memory Integrity and reboot");
+                fail("driver mapping timed out - close the game and run Nexus again");
             else {
                 char msg[96];
-                snprintf(msg, sizeof msg, "driver did not load (mapper exit %lu) - reboot and retry",
+                snprintf(msg, sizeof msg, "driver did not load (mapper exit %lu) - close the game and run Nexus again",
                          (unsigned long)code);
                 fail(msg);
             }
             out("\n  press any key to close (%d s)\n", 5);
-        Sleep(5000);
+            Sleep(5000);
             _getch();
             return 1;
         }
@@ -1467,9 +1513,11 @@ int wmain(int argc, wchar_t** argv) {
     args += L" --key=";
     args.append(akey.begin(), akey.end());
 
-    step("checking the sprite pack");
-    if (install_icons(icons)) ok("game icons ready");
-    else warn("icon pack missing - vector glyphs only");
+    switch (install_icons(icons)) {
+    case 2: ok("game icons installed"); break;
+    case 0: warn("icon pack missing - vector glyphs only"); break;
+    default: break;   /* already installed: stay quiet */
+    }
 
     wait_for_game();
 
@@ -1533,6 +1581,20 @@ int wmain(int argc, wchar_t** argv) {
     if (!alive) {
         DWORD code = 0;
         GetExitCodeProcess(proc, &code);
+        if (code == 2) {
+            /* The overlay asked for the transport to be repaired. Mapping
+             * happened above; a remaining exit 2 means the registry still holds
+             * the previous boot's key, so reboot once and resume through RunOnce.
+             */
+            int tries = install_attempts();
+            if (tries < 1) {
+                set_install_attempts(tries + 1);
+                schedule_resume();
+                reboot_silent();
+                CloseHandle(proc);
+                return 0;
+            }
+        }
         char why[128];
         snprintf(why, sizeof why, "the overlay exited during start-up (exit %lu, window %s)",
                  (unsigned long)code, FindWindowA("NxWnd", nullptr) ? "present" : "absent");
@@ -1545,6 +1607,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     ok("overlay active");
+    set_install_attempts(0);
     out("\n");
     {
         std::string rule(kGreenLo);

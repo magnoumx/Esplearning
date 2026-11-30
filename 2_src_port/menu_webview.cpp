@@ -84,7 +84,19 @@ static void menu_failed(const char* stage, HRESULT hr) {
 
 static HRESULT navigate_menu(ICoreWebView2* webview) {
     HMODULE module = GetModuleHandleW(NULL);
-    HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(g_login_mode ? IDR_LOGIN_HTML : IDR_MENU_HTML), MAKEINTRESOURCEW(10));
+    /* UI-02 stage 1: the V2 skin is the default page. The original page stays
+     * compiled in and can be selected with [ui] menu_v2=0 in <home>\Nexus.ini,
+     * so a rollback needs no rebuild. */
+    int use_v2 = 1;
+    {
+        char home[MAX_PATH], ini[MAX_PATH];
+        if (rr_home_dir(home, sizeof home)) {
+            _snprintf_s(ini, sizeof ini, _TRUNCATE, "%s\\Nexus.ini", home);
+            use_v2 = GetPrivateProfileIntA("ui", "menu_v2", 1, ini) != 0;
+        }
+    }
+    int page_id = g_login_mode ? IDR_LOGIN_HTML : (use_v2 ? IDR_MENU_V2 : IDR_MENU_HTML);
+    HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(page_id), MAKEINTRESOURCEW(10));
     if (!resource) return E_FAIL;
     HGLOBAL data = LoadResource(module, resource);
     const char* bytes = static_cast<const char*>(LockResource(data));
@@ -1091,7 +1103,7 @@ int br_start_login(void){
     g_login_done = 0;
     rr_auth_hwid(g_hwid_hint, sizeof g_hwid_hint);
     g_quit = 0;
-    g_thread = CreateThread(NULL, 0, menu_thread, NULL, 0, &g_thread_id);
+    g_thread = CreateThread(NULL, 8u*1024u*1024u, menu_thread, NULL, 0, &g_thread_id);
     return g_thread ? 0 : 1;
 }
 
@@ -1099,7 +1111,7 @@ int br_start_menu(void){
     if(g_thread) return 0;
     g_login_mode = 0;
     g_quit=0;
-    g_thread=CreateThread(NULL,0,menu_thread,NULL,0,&g_thread_id);
+    g_thread=CreateThread(NULL,8u*1024u*1024u,menu_thread,NULL,0,&g_thread_id);
     return g_thread?0:1;
 }
 void br_stop_menu(void){

@@ -2,6 +2,7 @@
 #include "brand_resources.h"
 IDR_MENU_HTML  RCDATA "menu.html"
 IDR_LOGIN_HTML RCDATA "login.html"
+IDR_MENU_V2    RCDATA "menu_v2.html"
 IDR_BRAND_PNG  RCDATA "brand\\brand.png"
 IDR_FONT_SPACE RCDATA "brand\\SpaceGrotesk.ttf"
 IDR_FONT_INTER RCDATA "brand\\Inter.ttf"

@@ -4149,10 +4149,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      */
     if (!mode_menu && !mode_demo) {
         if (!rr_drv_open()) {
-            MessageBoxA(NULL, "Kernel backend unavailable - map kernel-mode.sys with kd2.exe,\n"
-                        "then start again. If it was just mapped, reboot: a stale image\n"
-                        "from the previous boot keeps its own session key.",
-                        "The Nexus", 0);
+            /* Exit 2 is the loader's repair signal: no dialog, no click. The
+             * loader maps the transport and reboots once if the registry still
+             * carries the previous boot's session key. */
+            hklogf("kernel backend unavailable - exit 2 for the loader");
             return 2;
         }
         if (!rr_attach(GAME_EXE)) {
@@ -4248,8 +4248,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     if (!mode_menu && !mode_demo) { sync_game_window(); SetTimer(g_hwnd, 18, 60, NULL); }
     raw_input_on();
     if (!mode_menu && !mode_demo) rr_los_start();
-    if (!mode_menu) CreateThread(NULL, 0, ReadThread, NULL, 0, NULL);
-    if (!mode_menu) CreateThread(NULL, 0, RenderThread, NULL, 0, NULL);
+    if (!mode_menu) CreateThread(NULL, 4u*1024u*1024u, ReadThread, NULL, 0, NULL);
+    if (!mode_menu) CreateThread(NULL, 4u*1024u*1024u, RenderThread, NULL, 0, NULL);
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {

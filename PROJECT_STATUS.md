@@ -171,3 +171,24 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
    (UI-02-1), no native writes.
 2. Add the forced-colours and 4.5:1 component fixes to that shell before the
    host flag exists.
+
+## 2026-12-01 — UI-02 stage 1 + silent first-run repair
+
+- **New menu (presentation-only):** `2_src_port/menu_v2.html` = production menu +
+  V2 token/typography/layout override (`.nx-v2` block). Same DOM: 151 keyed
+  elements, 148 unique keys, 21 colours, 6 binders, same state/ack bridge.
+  Embedded as `IDR_MENU_V2`; default page is V2; `[ui] menu_v2=0` in
+  `<home>\Nexus.ini` selects the original page with no rebuild.
+- **Loader first-run repair:** `driver_present()` now requires a real device
+  (stale `SYSTEM\NxPort\Key` no longer counts as mapped); a failed map or an
+  overlay exit 2 schedules RunOnce and reboots silently (no dialog), one attempt
+  guard; success resets the attempt counter. The overlay's kernel dialog was
+  removed (exit 2 only); "game icons ready" prints only when it installs.
+- **Overlay start order:** loader waits for the `UnityWndClass` window (EAC
+  finished), then 10 s. Waiting on the process alone started the overlay during
+  EAC bootstrap, which made EAC show "Please unload <random name> before
+  starting the game".
+- **Crash evidence:** two bugchecks while mapping/using the transport:
+  0x50 at 01:10:55 (aimbot enabled) and 0x7E at 01:50:45 (mapping attempt).
+  `RobRunPort.map` is now generated to resolve future RVAs. Driver mapping is
+  still the risk area; see next tasks.
