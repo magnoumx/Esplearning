@@ -177,7 +177,7 @@
 #define RR_OFF_VEHICLE_ENGINE           0x38u   /* VehicleModel.Engine      */
 #define RR_OFF_VEHICLE_CHAR_OWNER       0x40u   /* VehicleModel.CharacterOwner */
 #define RR_OFF_VEHICLE_TRUNK_OWNER      0x40u   /* VehicleTrunkModel.OwnerNickname */
-#define RR_OFF_WEM_PLOTS                0xE8u   /* WorldEntitiesModel._plots */
+#define RR_OFF_WEM_PLOTS                0x150u  /* WorldEntitiesModel._plots (dump metadata 39; was 0xE8) */
 
 /* WorldEntitiesModel._openCloseRequests (dump 0x78), and the request model. */
 #define RR_OFF_WEM_OPEN_CLOSE           0x78u

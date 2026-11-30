@@ -819,6 +819,10 @@ static int aa_clear_path(RR_V3 start, RR_V3 end) {
 static DWORD g_trigger_armed_at;
 static int   g_trigger_firing;
 
+/* Plot panel data for the painter; filled by the reader, read-only afterwards. */
+static RR_PLOT_INFO g_plot;
+const RR_PLOT_INFO* rr_plot_current(void) { return &g_plot; }
+
 static void trigger_release(void) {
     if (!g_trigger_firing) return;
     INPUT up;
@@ -1540,9 +1544,17 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             if (!(GetAsyncKeyState(kb->hk_fight) & 0x8000)) InterlockedExchange(&g_hk_armed[4], 1);
 
             if (KeyPressed(kb->hk_menu, &k_f1)) hk_deliver(1, "poll");
+            static int k_plot;
             if (KeyPressed(kb->hk_overlay, &k_ins)) hk_deliver(2, "poll");
             if (KeyPressed(kb->hk_panic, &k_end)) { hk_deliver(3, "poll"); break; }
             if (KeyPressed(kb->hk_fight, &k_f3)) hk_deliver(4, "poll");
+            /* Plot panel toggle: the key flips the saved setting so the menu
+             * and the hotkey never disagree.
+             */
+            if (KeyPressed(kb->plot_key, &k_plot)) {
+                BR_Config* pb = br_get();
+                br_config_set(pb, "plot_panel", pb->plot_panel ? 0 : 1);
+            }
         }
 
         /* publish a render snapshot */
@@ -1557,6 +1569,20 @@ static DWORD WINAPI RenderThread(LPVOID p) {
 
         /* Demo mode must not generate mouse input from synthetic targets. */
         if (!g_demo) {
+            /* Plot panel: nearest plot from the local player, refreshed with
+             * the snapshot. Only when the panel is on.
+             */
+            {
+                BR_Config* pb = br_get();
+                if (pb->plot_panel) {
+                    RR_V3 local = { 0,0,0 };
+                    int have_local = 0;
+                    for (int i = 0; i < g_nrender; ++i)
+                        if (g_render[i].local) { local = g_render[i].pos; have_local = 1; break; }
+                    if (have_local) game_plot_info(game_world_addr(), local, &g_plot);
+                    else g_plot.found = 0;
+                } else g_plot.found = 0;
+            }
             DWORD lead_now = timeGetTime();
             for (int i = 0; i < g_nrender; ++i) rr_aim_lead_update(&g_render[i], lead_now);
             __try { aa_tick(snapshot_seq, snapshot_at); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in aa_tick"); }

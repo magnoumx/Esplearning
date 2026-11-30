@@ -14,6 +14,9 @@ extern "C" {
  * the shipped binary. Shipping code never calls this. */
 void draw_set_license_bypass(int on);
 
+/* Plot panel data, filled by the reader (rr_esp.c) and drawn by the overlay. */
+const struct RR_PLOT_INFO* rr_plot_current(void);
+
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh);
 
 typedef struct {

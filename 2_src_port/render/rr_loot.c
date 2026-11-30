@@ -54,12 +54,17 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
      * rarity word once the colour already says it.
      */
     const char* name = p->name[0] ? p->name : "Loot";
+    char cashbuf[24] = "";
+    if (cfg->show_buyer_cash && p->is_loot == 38) {
+        int cash = game_buyer_cash(game_world_addr(), p->id);
+        if (cash > 0) snprintf(cashbuf, sizeof cashbuf, "$%d  ", cash);
+    }
     char label[RR_NAME_MAX + 32];
     char val[16] = "";
     if (cfg->show_loot_value && p->loot_value > 0)
         snprintf(val, sizeof val, "  $%d", p->loot_value);
-    if (p->dist >= 1.0f) snprintf(label, sizeof label, "%s%s  %.0fm", name, val, p->dist);
-    else snprintf(label, sizeof label, "%s%s", name, val);
+    if (p->dist >= 1.0f) snprintf(label, sizeof label, "%s%s%s  %.0fm", cashbuf, name, val, p->dist);
+    else snprintf(label, sizeof label, "%s%s%s", cashbuf, name, val);
     {
         BR_Config* cfg2 = br_get();
         gpu_font((float)(cfg2->esp_font > 0 ? cfg2->esp_font : 11));

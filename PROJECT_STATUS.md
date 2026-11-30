@@ -7,7 +7,7 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 09 — WP-01..05, WP-07, WP-09 built; WP-06/08 remain; live validation with owner
+**Active phase:** 09 — WP-01..09 built (WP-06 laundry ETA BLOCKED); live validation with owner
 **Phase gate:** 00-08, 11-12 MET; 09 open on live validation (owner runs RobRun); 10 PARTIAL
 
 ## Current facts
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Owner live check:** hitbox rings (sphere and capsule) scale with distance; seated car disappears from box/cham/radar; occupants not targeted.
-2. **WP-06 + WP-08:** money-table laundry state + ETA and the full nearest-plot panel.
+1. **Owner live check:** plot panel (K), trunk counts, buyer cash, and the earlier WPs.
+2. **Hardening:** extend `check_offsets.py` to compare every SDK-header WEM macro against the dump (I-022 class), and add the missing menu control for `trigger_key`.
 
 ## Most recent session handoff
 

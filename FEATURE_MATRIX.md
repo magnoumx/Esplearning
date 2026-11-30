@@ -269,3 +269,13 @@ a running game.
 | 3D hitbox visualisation (sphere / capsule rings) | IMPLEMENTED, NOT_TESTED live | `render/rr_skin.c:hitboxes_draw`, `show_hitbox`, `hitbox_style` | rings sit on head/neck/spine joints and scale with distance; capsule strokes connect the same joints |
 | Local-vehicle suppression in every layer | IMPLEMENTED, NOT_TESTED live | shared `rr_is_local_vehicle` used by boxes, vehicle chams, radar, aim picker, triggerbot | seated car has no box, no cham, no radar blip; occupants of it are not targeted |
 | Lead table reset on detach | IMPLEMENTED | `rr_aim_lead_reset()` called from the detach branch | after reattach there is no stale velocity |
+
+## J. WP-06 / WP-08 (built, live validation pending)
+
+| Feature | State | Where | Live acceptance |
+|---|---|---|---|
+| Plot panel (owner, distance, main building, wall, outbuildings, VIP end, expiring resource) | IMPLEMENTED, NOT_TESTED live | `rr_game.c:game_plot_info`, `rr_draw.c:draw_plot_panel`, `plot_panel`, `plot_key` | panel shows the plot you are standing on; values match the in-game plot UI |
+| Vehicle trunk count | IMPLEMENTED, NOT_TESTED live | `game_vehicle_trunk_count` (WEM._vehicleTrunks 0xC0 → Inventory 0x20), label `T<n>` | car card shows the trunk item count; empty trunk shows T0 |
+| Buyer cash | IMPLEMENTED, NOT_TESTED live | `game_buyer_cash` (WEM._buyers 0x2A0 → BuyerData.CashAmount 0x28) | buyer label starts with the cash amount |
+| Fix: `RR_OFF_WEM_PLOTS` was 0xE8 in the SDK header while the metadata-39 dump says 0x150 | FIXED | `robrun_sdk_offsets.h` | plot panel reads the real dictionary |
+| Laundry status / ETA | BLOCKED | needs the laundering process model (not reachable from the offsets we have) | remains NOT_TESTED |

@@ -1,0 +1,84 @@
+[1/9] rr_esp.c
+rr_esp.c
+config_table.c
+[2/9] rr_game.c
+rr_game.c
+[3/9] rr_mem.c
+rr_mem.c
+rr_mem.c(443): warning C4267: '=': conversion from 'size_t' to 'ULONG', possible loss of data
+rr_mem.c(464): warning C4267: '=': conversion from 'size_t' to 'ULONG', possible loss of data
+[4/9] rr_unity.c
+rr_unity.c
+[5/9] rr_chain.c
+rr_chain.c
+[6/9] rr_draw.c
+rr_draw.c
+rr_skin.c
+rr_radar.c
+rr_vehicles.c
+rr_loot.c
+rr_boxes.c
+rr_plates.c
+cl : Command line warning D9027 : source file 'rr_test_config.obj' ignored
+rr_oof.c
+rr_test_config.c
+rr_paths.c
+rr_icons.c
+rr_scene.c
+rr_replay.c
+rr_frame.c
+rr_render.c
+rr_aim.c
+rr_auth.c
+rr_los_geom.c
+rr_los_capture.c
+rr_los_runtime.c
+rr_los.c
+[7/9] gpu.cpp + menu_webview.cpp
+gpu.cpp
+gpu.cpp(8): warning C4005: '_CRT_SECURE_NO_WARNINGS': macro redefinition
+gpu.cpp(8): note: '_CRT_SECURE_NO_WARNINGS' previously declared on the command line
+menu_webview.cpp
+[8/9] rr_spawn.c rr_nodescan.c rr_classscan.c + rr_find.c
+rr_spawn.c
+rr_nodescan.c
+rr_classscan.c
+rr_find.c
+rr_clean.c
+rr_friends.c
+[9/9] resources + link
+stamped text=0x400 size=0x88CB7 at 0x117308
+
+[10/10] render digest gate
+all       crowd     PASS  2412232ac13f499b cmds=7864
+boxes     crowd     PASS  09a6cb719953c8a7 cmds=3024
+skeleton  crowd     PASS  759430683ff7b551 cmds=1944
+labels    crowd     PASS  98449ad59ec19c5f cmds=1850
+head      crowd     PASS  ee17f28ff90425bd cmds=216
+oof       crowd     PASS  02d43fad569f120d cmds=400
+radar     crowd     PASS  3e986487f7af09c9 cmds=830
+loot      world     PASS  9ca77bb6b69b4503 cmds=30
+world     world     PASS  e154190bfd3ca693 cmds=170
+vehicles  vehicles  PASS  f2a0861fadb4c3c3 cmds=270
+suite     proj-test PASS
+suite     proj-suite PASS
+suite     pose-test PASS
+suite     frame-test PASS
+suite     motion-suite PASS
+suite     ui-test   PASS
+golden   all-crowd.png          PASS  8269d0ee64dd
+golden   boxes-crowd.png        PASS  2264de2f5346
+golden   head-crowd.png         PASS  5dd584a7db32
+golden   labels-crowd.png       PASS  d9606deb56e8
+golden   loot-world.png         PASS  cb6ca0665ec0
+golden   oof-crowd.png          PASS  e3bd9d8f72e1
+golden   radar-crowd.png        PASS  9d588ec2b6a9
+golden   skeleton-crowd.png     PASS  58cbd2d4765b
+golden   vehicles-vehicles.png  PASS  0f980f53aee8
+golden   world-world.png        PASS  25cd5b401b03
+golden: 0 mismatches
+
+render digest: 10/10 cases match
+
+BUILD_OK  ->  RobRunPort.exe  (copied to ..\1_run)
+Run build_aio.bat so RobRunAIO.exe embeds the new overlay.

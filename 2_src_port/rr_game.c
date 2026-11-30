@@ -8138,6 +8138,111 @@ void game_clear(void) {
     g_hide_world = 0;
 }
 
+
+/* ---- plot panel, trunks, buyer cash (WP-06/WP-08) ----------------------
+ * All three read dictionaries that already exist on WorldEntitiesModel, so no
+ * new chain is invented. Offsets come from the metadata-39 dump; a missing or
+ * malformed dictionary returns 0 / -1 instead of guessing.
+ */
+static int dict_first_uint64(uint64_t dict, int* count, uint64_t* entries, int* stride) {
+    return u_dict(dict, count, entries, stride);
+}
+
+/* Primitive<T> at `addr`, value at +RR_OFF_PRIM_VALUE. Returns 1 on success. */
+static int prim_read_u64(uint64_t addr, uint64_t* out) {
+    if (!PL(addr)) return 0;
+    return rr_read(addr + RR_OFF_PRIM_VALUE, out, sizeof *out) && *out != 0;
+}
+
+int game_plot_info(uint64_t world, RR_V3 local_pos, RR_PLOT_INFO* out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof *out);
+    if (!PL(world) || rr_u64(world) != g_k_world) return 0;
+    uint64_t dict = rr_u64(world + RR_OFF_WEM_PLOTS);
+    int n = 0, stride = 0; uint64_t entries = 0;
+    if (!dict_first_uint64(dict, &n, &entries, &stride) || n <= 0 || n > 4096 || stride != 0x18) return 0;
+    float best = 1e9f;
+    for (int i = 0; i < n; ++i) {
+        uint64_t obj = rr_u64(entries + (uint64_t)i * 0x18 + 0x10);
+        if (!PL(obj)) continue;
+        uint64_t data = rr_u64(obj + 0x10);              /* PlotModel._data */
+        uint64_t desc = rr_u64(obj + 0x28);              /* PlotDescription */
+        if (!PL(desc)) continue;
+        RR_V3 v;
+        if (!rr_read(desc + 0x10, &v, sizeof v)) continue;
+        if (!isfinite(v.x) || !isfinite(v.y) || !isfinite(v.z) ||
+            fabsf(v.x) > 500000 || fabsf(v.y) > 500000 || fabsf(v.z) > 500000) continue;
+        float dx = v.x - local_pos.x, dy = v.y - local_pos.y, dz = v.z - local_pos.z;
+        float dist = sqrtf(dx*dx + dy*dy + dz*dz);
+        if (dist >= best) continue;
+        best = dist;
+        out->found = 1; out->pos = v; out->dist = dist;
+        out->owner_id = 0; out->main_building = 0; out->wall = 0; out->outbuildings = 0;
+        out->vip_end_ts = 0; out->expiring_amount = 0; out->expiring_ts = 0;
+        if (!PL(data)) continue;
+        uint64_t owner = 0;
+        if (prim_read_u64(rr_u64(data + 0x28), &owner)) out->owner_id = (int)(owner & 0xFFFFFFFF);
+        uint64_t vip = 0;
+        if (prim_read_u64(rr_u64(data + 0x38), &vip)) out->vip_end_ts = (long)vip;
+        out->main_building = PL(rr_u64(data + 0x40)) ? 1 : 0;
+        out->wall = PL(rr_u64(data + 0x48)) ? 1 : 0;
+        /* OutbuildingSlots: ReferenceMapData<...>; count its entries when the
+         * dictionary shape is the usual (stride 0x18).
+         */
+        {
+            int on = 0, os = 0; uint64_t oe = 0;
+            if (dict_first_uint64(rr_u64(data + 0x50), &on, &oe, &os) && on > 0 && on < 256 && os == 0x18)
+                out->outbuildings = on;
+        }
+        uint64_t amt = 0, ts = 0;
+        if (prim_read_u64(rr_u64(data + 0x90), &amt)) out->expiring_amount = (int)amt;
+        if (prim_read_u64(rr_u64(data + 0x88), &ts)) out->expiring_ts = (long)ts;
+    }
+    return out->found;
+}
+
+int game_vehicle_trunk_count(uint64_t world, int vehicle_id) {
+    if (!PL(world) || rr_u64(world) != g_k_world || vehicle_id < 0) return -1;
+    uint64_t dict = rr_u64(world + 0xC0);                 /* _vehicleTrunks */
+    int n = 0, stride = 0; uint64_t entries = 0;
+    if (!dict_first_uint64(dict, &n, &entries, &stride) || n <= 0 || n > 4096 || stride != 0x18) return -1;
+    for (int i = 0; i < n; ++i) {
+        uint64_t slot = entries + (uint64_t)i * 0x18;
+        int key = rr_i32(slot + 8);
+        if (key != vehicle_id) continue;
+        uint64_t trunk = rr_u64(slot + 0x10);
+        if (!PL(trunk)) return -1;
+        uint64_t inv = rr_u64(trunk + 0x20);              /* Inventory */
+        if (!PL(inv)) return -1;
+        uint64_t list = rr_u64(inv + 0x18);
+        if (!PL(list)) return 0;
+        int count = rr_i32(list + 0x18);
+        if (count < 0 || count > 256) return -1;
+        return count;
+    }
+    return -1;
+}
+
+int game_buyer_cash(uint64_t world, int buyer_id) {
+    if (!PL(world) || rr_u64(world) != g_k_world || buyer_id < 0) return -1;
+    uint64_t dict = rr_u64(world + 0x2A0);                /* _buyers */
+    int n = 0, stride = 0; uint64_t entries = 0;
+    if (!dict_first_uint64(dict, &n, &entries, &stride) || n <= 0 || n > 4096 || stride != 0x18) return -1;
+    for (int i = 0; i < n; ++i) {
+        uint64_t slot = entries + (uint64_t)i * 0x18;
+        int key = rr_i32(slot + 8);
+        if (key != buyer_id) continue;
+        uint64_t model = rr_u64(slot + 0x10);
+        if (!PL(model)) return -1;
+        uint64_t data = rr_u64(model + 0x10);             /* BuyerModel._data */
+        if (!PL(data)) return -1;
+        uint64_t cash = 0;
+        if (!prim_read_u64(rr_u64(data + 0x28), &cash)) return -1;
+        return (int)cash;
+    }
+    return -1;
+}
+
 /* Nearest-plot panel data.
  *
  * The plot model carries the owner through PlotDescription, and the main

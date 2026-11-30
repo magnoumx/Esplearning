@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #include <ctype.h>
 
 #include "gpu.h"
@@ -89,6 +90,36 @@ static void fmt_copy(char* out, size_t n, const char* a, const char* b) {
  */
 static int license_bypass;
 void draw_set_license_bypass(int on) { license_bypass = on ? 1 : 0; }
+
+
+/* ---- plot panel (WP-08) -------------------------------------------------
+ * Drawn by the overlay itself so it does not depend on the menu being open.
+ * Values come from game_plot_info(); an unreadable field shows "-" instead of
+ * a guessed number.
+ */
+static void draw_plot_panel(int vw, int vh) {
+    const RR_PLOT_INFO* p = rr_plot_current();
+    BR_Config* b = br_get();
+    if (!b->plot_panel || !p || !p->found) return;
+    char lines[6][96];
+    int n = 0;
+    snprintf(lines[n++], sizeof lines[0], "PLOT %d  %.0f m", p->owner_id, p->dist);
+    snprintf(lines[n++], sizeof lines[0], "main %s  wall %s  out %d",
+             p->main_building ? "yes" : "-", p->wall ? "yes" : "-", p->outbuildings);
+    if (p->vip_end_ts) {
+        long now = (long)time(NULL);
+        long end = p->vip_end_ts > 100000000000L ? (long)(p->vip_end_ts / 1000) : p->vip_end_ts;
+        long left = end - now;
+        if (left > 0 && left < 86400L * 30)
+            snprintf(lines[n++], sizeof lines[0], "vip %ld min", left / 60);
+    }
+    if (p->expiring_amount)
+        snprintf(lines[n++], sizeof lines[0], "expiring %d", p->expiring_amount);
+    float x = (float)vw - 250.0f, y = 90.0f;
+    gpu_font(12.0f);
+    for (int i = 0; i < n; ++i)
+        r_text(x, y + (float)i * 16.0f, lines[i], style_slot(6), RT_LEFT | RT_OUTLINE);
+}
 
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh) {
     BR_Config* b = br_get();
@@ -228,6 +259,11 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
                             at += snprintf(extra + at, sizeof extra - (size_t)at,
                                            "  %.0fkm/h", p->vehicle_speed * 3.6f);
                         int crew_card = (b->esp_priority >= 5) && p->occupants_known && p->occupants >= 2;
+                        if (b->show_vehicle_trunk) {
+                            int trunk = game_vehicle_trunk_count(game_world_addr(), p->id);
+                            if (trunk >= 0 && at < (int)sizeof extra - 24)
+                                at += snprintf(extra + at, sizeof extra - (size_t)at, "  T%d", trunk);
+                        }
                         if ((b->show_vehicle_occupants || crew_card) && p->occupants_known)
                             snprintf(label, sizeof label, "%s%s  %d", name, extra, p->occupants);
                         else snprintf(label, sizeof label, "%s%s", name, extra);
@@ -344,6 +380,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
             r_line((float)vw * 0.5f, (float)vh * 0.5f, (float)ax, (float)ay);
         }
     }
+    draw_plot_panel(vw, vh);
     if (m_player) draw_oof(arr, n, cam, vw, vh, b);
     if (m_radar && b->radar_on && n > 0) draw_radar(arr, n, cam, vw, vh, b);
 

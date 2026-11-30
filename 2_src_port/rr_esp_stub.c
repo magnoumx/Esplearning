@@ -90,3 +90,8 @@ void game_w2s_many(const RR_CAMERA* cam, const RR_V3* pts, int n, int vw, int vh
  * digest test caught exactly that (commands=0).
  */
 int rr_auth_live(void) { return 1; }
+
+/* Harness stubs for the sample-only readers: no game, so "unknown". */
+int game_vehicle_trunk_count(uint64_t world, int vehicle_id) { (void)world; (void)vehicle_id; return -1; }
+int game_buyer_cash(uint64_t world, int buyer_id) { (void)world; (void)buyer_id; return -1; }
+const RR_PLOT_INFO* rr_plot_current(void) { static RR_PLOT_INFO none; return &none; }

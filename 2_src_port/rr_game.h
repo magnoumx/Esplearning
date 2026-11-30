@@ -195,6 +195,28 @@ void game_cam_fov(float degrees);
 void game_clear(void);
 /* Door toggle: request open/close on the nearest door within 6 m. */
 int  game_door_toggle(uint64_t world, RR_V3 local_pos, int* out_id);
+/* Plot panel data (WP-08). Fields are read from PlotData with the dump
+ * offsets; a field that cannot be read stays 0 and is shown as "-".
+ */
+typedef struct RR_PLOT_INFO {
+    int   found;
+    int   owner_id;
+    RR_V3 pos;
+    float dist;
+    int   main_building;     /* MainBuildingSlot primitive present         */
+    int   wall;              /* CompoundWallSlot primitive present         */
+    int   outbuildings;      /* entries in OutbuildingSlots                */
+    long  vip_end_ts;        /* PlotData.VipEndTs                          */
+    int   expiring_amount;   /* ChangeBuildingExpiringResourceAmount       */
+    long  expiring_ts;       /* ChangeBuildingExpiringResourceTs           */
+} RR_PLOT_INFO;
+
+int  game_plot_info(uint64_t world, RR_V3 local_pos, RR_PLOT_INFO* out);
+/* Vehicle trunk item count by vehicle id, -1 when unknown (WP-06). */
+int  game_vehicle_trunk_count(uint64_t world, int vehicle_id);
+/* Buyer cash on the table by buyer entity id, -1 when unknown (WP-06). */
+int  game_buyer_cash(uint64_t world, int buyer_id);
+
 /* Nearest plot data for the plot panel. Returns 1 when a plot was found. */
 int  game_nearest_plot(uint64_t world, RR_V3 local_pos, int* out_owner_id,
                        RR_V3* out_pos, float* out_dist);

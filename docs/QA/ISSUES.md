@@ -56,3 +56,9 @@ resolved from the VantaLab dump (`fields.csv`, metadata 39) and added to
 | ID | Sev | Area | Status | Evidence | Next action |
 |---|---|---|---|---|---|
 | I-021 | P1 | `build_port.bat` always tried an **elevated** `taskkill`; with no overlay running it queues an invisible UAC prompt and stalls scripted builds (observed: builds taking 8–13 min, 113 stuck `cmd.exe`) | FIXED | commit for WP-02/04; plain kill first, elevate only on failure | none |
+
+## Phase 09 — stale offset in the SDK header
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-022 | P1 | `RR_OFF_WEM_PLOTS` was 0xE8 in `robrun_sdk_offsets.h` but the metadata-39 dump says `_plots` is 0x150; the nearest-plot reader therefore walked the wrong dictionary (and the function was never called) | FIXED | dump `fields.csv` row 11120; `tools/check_offsets.py` extended scope would catch this class | add WEM entries to check_offsets.py |
