@@ -62,3 +62,12 @@ resolved from the VantaLab dump (`fields.csv`, metadata 39) and added to
 | ID | Sev | Area | Status | Evidence | Next action |
 |---|---|---|---|---|---|
 | I-022 | P1 | `RR_OFF_WEM_PLOTS` was 0xE8 in `robrun_sdk_offsets.h` but the metadata-39 dump says `_plots` is 0x150; the nearest-plot reader therefore walked the wrong dictionary (and the function was never called) | FIXED | dump `fields.csv` row 11120; `tools/check_offsets.py` extended scope would catch this class | add WEM entries to check_offsets.py |
+
+## Phase 09 — offset hardening findings
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-023 | P1 | `RR_OFF_GAME_MODEL` was 0xD0 (BuiltInModel) while the dump puts GameModel at 0xD8; the chain reader used a literal 0xD0 as its fallback | FIXED | dump `Game.<GameModel>` 0xD8; `rr_game.c` now uses the macro | live check of game attach |
+| I-024 | P1 | `RR_OFF_CAR_ENGINE` was 0x38, the *VehicleModel* engine offset; `CarModel.Engine` is 0xF8 | FIXED | dump `CarModel.<Engine>` 0xF8 | live check of car engine state |
+| I-025 | P2 | Offset checker only compared the generated header to JSON; the SDK header was never checked | FIXED | `tools/check_offsets.py` now compares both headers against the dump by class+field | run in CI |
+| I-026 | P2 | Menu host did not come up in the 2026-11-30 session (no new `embedded menu ready`) without the game attached | SUSPECTED | `LIVE_QA.md` | confirm with game attached |

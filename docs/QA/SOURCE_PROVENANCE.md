@@ -67,3 +67,24 @@ and the matching `GameAssembly.dll` (dump path in the JSON header:
 `C:\Users\hgjk\VantaLab\dumpcsv`). None of those inputs is in the repository, so
 the JSON itself cannot be regenerated or re-verified here. Third-party internals
 stay BLOCKED per `MASTER_PLAN.md` §1.5.
+
+## Phase 09 hardening
+
+`tools/check_offsets.py` now validates three sources:
+
+1. `offsets/robrun_offsets.json` against the generated header (as before);
+2. `robrun_offsets.h` comments (`Class.field`) against the dump by (class, field);
+3. `robrun_sdk_offsets.h` comments, same rule, with property-name folding
+   (`<X>k__BackingField`, `_x`, `_X`, `_x_1`).
+
+Result at `2026-11-30`: 53/53 generated offsets match, 0 dump mismatches,
+0 field-name drifts, 7 macros whose comment names a Cinemachine/Vector3 struct
+rather than an IL2CPP field (reported as `UNVERIFIED_CLASS`, not a failure).
+
+Three real defects were found and fixed by this check:
+
+| Macro | Was | Dump |
+|---|---|---|
+| `RR_OFF_GAME_MODEL` | 0xD0 (BuiltInModel) | 0xD8 |
+| `RR_OFF_CAR_ENGINE` | 0x38 (VehicleModel.Engine) | 0xF8 |
+| `RR_OFF_WEM_PLOTS` | 0xE8 | 0x150 |

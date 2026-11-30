@@ -72,7 +72,7 @@
 #define RR_OFF_HELI_TRANSFORM            0x70u  /* Models.Models.Helicopter.HelicopterModel.Transform */
 #define RR_OFF_HELI_SEATS                0x90u  /* Models.Models.Helicopter.HelicopterModel.Seats */
 #define RR_OFF_ENTRY_GAME                0x28u  /* Start.UnityEntry._game */
-#define RR_OFF_GAME_MODEL                0xD0u  /* Game.Game.GameModel */
+#define RR_OFF_GAME_MODEL                0xD8u  /* Game.GameModel */
 #define RR_OFF_GAME_BATTLE               0x10u  /* Game.GameModel._battleModel */
 #define RR_OFF_BATTLE_ENTITIES           0x90u  /* Game.Battle.BattleModel.BattleEntitiesModel */
 #define RR_OFF_BATTLE_CAMERA             0x358u  /* Game.Battle.BattleModel.BattleCameraModel */
@@ -104,8 +104,8 @@
 #define RR_OFF_CAR_TIRE_DESCRIPTION      0x10u  /* CarTireFrictionSettingsModel._tireFrictionDescription */
 #define RR_OFF_CAR_SETTINGS_DESCRIPTION  0x10u  /* Steering/TransmissionSettingsModel description */
 #define RR_OFF_CAR_SETTINGS_OVERRIDE     0x18u  /* Steering/Tire settings model _overrideModel */
-#define RR_OFF_CAR_OVR_ANGLE_CURVE       0x20u  /* CarSteeringSettingsOverrideModel max-angle curve */
-#define RR_OFF_CAR_OVR_SPEED_CURVE       0x28u  /* CarSteeringSettingsOverrideModel change-speed curve */
+#define RR_OFF_CAR_OVR_ANGLE_CURVE       0x20u  /* CarSteeringSettingsOverrideModel._maxSteeringAngleBySignedLinearVelocityAlongZRatioCurve */
+#define RR_OFF_CAR_OVR_SPEED_CURVE       0x28u  /* CarSteeringSettingsOverrideModel._steeringAngleChangeSpeedBySignedLinearVelocityAlongZRatioCurve */
 #define RR_OFF_CAR_PHYSICS               0xD0u  /* CarDescription._physics */
 #define RR_OFF_CAR_HANDLING              0xD8u  /* CarDescription._handling */
 #define RR_OFF_CAR_MAX_FORWARD_VELOCITY  0x10u  /* CarHandling.ForwardMaxVelocity */
@@ -122,7 +122,7 @@
 #define RR_OFF_CAR_DRIVE_ACCEL           0x28u  /* CarTransmissionDescription.DriveForceAcceleration */
 #define RR_OFF_CAR_BRAKE_ACCEL           0x30u  /* CarTransmissionDescription.BrakeForceAcceleration */
 #define RR_OFF_CAR_GRAVITY               0x30u  /* CarPhysics.GravityForce (Vector3) */
-#define RR_OFF_GAME_MODEL_LEGACY         0xD0u  /* Old Game.Game.GameModel */
+#define RR_OFF_GAME_MODEL_LEGACY         0xD8u  /* Game.GameModel */
 #define RR_OFF_BATTLE_ROTATION           0x40u  /* BattleModel.PlayerRotationInput */
 #define RR_OFF_GAME_START_PROCESSOR      0x98u  /* Game.Game._startGameProcessor */
 #define RR_OFF_START_SCREEN_MANAGER      0x20u  /* StartGameProcessor._screenManager */
@@ -172,12 +172,12 @@
 #define RR_OFF_WEM_CONTAINER_INV        0x168u
 
 /* Vehicle/plot internals from the dump (CarModel + VehicleModel). */
-#define RR_OFF_CAR_ENGINE               0x38u   /* CarModel.Engine          */
+#define RR_OFF_CAR_ENGINE               0xF8u   /* CarModel.Engine */
 #define RR_OFF_CAR_CHAR_OWNER           0x30u   /* CarModel.CharacterOwner  */
 #define RR_OFF_VEHICLE_ENGINE           0x38u   /* VehicleModel.Engine      */
 #define RR_OFF_VEHICLE_CHAR_OWNER       0x40u   /* VehicleModel.CharacterOwner */
 #define RR_OFF_VEHICLE_TRUNK_OWNER      0x40u   /* VehicleTrunkModel.OwnerNickname */
-#define RR_OFF_WEM_PLOTS                0x150u  /* WorldEntitiesModel._plots (dump metadata 39; was 0xE8) */
+#define RR_OFF_WEM_PLOTS                0x150u  /* WorldEntitiesModel._plots */
 
 /* WorldEntitiesModel._openCloseRequests (dump 0x78), and the request model. */
 #define RR_OFF_WEM_OPEN_CLOSE           0x78u

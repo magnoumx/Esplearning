@@ -2161,7 +2161,7 @@ static int entry_roots_class(ENTRY_ROOTS* roots) {
             if (class_named(rr_u64(sub2), "BattleModel")) { model = cand2; break; }
         }
     }
-    if (!model) model = rr_u64(game + 0xD0);
+    if (!model) model = rr_u64(game + RR_OFF_GAME_MODEL);
     if (!model) model = loose;
     {
         char m1[64] = {0};
@@ -2172,9 +2172,9 @@ static int entry_roots_class(ENTRY_ROOTS* roots) {
         dlog("modelpick model=0x%llX name='%s' sub=0x%llX subname='%s'",
              (unsigned long long)model, m1, (unsigned long long)sub, s1);
     }
-    if (!PL(model)) { dlog("chain model=0 (d0=%llX d8=%llX)",
-        (unsigned long long)rr_u64(game + 0xD0),
-        (unsigned long long)rr_u64(game + 0xD8)); return 0; }
+    if (!PL(model)) { dlog("chain model=0 (game_model=%llX builtin=%llX)",
+        (unsigned long long)rr_u64(game + RR_OFF_GAME_MODEL),
+        (unsigned long long)rr_u64(game + 0xD0)); return 0; }
     /* Walk the container for BattleModel rather than assuming slot 0x10. */
     uint64_t bm = 0;
     for (unsigned mo = 0x10; mo <= 0x240 && !bm; mo += 8) {

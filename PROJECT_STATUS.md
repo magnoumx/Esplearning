@@ -7,7 +7,7 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 09 — WP-01..09 built (WP-06 laundry ETA BLOCKED); live validation with owner
+**Active phase:** 09 — all nine WPs built; live QA BLOCKED (game not running); offset hardening done
 **Phase gate:** 00-08, 11-12 MET; 09 open on live validation (owner runs RobRun); 10 PARTIAL
 
 ## Current facts
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Owner live check:** plot panel (K), trunk counts, buyer cash, and the earlier WPs.
-2. **Hardening:** extend `check_offsets.py` to compare every SDK-header WEM macro against the dump (I-022 class), and add the missing menu control for `trigger_key`.
+1. **Owner:** start ROB RUN and run the checklist in `docs/QA/LIVE_QA.md` (Ctrl+F1 menu, WP-01..09).
+2. **Me after the session:** promote matrix rows to LIVE_VALIDATED from your observations; investigate the menu host if Ctrl+F1 still does nothing.
 
 ## Most recent session handoff
 
