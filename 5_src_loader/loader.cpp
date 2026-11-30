@@ -675,6 +675,14 @@ static bool spawn(const std::wstring& exe, const std::wstring& args, const std::
     return true;
 }
 
+/* A stale SYSTEM\\NxPort from the previous boot makes DriverEntry run against
+ * an old session key; measured 0x7E bugcheck at 01:50 on 2026-12-01 while
+ * mapping over it. Clear it before every fresh mapping.
+ */
+static void reset_transport_registry(void) {
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\NxPort");
+}
+
 /* Install the sprite pack that ships inside this executable. The overlay
  * reads <home>\icons\*.png; a missing pack only downgrades icons to vector
  * glyphs, so a failure here is a warning, not an abort.
@@ -1400,6 +1408,7 @@ int wmain(int argc, wchar_t** argv) {
             while (game_running()) Sleep(1000);
             ok("game closed - mapping the driver");
         }
+        reset_transport_registry();
         const std::wstring dir0 = make_temp_dir();
         wchar_t name[64];
         swprintf_s(name, L"%s\\k%06x.exe", dir0.c_str(), next_random() & 0xFFFFFF);
