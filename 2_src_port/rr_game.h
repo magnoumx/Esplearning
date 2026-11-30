@@ -110,6 +110,15 @@ typedef struct RR_PLAYER {
     int32_t  id;
     RR_V3    pos;                  /* feet                                  */
     RR_V3    head;                 /* Resolved head joint or estimated head position. */
+    /* Extrapolation state. The transform delta between snapshots gives a
+     * velocity; the renderer adds vel * age on top of the held pose so a
+     * moving target does not trail by a whole sample. `vel_at` is when pos was
+     * sampled, `extrap_ms` how much of the age was already applied (the array
+     * survives between snapshots while the draw runs at a higher rate).
+     */
+    RR_V3    vel;                  /* metres/second, smoothed                */
+    uint32_t vel_at;
+    uint32_t extrap_ms;
     float    dist;                 /* metres from the camera                */
     float    rot_yaw;              /* yaw, degrees                          */
     int      dead;
@@ -256,6 +265,10 @@ int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
 
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */
+/* Advances rendered positions by their velocity since the last sample (draw-time copy only).
+ * Age is clamped so a stale entry cannot slide across the map. */
+void game_extrapolate(RR_PLAYER* players, int count, unsigned long now_ms);
+
 int  game_w2s(const RR_CAMERA* cam, const RR_V3* world, int w, int h,
               float* sx, float* sy);
 void game_w2s_many(const RR_CAMERA* cam, const RR_V3* world, int count, int w, int h, float* xy);

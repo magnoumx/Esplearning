@@ -96,3 +96,19 @@ documentation reconciliation.
    snapshot age) — measure per-frame delta and tighten.
 2. Item sprites beyond the three atlases (phone/necklace rows still vector):
    locate their Texture2D sources or accept the category icons.
+
+## 2026-12-01 — moving-target ESP
+
+- **Cause:** entity positions are sampled at the reader's rate (20-40 Hz) while
+  the overlay repaints at 60+ Hz; a moving car/enemy therefore trailed by up to
+  one sample. Pose reuse (up to one tick for vehicles, up to 100 ms for
+  character meshes) added to the same lag.
+- **Fix:** `track_velocity()` keeps a smoothed transform delta per entity
+  (characters and vehicles) and stores it in `RR_PLAYER.vel` / `vel_at`.
+  `game_extrapolate()` advances the draw-time copy by `vel * age` (age clamped
+  to 150 ms, shift clamped to 6 m so a teleport cannot smear), shifting
+  pos/head/bones/cham_skin/vehicle_pose together. Called on the paint copy in
+  `rr_esp.c`, so the reader, aim and trigger paths see untouched samples.
+- **Verification:** `build_port.bat` gate PASS (digests 10/10, goldens 0),
+  `--ui-test` drift 0, overlay live and drawing labels after the change.
+  Static-scene digests are unchanged by construction (velocity is zero).

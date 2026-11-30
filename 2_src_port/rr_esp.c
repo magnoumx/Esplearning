@@ -1767,6 +1767,7 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (paint_count < 0) paint_count = 0;
         if (paint_count > RR_MAX_PLAYERS) paint_count = RR_MAX_PLAYERS;
         memcpy(paint_players, g_render, sizeof(RR_PLAYER) * (size_t)paint_count);
+        game_extrapolate(paint_players, paint_count, timeGetTime());
         paint_camera = g_rcam;
         LeaveCriticalSection(&g_cs);
         HDC hdc = BeginPaint(h, &ps);

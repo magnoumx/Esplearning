@@ -216,6 +216,56 @@ typedef struct {
 #define MOTION_SLOTS 96
 static MOTION g_motion[MOTION_SLOTS];
 
+/* Short-lived transform velocity per entity, keyed by object address. The
+ * renderer extrapolates with it so a target moving between samples does not
+ * trail the box by a whole snapshot; a teleport (dt or speed out of range)
+ * resets it to zero instead of smearing the jump.
+ */
+typedef struct { uint64_t key; RR_V3 pos; DWORD at; RR_V3 vel; } VEL_TRACK;
+static VEL_TRACK g_vel_track[RR_MAX_PLAYERS + 160];
+static uint64_t g_vel_world;
+
+static RR_V3 track_velocity(uint64_t key, RR_V3 pos, DWORD now) {
+    if (!key || !isfinite(pos.x) || !isfinite(pos.y) || !isfinite(pos.z))
+        return (RR_V3){0, 0, 0};
+    if (g_vel_world != g_world) {
+        memset(g_vel_track, 0, sizeof g_vel_track);
+        g_vel_world = g_world;
+    }
+    VEL_TRACK* slot = NULL;
+    VEL_TRACK* free_slot = NULL;
+    VEL_TRACK* oldest = &g_vel_track[0];
+    for (int i = 0; i < (int)(sizeof g_vel_track / sizeof g_vel_track[0]); ++i) {
+        VEL_TRACK* it = &g_vel_track[i];
+        if (it->key == key) { slot = it; break; }
+        if (!free_slot && !it->key) free_slot = it;
+        if (it->at < oldest->at) oldest = it;
+    }
+    if (!slot) slot = free_slot ? free_slot : oldest;
+    if (!slot->key) { memset(slot, 0, sizeof *slot); slot->key = key; }
+    RR_V3 vel = slot->vel;
+    if (slot->key == key && slot->at && now > slot->at) {
+        float dt = (float)(now - slot->at) / 1000.0f;
+        if (dt > 0.0f && dt < 0.5f) {
+            float dx = (pos.x - slot->pos.x) / dt;
+            float dy = (pos.y - slot->pos.y) / dt;
+            float dz = (pos.z - slot->pos.z) / dt;
+            float speed = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (isfinite(speed) && speed < 200.0f) {
+                vel.x = slot->vel.x * 0.5f + dx * 0.5f;
+                vel.y = slot->vel.y * 0.5f + dy * 0.5f;
+                vel.z = slot->vel.z * 0.5f + dz * 0.5f;
+            } else {
+                vel = (RR_V3){0, 0, 0};
+            }
+        }
+    }
+    slot->pos = pos;
+    slot->at = now;
+    slot->vel = vel;
+    return vel;
+}
+
 static MOTION* motion_slot(uint64_t obj) {
     int free_i = -1;
     for (int i = 0; i < MOTION_SLOTS; i++) {
@@ -247,6 +297,7 @@ typedef struct {
     float speed;            /* metres/second from the transform delta  */
     RR_V3 last_pos;         /* previous fill, for the delta            */
     DWORD last_at;          /* timeGetTime of that fill                */
+    RR_V3 vel;              /* smoothed velocity, metres/second        */
     char name[RR_NAME_MAX];
     char role[20];
 } VEH_CACHE;
@@ -4493,8 +4544,12 @@ static void cache_vehicles(void) {
                 float dx = pos.x - v->last_pos.x, dy = pos.y - v->last_pos.y, dz = pos.z - v->last_pos.z;
                 float dt = (float)(now - v->last_at) / 1000.0f;
                 float inst = sqrtf(dx * dx + dy * dy + dz * dz) / dt;
-                if (isfinite(inst) && inst < 200.0f)
+                if (isfinite(inst) && inst < 200.0f) {
                     v->speed = v->speed * 0.6f + inst * 0.4f;      /* smoothed */
+                    v->vel.x = v->vel.x * 0.5f + (dx / dt) * 0.5f;
+                    v->vel.y = v->vel.y * 0.5f + (dy / dt) * 0.5f;
+                    v->vel.z = v->vel.z * 0.5f + (dz / dt) * 0.5f;
+                }
             }
             v->last_pos = pos;
             v->last_at = now;
@@ -7401,6 +7456,8 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         memset(p, 0, sizeof(*p));
         p->addr = snap[i].obj;
         p->id = snap[i].id;
+        p->vel = track_velocity(snap[i].obj, sampled_pos, tnow);
+        p->vel_at = tnow;
         if (snap[i].cham_ready) p->cham_rig = snap[i].cham_native[0];
         p->health = -1;
 #ifndef RR_INTERNAL
@@ -7562,6 +7619,8 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         memset(p, 0, sizeof(*p));
         p->valid = 1; p->is_vehicle = vehicle->kind + 1; p->id = vehicle->id; p->addr = vehicle->obj;
         p->pos = p->head = pos;
+        p->vel = vehicle->vel;
+        p->vel_at = vehicle->last_at ? vehicle->last_at : GetTickCount();
         p->occupants=vehicle->occupants; p->occupants_known=vehicle->occupants_known; p->vehicle_rendered=marker_ok;
         p->vehicle_speed = vehicle->speed;
         p->vehicle_cham_valid = cham_ok;
@@ -8006,6 +8065,40 @@ int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
 }
 
 /* Project. */
+
+/* Draw-time extrapolation. Snapshot positions are sampled at the reader's
+ * rate; the renderer repaints faster and copies the array, so the copy can be
+ * advanced by velocity * age without touching the reader's state. Age is
+ * clamped to 150 ms: beyond that the entity is gone, not sliding.
+ */
+void game_extrapolate(RR_PLAYER* players, int count, unsigned long now_ms) {
+    if (!players || count <= 0) return;
+    for (int i = 0; i < count; ++i) {
+        RR_PLAYER* p = &players[i];
+        if (!p->valid || !p->vel_at) continue;
+        uint32_t age = (uint32_t)(now_ms - p->vel_at);
+        if (age > 150u) age = 150u;
+        if (age <= p->extrap_ms) continue;
+        float dt = (float)(age - p->extrap_ms) / 1000.0f;
+        p->extrap_ms = age;
+        if (!(dt > 0.0f) || dt > 0.15f) continue;
+        float dx = p->vel.x * dt, dy = p->vel.y * dt, dz = p->vel.z * dt;
+        if (!isfinite(dx) || !isfinite(dy) || !isfinite(dz)) continue;
+        float shift = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (shift > 6.0f) continue;                    /* no teleport smear */
+        p->pos.x += dx; p->pos.y += dy; p->pos.z += dz;
+        p->head.x += dx; p->head.y += dy; p->head.z += dz;
+        for (int j = 0; j < p->nbones && j < RR_MAX_BONES; ++j) {
+            p->bone[j][0] += dx; p->bone[j][1] += dy; p->bone[j][2] += dz;
+        }
+        if (p->cham_valid) for (int j = 0; j < RR_CHAM_BONES; ++j) {
+            p->cham_skin[j][3] += dx; p->cham_skin[j][7] += dy; p->cham_skin[j][11] += dz;
+        }
+        if (p->vehicle_pose[0] || p->vehicle_pose[5] || p->vehicle_pose[10]) {
+            p->vehicle_pose[3] += dx; p->vehicle_pose[7] += dy; p->vehicle_pose[11] += dz;
+        }
+    }
+}
 
 int game_w2s(const RR_CAMERA* cam, const RR_V3* world, int w, int h,
              float* sx, float* sy) {
