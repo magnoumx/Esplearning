@@ -792,12 +792,19 @@ static void start_webview(const wchar_t* data_dir, bool allow_retry) {
     Microsoft::WRL::ComPtr<CoreWebView2EnvironmentOptions> options =
         Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     if (options) {
-#ifdef RR_PORT_DIAGNOSTICS
-        options->put_AdditionalBrowserArguments(
-            L"--force-device-scale-factor=1 --remote-debugging-port=9333");
-#else
-        options->put_AdditionalBrowserArguments(L"--force-device-scale-factor=1");
-#endif
+        /* 1.0 scale is mandatory for hit-testing. The loopback debug port is
+         * opt-in through <home>\Nexus.ini [ui] webview_debug=1 so QA can drive
+         * the real page through CDP; shipping leaves it off. */
+        std::wstring args = L"--force-device-scale-factor=1";
+        {
+            char home[MAX_PATH], ini[MAX_PATH];
+            if (rr_home_dir(home, sizeof home)) {
+                _snprintf_s(ini, sizeof ini, _TRUNCATE, "%s\\Nexus.ini", home);
+                if (GetPrivateProfileIntA("ui", "webview_debug", 0, ini) != 0)
+                    args += L" --remote-debugging-port=9333";
+            }
+        }
+        options->put_AdditionalBrowserArguments(args.c_str());
     }
     HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
         nullptr, data_dir, options.Get(), handler);

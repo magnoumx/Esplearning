@@ -1,0 +1,22 @@
+{
+ "cycle0": {
+  "label": "Both",
+  "value": "2"
+ },
+ "cycle1": {
+  "label": "Icon",
+  "value": "0"
+ },
+ "cycleAfterGet": {
+  "label": "Icon",
+  "value": "0"
+ },
+ "box0": false,
+ "box1": true,
+ "boxAfterGet": true,
+ "head0": false,
+ "headAfter": true,
+ "toasts": [
+  "Settings saved"
+ ]
+}

@@ -279,3 +279,16 @@ a running game.
 | Buyer cash | IMPLEMENTED, NOT_TESTED live | `game_buyer_cash` (WEM._buyers 0x2A0 → BuyerData.CashAmount 0x28) | buyer label starts with the cash amount |
 | Fix: `RR_OFF_WEM_PLOTS` was 0xE8 in the SDK header while the metadata-39 dump says 0x150 | FIXED | `robrun_sdk_offsets.h` | plot panel reads the real dictionary |
 | Laundry status / ETA | BLOCKED | needs the laundering process model (not reachable from the offsets we have) | remains NOT_TESTED |
+
+## UI-02 (2026-12-01, branch `ui/02-v2-integration`)
+
+- Menu presentation: V2 page (`IDR_MENU_V2`, `menu_v2.html`) selected by
+  `[ui] menu_v2` (default 1, 0 = original page). Schema, defaults, ranges,
+  master propagation and the `set/ack/state/state!/telem` bridge unchanged.
+- Verified in the real WebView2 host: 151 keyed DOM elements / 148 unique keys
+  / 21 colour channels / 6 key binders; Players panel 37 controls (26 checkbox,
+  7 range, 4 cycle) — no key renamed, dropped or duplicated.
+- 181 `BR_SETTINGS` keys remain the single source; no UI-only setting added.
+- Host-verified paths: checkbox→ack→Save→cfg, rapid toggles, range in display
+  units, cycle selector, rejected write toast, Load, page reload, restart
+  persistence. WebView2 browser-process recovery is FAILED (blank menu).

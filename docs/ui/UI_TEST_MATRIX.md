@@ -90,3 +90,24 @@ UI-02 may start only when:
 2. The migration plan's Step 1–3 shell is accepted.
 3. The fake-bridge harness plan is accepted (no native writes).
 4. Forced-colours and 4.5:1 fixes are in the component spec.
+
+## UI-02 host results (2026-12-01)
+
+Executed against the real WebView2 page via loopback CDP; see `UI_02_LIVE_QA.md`
+and `docs/ui/evidence/ui-02/`.
+
+| Row (from §A–C) | Status now | Evidence |
+|---|---|---|
+| Every keyed control maps to a config key | PASS (host) — 151 live DOM elements, 148 unique, 21 colours | `host-test-battery.json` |
+| Immediate feedback vs committed state | PASS (host) — optimistic flip then authoritative ack; Save toast | battery |
+| Rapid alternating toggles | PASS (host) — 9 flips settle on authoritative value | battery / probe |
+| Out-of-order acknowledgements | NOT TESTED (needs crafted ack stream) | — |
+| Failed acknowledgment | PASS (host) — `Failed to update no_such_key` toast, UI stayed authoritative | battery |
+| WebView page reload | PASS (host) — bridge + V2 page + state restored, 151 keys | `host-reload-load.json` |
+| Save/Load config | PASS (host) — Load reverted an unsaved flip | `host-reload-load.json` |
+| Missing/corrupt config | NOT TESTED | — |
+| DPI / resizing | PASS at 125 % (host pins scale 1); other scales NOT TESTED | screenshots |
+| Keyboard focus and shortcuts | PARTIAL — F1 open/close logged, focus handoff on show; full Tab audit NOT TESTED | `hotkeys.log` |
+| Menu open/close | PASS (host) — hotkey log open/closed | `hotkeys.log` |
+| WebView2 browser-process recovery | FAILED — blank menu after killing `msedgewebview2.exe`, no re-create | `host-after-webview-kill.png` |
+| Players section completeness (UI-02-B) | PASS — 37 keys = 26 checkbox + 7 range + 4 cycle, matches inventory | `host-nav-and-players.json` |

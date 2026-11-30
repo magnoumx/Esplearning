@@ -1,0 +1,120 @@
+{
+ "tabs": [
+  {
+   "tab": "players",
+   "visible": [
+    "players"
+   ]
+  },
+  {
+   "tab": "labels",
+   "visible": [
+    "labels"
+   ]
+  },
+  {
+   "tab": "loot",
+   "visible": [
+    "loot"
+   ]
+  },
+  {
+   "tab": "world",
+   "visible": [
+    "world"
+   ]
+  },
+  {
+   "tab": "aim",
+   "visible": [
+    "aim"
+   ]
+  },
+  {
+   "tab": "radar",
+   "visible": [
+    "radar"
+   ]
+  },
+  {
+   "tab": "colors",
+   "visible": [
+    "colors"
+   ]
+  },
+  {
+   "tab": "environment",
+   "visible": [
+    "environment"
+   ]
+  },
+  {
+   "tab": "rcs",
+   "visible": [
+    "rcs"
+   ]
+  },
+  {
+   "tab": "risky",
+   "visible": [
+    "risky"
+   ]
+  }
+ ],
+ "players": {
+  "keys": [
+   "master_player",
+   "master_look",
+   "fight_mode",
+   "enabled",
+   "show_self",
+   "show_clan",
+   "show_police",
+   "show_party",
+   "show_box",
+   "show_skeleton",
+   "show_head",
+   "cham_on",
+   "cham_alpha",
+   "vehicle_chams",
+   "show_vehicle_markers",
+   "show_vehicle_occupants",
+   "car_owner",
+   "hide_local_vehicle",
+   "freecam_on",
+   "freecam_speed",
+   "vehicle_icons",
+   "vehicle_shape",
+   "vehicle_label",
+   "max_distance",
+   "skel_distance",
+   "name_distance",
+   "detail_distance",
+   "line_w",
+   "text_outline8",
+   "no_shake",
+   "esp_priority",
+   "friends_on",
+   "show_hitbox",
+   "hitbox_style",
+   "plot_panel",
+   "show_vehicle_trunk",
+   "show_buyer_cash"
+  ],
+  "cycles": [
+   "vehicle_shape",
+   "vehicle_label",
+   "esp_priority",
+   "hitbox_style"
+  ],
+  "ranges": [
+   "cham_alpha",
+   "freecam_speed",
+   "max_distance",
+   "skel_distance",
+   "name_distance",
+   "detail_distance",
+   "line_w"
+  ]
+ }
+}

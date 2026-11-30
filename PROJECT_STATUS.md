@@ -192,3 +192,18 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   0x50 at 01:10:55 (aimbot enabled) and 0x7E at 01:50:45 (mapping attempt).
   `RobRunPort.map` is now generated to resolve future RVAs. Driver mapping is
   still the risk area; see next tasks.
+
+## 2026-12-01 — UI-02-A/B on branch `ui/02-v2-integration`
+
+- V2 shell and Players section are integrated in the real WebView2 host and
+  host-verified via loopback CDP (`tools/ui02_*.mjs`). Details:
+  `docs/ui/UI_02_IMPLEMENTATION.md`, `docs/ui/UI_02_LIVE_QA.md`,
+  `docs/ui/UI_TEST_MATRIX.md` (UI-02 section), evidence under
+  `docs/ui/evidence/ui-02/`.
+- Confirmed host results: 151/148 controls, 21 colours, 10-tab navigation,
+  Save/Load, reload recovery, restart persistence, rapid toggles, range/cycle
+  persistence, rejected-write toast. Players panel 37 controls complete.
+- Open: WebView2 browser-process recovery FAILED (blank window after killing
+  msedgewebview2.exe); forced-colours/4.5:1 still open from UI-01; other nine
+  sections not yet re-migrated (UI-02-C).
+- Branch only; not merged.
