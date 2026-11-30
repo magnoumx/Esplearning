@@ -30,6 +30,7 @@ extern volatile LONG g_aim_valid;
 
 #include "nexus_theme.h"
 #include "rr_render.h"
+#include "rr_friends.h"
 #include "render/rr_render_internal.h"
 
 /* Role gate: every role class has its own switch so a player can hide the
@@ -270,6 +271,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         if (bx < -200 || bx > vw + 200 || by < -200 || by > vh + 200) continue;
 
         RGBA col = style_player(p);
+        if (b->friends_on && rr_friend_matches(p->name)) col = style_slot(19);
         /* Distance fade: full colour until fade_start, then down to 45 % alpha at
          * the far end of the ESP range.
          */

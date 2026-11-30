@@ -2,6 +2,8 @@
  * Selection uses snapshot data; the caller decides whether to send input.
  */
 #include "rr_aim.h"
+#include "rr_friends.h"
+#include "menu_bridge.h"
 #include "rr_cham_anchors.h"
 #include "rr_body_joints.h"
 #include "menu_bridge.h"
@@ -84,6 +86,7 @@ RR_AIM_PICK rr_aim_pick(const RR_PLAYER* players, int count, const RR_CAMERA* ca
         const RR_PLAYER* p = &players[i];
         if (locked_addr && (p->addr != locked_addr || p->id != locked_id)) continue;
         if (!p->addr || !p->valid || p->dead || p->is_vehicle || p->is_loot || p->local || p->hidden_in_object) continue;
+        if (config->friends_on && rr_friend_matches(p->name)) continue;
         if (!rr_relationship_allowed3(p->relationships, config->aa_target_clan, config->aa_target_police, config->aa_target_party)) continue;
         if (!aim_role_allowed(p->role, config)) continue;
         /* Deadzone: the picker still returns a target inside it, so the crosshair

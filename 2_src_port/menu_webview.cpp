@@ -18,6 +18,7 @@
 #include <new>
 
 #include "menu_bridge.h"
+#include "rr_friends.h"
 #include "rr_paths.h"
 #include "app_resources.h"
 #include "wv2_cb.h"
@@ -381,6 +382,22 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
             b->color[index].rgb[1] = (unsigned char)green;
             b->color[index].rgb[2] = (unsigned char)blue;
         }
+    }
+    /* friend:add:<name> / friend:remove:<name> - the player list and the
+     * settings page both use this; the whitelist lives in friends.txt.
+     */
+    else if (cmd == "friend") {
+        size_t c2 = body.find(':');
+        std::string action = (c2 == std::string::npos) ? body : body.substr(0, c2);
+        std::string who = (c2 == std::string::npos) ? std::string() : body.substr(c2 + 1);
+        int changed = 0;
+        if (!who.empty()) {
+            if (action == "add") changed = rr_friend_add(who.c_str());
+            else if (action == "remove" || action == "del") changed = rr_friend_remove(who.c_str());
+        }
+        char ack[160];
+        snprintf(ack, sizeof ack, "ack:friend:%d:%d:%d", changed, rr_friend_count(), 0);
+        wv_send(ack);
     }
     else if (cmd == "act" && body == "paste") {
         /* Read the clipboard here: navigator.clipboard is blocked on file://. */

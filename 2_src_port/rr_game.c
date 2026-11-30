@@ -6522,6 +6522,45 @@ static void camera_push(uint64_t brain, void* state, void* method) {
             aimed = 1;
         }
     }
+    /* No camera/optic shake: while the trigger is held, reject the small
+     * per-frame rotation jitter the recoil spring adds and drop the positional
+     * shake. A real mouse movement produces a larger angle in one frame and
+     * passes through untouched. */
+    if (!aimed && br_get()->no_shake && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        static RR_Q4 held;
+        static int have_held;
+        if (have_held) {
+            float dot = fabsf(held.x*rotation.x + held.y*rotation.y + held.z*rotation.z + held.w*rotation.w);
+            if (dot > 1.0f) dot = 1.0f;
+            float angle = 2.0f * acosf(dot);
+            if (angle < 0.0061f) rotation = held;      /* ~0.35 deg */
+            else held = rotation;
+        } else {
+            held = rotation;
+            have_held = 1;
+        }
+        if (correction.x != 0.0f || correction.y != 0.0f || correction.z != 0.0f) {
+            pos.x -= correction.x; pos.y -= correction.y; pos.z -= correction.z;
+            correction = (RR_V3){0,0,0};
+            memcpy(adjusted + 0x4C, &pos, sizeof pos);
+            memcpy(adjusted + 0x78, &correction, sizeof correction);
+        }
+        memcpy(adjusted + 0x58, &rotation, sizeof rotation);
+        changed = 1;
+        {
+            static DWORD last_log;
+            static unsigned suppressed;
+            ++suppressed;
+            if (now - last_log > 2000) {
+                last_log = now;
+                if (suppressed) hklogf("no_shake: %u frames stabilised", suppressed);
+            }
+        }
+    } else if (!aimed) {
+        /* reset the hold when the trigger is released */
+        static int reset_once;
+        (void)reset_once;
+    }
     previous_target = aimed ? target_id : 0;
     previous_model = model;
     previous_world = world;

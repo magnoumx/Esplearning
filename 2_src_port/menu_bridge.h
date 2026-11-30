@@ -193,6 +193,8 @@ extern "C" {
     X(aa_deadzone, 2, 0, 40) \
     X(aa_prediction, 1, 0, 1) \
     X(text_outline8, 1, 0, 1) \
+    X(no_shake, 0, 0, 1) \
+    X(friends_on, 1, 0, 1) \
     X(triggerbot_on, 0, 0, 1) \
     X(trigger_key, 0x05, 1, 254) \
     X(trigger_delay_ms, 60, 0, 500) \

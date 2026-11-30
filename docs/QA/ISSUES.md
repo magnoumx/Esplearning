@@ -50,3 +50,9 @@ Severity: P0 blocking, P1 major, P2 isolated, P3 cosmetic.
 resolved from the VantaLab dump (`fields.csv`, metadata 39) and added to
 `FIELD_SPEC` and `offsets/robrun_offsets.json` with a provenance note.
 `offsets/allowlist.txt` is empty; `check_offsets.py` reports 53/53.
+
+## Phase 09 — build stall
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-021 | P1 | `build_port.bat` always tried an **elevated** `taskkill`; with no overlay running it queues an invisible UAC prompt and stalls scripted builds (observed: builds taking 8–13 min, 113 stuck `cmd.exe`) | FIXED | commit for WP-02/04; plain kill first, elevate only on failure | none |

@@ -245,3 +245,11 @@ a running game.
 | Triggerbot (delay, FOV, hit chance, hold, LoS) | IMPLEMENTED, NOT_TESTED live | `rr_esp.c:trigger_tick`, settings `trigger_*` | fires only on a visible hitbox under the crosshair |
 | 8-way text outline | IMPLEMENTED, offline goldens updated | `gpu.cpp:gpu_set_text_outline`, `text_outline8` | labels readable over bright surfaces |
 | Offset provenance (I-020) | RESOLVED | `offsets/robrun_offsets.json`, `tools/gen_offsets.py` | — |
+
+## G. WP-02 / WP-04 (built, live validation pending)
+
+| Feature | State | Where | Live acceptance |
+|---|---|---|---|
+| No camera/optic shake | IMPLEMENTED, NOT_TESTED live | `rr_game.c:camera_push` (`no_shake`), log line `no_shake: N frames stabilised` | firing while scoped shows no camera kick; mouse swings unaffected |
+| Friend whitelist | IMPLEMENTED, NOT_TESTED live | `rr_friends.c`, aim picker, triggerbot, ESP colour, bridge `friend:add/remove` | listed player is skipped by aim and triggerbot and drawn green |
+| Build UAC stall | FIXED | `build_port.bat` plain `taskkill` first | build proceeds with no overlay running |

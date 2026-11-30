@@ -41,6 +41,7 @@ static volatile LONG g_rescan_now = 0;
 #include "rr_paths.h"
 #include "rr_scene.h"
 #include "rr_replay.h"
+#include "rr_friends.h"
 #include "rr_frame.h"
 
 extern uint64_t g_world;   /* owned by rr_game.c */
@@ -850,6 +851,7 @@ static void trigger_tick(void) {
     for (int i = 0; i < g_nrender; ++i) {
         const RR_PLAYER* p = &g_render[i];
         if (!p->valid || p->local || p->is_loot || p->is_vehicle) continue;
+        if (b->friends_on && rr_friend_matches(p->name)) continue;
         if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
         RR_V3 point;
         if (!rr_aim_visible_point(p, b->aa_bone, &g_rcam, vw, vh, &point,

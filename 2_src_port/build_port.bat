@@ -81,19 +81,24 @@ cl %CFLAGS% /c rr_nodescan.c /Fo:rr_nodescan.obj || goto fail
 cl %CFLAGS% /c rr_classscan.c /Fo:rr_classscan.obj || goto fail
 cl %CFLAGS% /c rr_find.c /Fo:rr_find.obj || goto fail
 cl %CFLAGS% /c rr_clean.c /Fo:rr_clean.obj || goto fail
+cl %CFLAGS% /c rr_friends.c /Fo:rr_friends.obj || goto fail
 echo [9/9] resources + link
 rem A running overlay locks both the local output and the 1_run copy, so the
 rem link and the copy failed silently and every "fix" looked like it did nothing.
 rem The overlay is usually started elevated, so a plain taskkill from this shell
 rem cannot stop it and both app.res and the exe stay locked. Elevate the kill.
-powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/c','taskkill /F /IM RobRunPort.exe' -Verb RunAs -Wait -WindowStyle Hidden" >nul 2>&1
+rem Plain kill first: the overlay is usually the same user. The elevated form
+rem below prompts for UAC on every build when nothing is running, which in a
+rem scripted session queues invisible consent dialogs and stalls the build.
+taskkill /F /IM RobRunPort.exe >nul 2>&1
+if errorlevel 1 powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/c','taskkill /F /IM RobRunPort.exe' -Verb RunAs -Wait -WindowStyle Hidden" >nul 2>&1
 ping -n 3 127.0.0.1 >nul
 del /q /f app.res >nul 2>&1
 rc /nologo /fo app.res app.rc || goto fail
 link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunPort.new.exe ^
   rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
- rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj ^
+ rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj ^
   gpu.obj menu_webview.obj app.res ^
   kernel32.lib user32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib ws2_32.lib iphlpapi.lib ^
   d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib d3dcompiler.lib dbghelp.lib ^
