@@ -87,6 +87,21 @@ static int open_device(void) {
                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         if (h != INVALID_HANDLE_VALUE) g_dev = h;
     }
+    /* The DOS aliases are per-instance when the driver is mapped: with the
+     * Symlink registry switch off, only \\.\WmPort0..7 exist, never the bare
+     * name. Without this loop a mapped driver looked "unavailable" while a
+     * plain CreateFile on the indexed name succeeded.
+     */
+    static const char* const bases[] = { "NxPort", "WmPort" };
+    for (size_t t = 0; t < 2 && !g_dev; ++t) {
+        for (int n = 7; n >= 0 && !g_dev; --n) {
+            char nm[32];
+            _snprintf_s(nm, sizeof nm, _TRUNCATE, "\\\\.\\%s%d", bases[t], n);
+            HANDLE h = CreateFileA(nm, GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            if (h != INVALID_HANDLE_VALUE) g_dev = h;
+        }
+    }
     return g_dev != NULL && g_dev != INVALID_HANDLE_VALUE;
 }
 
@@ -681,3 +696,38 @@ int rr_scan(uint64_t start, uint64_t size, const uint8_t* pat, const char* mask,
 
 
 
+
+/* --drvcheck support: report what the device layer actually sees. */
+int rr_drv_diag(char* out, size_t cap) {
+    if (!out || cap < 64) return 0;
+    size_t used = 0;
+    out[0] = 0;
+    static const char* const links[] = {
+        "\\\\.\\NxPort", "\\\\.\\WmPort",
+        "\\\\.\\NxPort0", "\\\\.\\WmPort0",
+        "\\\\.\\NxPort7", "\\\\.\\WmPort7",
+        "\\\\.\\GLOBALROOT\\Device\\NxPort0",
+        "\\\\.\\GLOBALROOT\\Device\\WmPort0"
+    };
+    for (size_t i = 0; i < sizeof links / sizeof links[0] && used + 96 < cap; ++i) {
+        HANDLE h = CreateFileA(links[i], GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        DWORD err = (h == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+        int n = _snprintf_s(out + used, cap - used, _TRUNCATE, "%-38s %s err=%lu\n",
+                            links[i], h == INVALID_HANDLE_VALUE ? "fail" : "ok", (unsigned long)err);
+        if (n < 0) break;
+        used += (size_t)n;
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    {
+        ULONG derived = compute_key();
+        ULONG reg = 0;
+        int have = load_key();
+        if (have) reg = g_drvkey;
+        int n = _snprintf_s(out + used, cap - used, _TRUNCATE,
+                            "derived_key=%08lX registry_key=%08lX present=%d\n",
+                            (unsigned long)derived, (unsigned long)reg, have);
+        if (n > 0) used += (size_t)n;
+    }
+    return (int)used;
+}

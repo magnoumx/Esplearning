@@ -17,6 +17,7 @@ extern "C" {
 #endif
 
 /* Lifecycle. */
+int  rr_drv_diag(char* out, size_t cap);   /* --drvcheck: what the device layer sees */
 int  rr_drv_open(void);          /* 1 = device open and session key loaded   */
 void rr_drv_close(void);
 int  rr_drv_live(void);          /* 1 = a successful read happened           */

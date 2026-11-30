@@ -3811,7 +3811,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * shortcut) otherwise stack windows on the same rectangle and every one of
      * them pays for its own reader.
      */
-    if (!lpCmd || (!strstr(lpCmd, "--selftest") && !strstr(lpCmd, "--probe"))) {
+    if (!lpCmd || (!strstr(lpCmd, "--selftest") && !strstr(lpCmd, "--probe") &&
+                   !strstr(lpCmd, "--writetest") && !strstr(lpCmd, "--drvcheck"))) {
         HANDLE once = CreateMutexW(NULL, FALSE, L"Local\\NxPortOverlayOnce");
         if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowA("NxWnd", NULL);
@@ -3859,6 +3860,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_test = lpCmd && strstr(lpCmd, "--selftest");
     int mode_input = lpCmd && strstr(lpCmd, "--inputtest");
     int mode_write = lpCmd && strstr(lpCmd, "--writetest");
+    int mode_drvcheck = lpCmd && strstr(lpCmd, "--drvcheck");
     int mode_nodescan = lpCmd && strstr(lpCmd, "--nodescan");
     int mode_classscan = lpCmd && strstr(lpCmd, "--classscan");
     int mode_lootdump = lpCmd && strstr(lpCmd, "--lootdump");
@@ -4014,6 +4016,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         cli_pause();
         out_close();
         return rc;
+    }
+    if (mode_drvcheck) {
+        out_open("drvcheck.log");
+        char buf[2048];
+        rr_drv_diag(buf, sizeof buf);
+        out("%s", buf);
+        out("open=%d\n", rr_drv_open());
+        out_close();
+        return 0;
     }
     if (mode_write) {
         out_open("writetest.log");

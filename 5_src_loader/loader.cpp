@@ -498,6 +498,127 @@ static bool overlay_running(void) {
     return false;
 }
 
+
+/* ---- first-run bootstrap: vulnerable-driver blocklist (2026-11-30) -------
+ * Windows 11 enables Microsoft's vulnerable-driver blocklist by default. The
+ * mapper's signed carrier (RTCore64) is on that list, so a fresh PC sees
+ * 0xC0000022 and the transport never loads. Nothing else in the product needs
+ * a reboot, so the launcher does the whole sequence itself:
+ *
+ *   first run  : disable the blocklist (one registry value), schedule itself
+ *                through RunOnce, reboot
+ *   after boot : blocklist off, driver absent -> map, start the overlay
+ *
+ * The user edits nothing and runs nothing by hand.
+ */
+static bool blocklist_enabled(void) {
+    HKEY hk = nullptr;
+    DWORD v = 0, sz = sizeof v, ty = 0;
+    LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                           L"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy",
+                           0, KEY_READ, &hk);
+    if (r != ERROR_SUCCESS || !hk) return true;   /* no policy key: Windows default is on */
+    r = RegQueryValueExW(hk, L"VulnerableDriverBlocklistEnable", nullptr, &ty, (LPBYTE)&v, &sz);
+    RegCloseKey(hk);
+    if (r != ERROR_SUCCESS) return true;          /* unset: default on */
+    return v != 0;
+}
+
+/* Memory Integrity (HVCI) refuses mapped images outright. It is off on most
+ * gaming PCs, but a fresh OEM install can have it on, so the same first-run
+ * reboot turns it off as well.
+ */
+static bool hvci_enabled(void) {
+    HKEY hk = nullptr;
+    DWORD v = 0, sz = sizeof v, ty = 0;
+    LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+        0, KEY_READ, &hk);
+    if (r != ERROR_SUCCESS || !hk) return false;   /* absent: off */
+    r = RegQueryValueExW(hk, L"Enabled", nullptr, &ty, (LPBYTE)&v, &sz);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS && v != 0;
+}
+
+static bool disable_hvci(void) {
+    HKEY hk = nullptr;
+    LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+        0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr);
+    if (r != ERROR_SUCCESS || !hk) return false;
+    DWORD zero = 0;
+    r = RegSetValueExW(hk, L"Enabled", 0, REG_DWORD, (const BYTE*)&zero, sizeof zero);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS;
+}
+
+static bool disable_blocklist(void) {
+    HKEY hk = nullptr;
+    LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
+                             L"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy",
+                             0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr);
+    if (r != ERROR_SUCCESS || !hk) return false;
+    DWORD zero = 0;
+    r = RegSetValueExW(hk, L"VulnerableDriverBlocklistEnable", 0, REG_DWORD,
+                       (const BYTE*)&zero, sizeof zero);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS;
+}
+
+/* Relaunch this executable after the reboot, same arguments. */
+static bool schedule_resume(void) {
+    wchar_t self[MAX_PATH * 2];
+    if (!GetModuleFileNameW(nullptr, self, _countof(self))) return false;
+    HKEY hk = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                        L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+                        0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr) != ERROR_SUCCESS || !hk)
+        return false;
+    LONG r = RegSetValueExW(hk, L"NexusResume", 0, REG_SZ,
+                            (const BYTE*)self,
+                            (DWORD)((wcslen(self) + 1) * sizeof(wchar_t)));
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS;
+}
+
+static bool enable_shutdown_privilege(void) {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
+        return false;
+    TOKEN_PRIVILEGES tp = {};
+    tp.PrivilegeCount = 1;
+    if (!LookupPrivilegeValueW(nullptr, L"SeShutdownPrivilege", &tp.Privileges[0].Luid)) {
+        CloseHandle(tok);
+        return false;
+    }
+    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    BOOL ok = AdjustTokenPrivileges(tok, FALSE, &tp, 0, nullptr, nullptr);
+    CloseHandle(tok);
+    return ok && GetLastError() == ERROR_SUCCESS;
+}
+
+/* Reboot with a short confirmation, then let RunOnce finish the install. */
+static bool reboot_for_install(void) {
+    int answer = MessageBoxW(nullptr,
+        L"Nexus first run\n\n"
+        L"Windows blocks the kernel driver that was just unpacked.\n"
+        L"The launcher disabled that block and needs one reboot.\n\n"
+        L"After the reboot Nexus starts by itself and finishes the install.\n\n"
+        L"Reboot now?",
+        L"Nexus", MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    if (answer != IDOK) {
+        out("%s\n  reboot, then run Nexus again%s\n", kYellow, kReset);
+        return false;
+    }
+    if (!enable_shutdown_privilege()) {
+        out("%s\n  could not get the shutdown privilege - reboot by hand%s\n", kYellow, kReset);
+        return false;
+    }
+    out("%s\n  rebooting...%s\n", kYellow, kReset);
+    Sleep(600);
+    return ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_MINOR_INSTALLATION) != 0;
+}
+
 static bool driver_present(void) {
     /* The DOS alias is optional (SYSTEM\NxPort\Symlink = 0 removes it) and
      * repeated mappings get numbered names, so probe both shapes and then the
@@ -1256,6 +1377,25 @@ int wmain(int argc, wchar_t** argv) {
     step("checking the kernel transport");
     if (driver_present()) {
         ok("transport already loaded");
+    } else if (blocklist_enabled() || hvci_enabled()) {
+        /* First run on a fresh PC: Windows refuses the mapper's carrier. */
+        step("preparing the kernel transport (first run)");
+        if (hvci_enabled()) {
+            if (disable_hvci()) ok("Memory Integrity (HVCI) disabled");
+            else out("%s  could not disable Memory Integrity - it must be off for the mapper%s\n", kYellow, kReset);
+        }
+        if (!disable_blocklist()) {
+            fail("could not disable the vulnerable-driver blocklist - run Nexus as administrator");
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        ok("vulnerable-driver blocklist disabled");
+        if (!schedule_resume())
+            out("%s  could not schedule the restart - run Nexus again after the reboot%s\n", kYellow, kReset);
+        reboot_for_install();
+        return 0;
     } else {
         const std::wstring dir0 = make_temp_dir();
         wchar_t name[64];
