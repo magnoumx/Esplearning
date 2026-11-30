@@ -30,6 +30,9 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
      * colour so a container, a door and an ATM read differently at a glance.
      */
     RGBA color = (p->is_loot >= 20) ? style_world_kind(p->is_loot) : style_loot(p);
+    /* Priority 7: while firing, world labels are noise; keep the marker only. */
+    const int prio = br_get()->esp_priority;
+    const int minimal = (prio == 7) && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     BR_Config* cfg = br_get();
     /* The glyph follows its own switch, not the label cycle. It used to be
      * suppressed whenever the cycle said "Name only", so turning on icons while
@@ -44,6 +47,7 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
         icon_draw(icon_loot(p->name, p->is_loot), x, y, 6.0f, color, 1.3f);
     }
     if (mode == 1 && show_icon) return;   /* icon only */
+    if (minimal) return;
     if (mode == 1) mode = 0;              /* icon-only but icons off: show the name */
 
     /* Label only what a player can act on: drop the "Node:" prefix and the

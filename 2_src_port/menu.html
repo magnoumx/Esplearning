@@ -644,6 +644,7 @@ body[data-preview="1"] #preview{display:inline-block}
               <label class="srow"><span class="top"><span>Line width</span><output></output></span><input type="range" min="1" max="4" step="1" value="1" data-key="line_w" data-unit=" px"></label>
               <label class="row"><span>8-way text outline<small>Full halo ring; off uses 2 diagonal passes</small></span><input type="checkbox" data-key="text_outline8" checked><i class="sw"></i></label>
               <label class="row"><span>No camera shake<small>Damps recoil jitter while firing</small></span><input type="checkbox" data-key="no_shake"><i class="sw"></i></label>
+              <div class="row"><span>ESP priorities<small>Z-order, overlap, anchors, crew merge, compact, fire-minimal</small></span><button type="button" class="cycle" data-key="esp_priority" data-values="0,1,2,3,4,5,6,7" data-labels="Default|Z-order|Overlap|Split anchors|Merge solo|Crew card|Compact >100m|Fire minimal">Default</button></div>
               <label class="row"><span>Friend whitelist<small>Skips listed names in aim, triggerbot and colours them green</small></span><input type="checkbox" data-key="friends_on" checked><i class="sw"></i></label>
             </div>
           </article>
@@ -877,6 +878,10 @@ body[data-preview="1"] #preview{display:inline-block}
               </div>
               <label class="srow"><span class="top"><span>Deadzone<small>Rest inside this radius</small></span><output></output></span><input type="range" min="0" max="40" step="1" value="2" data-key="aa_deadzone" data-unit=" px"></label>
               <label class="row"><span>Prediction<small>Lead a moving target</small></span><input type="checkbox" data-key="aa_prediction" checked><i class="sw"></i></label>
+              <label class="row"><span>Lead vehicles<small>Predict seated/vehicle targets separately</small></span><input type="checkbox" data-key="pred_vehicle" checked><i class="sw"></i></label>
+              <label class="row"><span>Lead with sample age<small>Adds the measured snapshot age to the lead</small></span><input type="checkbox" data-key="pred_camera" checked><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Network buffer</span><output></output></span><input type="range" min="0" max="300" step="5" value="0" data-key="pred_network_ms" data-unit=" ms"></label>
+              <label class="srow"><span class="top"><span>Lead scale</span><output></output></span><input type="range" min="10" max="300" step="5" value="100" data-key="pred_scale" data-unit=" %"></label>
               <label class="row"><span>Target line<small>Centre to the picked joint</small></span><input type="checkbox" data-key="show_aim_line" checked><i class="sw"></i></label>
               <label class="row"><span>Triggerbot<small>Fires when a visible hitbox is under the crosshair</small></span><input type="checkbox" data-key="triggerbot_on"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Trigger delay</span><output></output></span><input type="range" min="0" max="500" step="5" value="60" data-key="trigger_delay_ms" data-unit=" ms"></label>

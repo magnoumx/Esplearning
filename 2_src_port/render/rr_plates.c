@@ -39,6 +39,19 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
     int vw = c->vw, vh = c->vh;
     (void)fy; (void)vw; (void)vh;
 
+    /* WP-09 priority modes that change what a plate may say. Each mode is a
+     * whole-frame policy set from the ESP page, not a per-player flag.
+     *   4 merge a lone occupant into the car card
+     *   5 unified crew card for 2+ (the vehicle label prints the count)
+     *   6 compact beyond 100 m: box only, no card
+     *   7 minimal noise while firing: only the target keeps a plate
+     */
+    const int prio = b->esp_priority;
+    if (prio == 4 && !p->local && p->inveh && p->occupants_known && p->occupants == 1) return;
+    if (prio == 6 && p->dist > 100.0f) return;
+    if (prio == 7 && !p->local && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
+    const int plate_budget = (prio >= 2) ? 8 : 14;
+
     /* Plate. Name on the card above the box; range and weapon hang off their
      * own edges so the name never competes with them for width. Text is
      * outline-only, which stays legible over sky, walls and shopfront neon
@@ -48,7 +61,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
      * turns into a wall of text. Nearest contacts keep their plate, the rest
      * fall back to the box alone; 14 plates fits a 1080p frame.
      */
-    if (b->show_name && *plates_drawn < 14 &&
+    if (b->show_name && *plates_drawn < plate_budget &&
         (b->name_distance <= 0 || p->dist <= (float)b->name_distance / 100.0f)) {
         const char* nm = p->local ? "YOU"
                        : p->name[0] ? p->name

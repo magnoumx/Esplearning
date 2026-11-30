@@ -253,3 +253,11 @@ a running game.
 | No camera/optic shake | IMPLEMENTED, NOT_TESTED live | `rr_game.c:camera_push` (`no_shake`), log line `no_shake: N frames stabilised` | firing while scoped shows no camera kick; mouse swings unaffected |
 | Friend whitelist | IMPLEMENTED, NOT_TESTED live | `rr_friends.c`, aim picker, triggerbot, ESP colour, bridge `friend:add/remove` | listed player is skipped by aim and triggerbot and drawn green |
 | Build UAC stall | FIXED | `build_port.bat` plain `taskkill` first | build proceeds with no overlay running |
+
+## H. WP-03 / WP-09 (built, live validation pending)
+
+| Feature | State | Where | Live acceptance |
+|---|---|---|---|
+| Motion prediction: per-target velocity table, lead = network buffer + sample age, scaled | IMPLEMENTED, NOT_TESTED live | `rr_aim.c:rr_aim_lead_*`, applied in `aa_tick` and `trigger_tick` | strafing target at configured ping → crosshair leads, no overshoot at 0 ms |
+| ESP priorities (8 positions incl. Default) | IMPLEMENTED, NOT_TESTED live | `esp_priority`, `render/rr_plates.c`, `rr_draw.c` vehicle card, `render/rr_loot.c` | each mode changes the promised property; Default reproduces the current frame |
+| Lead reset on world change | PARTIAL | `rr_aim_lead_reset` exists; not called on detach | call it from `game_clear()` next pass |

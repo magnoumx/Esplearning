@@ -856,6 +856,12 @@ static void trigger_tick(void) {
         RR_V3 point;
         if (!rr_aim_visible_point(p, b->aa_bone, &g_rcam, vw, vh, &point,
                                   b->aa_los_on ? aa_clear_path : 0)) continue;
+        if (b->aa_prediction) {
+            float lead_s = ((float)b->pred_network_ms / 1000.0f) * ((float)b->pred_scale / 100.0f);
+            if (b->pred_camera) lead_s += (float)rr_frame_timing(1) / 1000.0f;
+            RR_V3 leadpt;
+            if (lead_s > 0.0f && rr_aim_lead_point(p, point, lead_s, &leadpt)) point = leadpt;
+        }
         float sx, sy;
         if (!game_w2s(&g_rcam, &point, vw, vh, &sx, &sy)) continue;
         float dx = sx - cx, dy = sy - cy;
@@ -974,6 +980,24 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
     } else {
         RR_V3 predicted;
         float sx, sy;
+        /* WP-03: velocity lead from the measured per-target velocity. The lead
+         * time is the configured network buffer plus, optionally, the measured
+         * snapshot age (camera/entity skew) - scaled by pred_scale.
+         */
+        if (b->aa_prediction) {
+            float lead_s = ((float)b->pred_network_ms / 1000.0f) *
+                           ((float)b->pred_scale / 100.0f);
+            if (b->pred_camera) lead_s += (float)rr_frame_timing(1) / 1000.0f;
+            int type_ok = p->inveh ? (b->pred_vehicle != 0) : 1;
+            RR_V3 leadpt;
+            if (type_ok && lead_s > 0.0f && rr_aim_lead_point(p, pick.point, lead_s, &leadpt)) {
+                float lx, ly;
+                if (game_w2s(&g_rcam, &leadpt, vw, vh, &lx, &ly) &&
+                    (!b->aa_los_on || aa_clear_path(g_rcam.pos, leadpt))) {
+                    pick.point = leadpt;
+                }
+            }
+        }
         if (b->aa_prediction && last_position_at && p->addr == locked_addr && !p->inveh &&
             rr_aim_motion_point(pick.point, p->pos, last_position,
                                             snapshot_at - last_position_at, now - snapshot_at,
@@ -1526,7 +1550,11 @@ static DWORD WINAPI RenderThread(LPVOID p) {
         LeaveCriticalSection(&g_cs);
 
         /* Demo mode must not generate mouse input from synthetic targets. */
-        if (!g_demo) { __try { aa_tick(snapshot_seq, snapshot_at); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in aa_tick"); } }
+        if (!g_demo) {
+            DWORD lead_now = timeGetTime();
+            for (int i = 0; i < g_nrender; ++i) rr_aim_lead_update(&g_render[i], lead_now);
+            __try { aa_tick(snapshot_seq, snapshot_at); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in aa_tick"); }
+        }
         if (!g_demo) { __try { trigger_tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in trigger_tick"); } }
 
         /* Skip presenting an unchanged frame to reduce compositor work and leave

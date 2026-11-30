@@ -192,6 +192,11 @@ extern "C" {
     X(hk_silent, 0x71, 1, 254) \
     X(aa_deadzone, 2, 0, 40) \
     X(aa_prediction, 1, 0, 1) \
+    X(pred_vehicle, 1, 0, 1) \
+    X(pred_camera, 1, 0, 1) \
+    X(pred_network_ms, 0, 0, 300) \
+    X(pred_scale, 100, 10, 300) \
+    X(esp_priority, 0, 0, 7) \
     X(text_outline8, 1, 0, 1) \
     X(no_shake, 0, 0, 1) \
     X(friends_on, 1, 0, 1) \

@@ -195,12 +195,17 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
                     if (want_icon)
                         draw_vehicle_icon(x, y, p->is_vehicle, color, p->dist, p->name);
                     if (mode != 1) {
+                        /* Priority 1 stacks car cards above player plates; 3
+                         * keeps the anchors further apart still.
+                         */
+                        float card_dy = (b->esp_priority == 1) ? 8.0f
+                                       : (b->esp_priority == 3) ? 36.0f : 24.0f;
                         gpu_font(11.0f);
                         char vdist[40];
                         snprintf(vdist, sizeof vdist, "%.0fm", p->dist);
                         float lw2 = r_text_width(vdist);
                         float lx2 = x;
-                        float ly2 = label_place(x, y + (shape ? 24.0f : 9.0f), lw2, 13.0f, &lx2);
+                        float ly2 = label_place(x, y + (shape ? card_dy : 9.0f), lw2, 13.0f, &lx2);
                         r_text(lx2, ly2, vdist, style_slot(6), RT_CENTER | RT_OUTLINE);
                     }
                     /* Fallback dot: only when neither a glyph nor an outline
@@ -221,7 +226,8 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
                         if (p->vehicle_speed > 1.0f && at < (int)sizeof extra)
                             at += snprintf(extra + at, sizeof extra - (size_t)at,
                                            "  %.0fkm/h", p->vehicle_speed * 3.6f);
-                        if (b->show_vehicle_occupants && p->occupants_known)
+                        int crew_card = (b->esp_priority >= 5) && p->occupants_known && p->occupants >= 2;
+                        if ((b->show_vehicle_occupants || crew_card) && p->occupants_known)
                             snprintf(label, sizeof label, "%s%s  %d", name, extra, p->occupants);
                         else snprintf(label, sizeof label, "%s%s", name, extra);
                     }

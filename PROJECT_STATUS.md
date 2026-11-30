@@ -7,7 +7,7 @@
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; third-party games `AWAITING OWNER`; driver/mapper
 read-only
-**Active phase:** 09 — WP-01 triggerbot, WP-02 no-shake, WP-04 friend whitelist built; live validation with owner
+**Active phase:** 09 — WP-01..04, WP-09 built; WP-05..08 remain; live validation with owner
 **Phase gate:** 00-08, 11-12 MET; 09 open on live validation (owner runs RobRun); 10 PARTIAL
 
 ## Current facts
@@ -50,8 +50,8 @@ read-only
 
 ## Next 2 tasks (only)
 
-1. **Owner live check:** triggerbot, no-shake (watch `no_shake: N frames stabilised`), friend whitelist (add via player list), 8-way outline.
-2. **WP-03 + WP-09:** motion prediction (target/vehicle/camera/network lead + scale) and the 7 ESP priority modes.
+1. **Owner live check:** triggerbot, no-shake log, whitelist, 8-way outline, prediction (0 vs 120 ms buffer) and each ESP priority mode.
+2. **WP-05 + WP-07:** 3D hitbox visualisation and full local-vehicle suppression (radar/chams/aim), then call rr_aim_lead_reset from game_clear().
 
 ## Most recent session handoff
 

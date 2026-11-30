@@ -387,3 +387,67 @@ int rr_aim_point(const RR_PLAYER* p, int group, const RR_CAMERA* cam,
                  int width, int height, RR_V3* out) {
     return rr_aim_visible_point(p,group,cam,width,height,out,0);
 }
+
+/* ---- lead prediction (WP-03) -------------------------------------------
+ * A small per-target velocity table. The picker projects the point the target
+ * occupies *now*; the shot lands later, so the caller adds vel * lead_s. The
+ * table is updated once per snapshot for every visible player and vehicle.
+ */
+typedef struct {
+    uint64_t addr;
+    RR_V3    pos;
+    unsigned long t;
+    RR_V3    vel;
+    int      have;
+} LEAD_SLOT;
+
+#define LEAD_SLOTS 96
+static LEAD_SLOT g_lead[LEAD_SLOTS];
+
+static LEAD_SLOT* lead_slot(uint64_t addr) {
+    if (!addr) return NULL;
+    for (int i = 0; i < LEAD_SLOTS; ++i) if (g_lead[i].have && g_lead[i].addr == addr) return &g_lead[i];
+    for (int i = 0; i < LEAD_SLOTS; ++i) if (!g_lead[i].have) { g_lead[i].have = 1; g_lead[i].addr = addr; return &g_lead[i]; }
+    /* Full table: reuse the slot with the oldest timestamp. */
+    int oldest = 0;
+    for (int i = 1; i < LEAD_SLOTS; ++i) if (g_lead[i].t < g_lead[oldest].t) oldest = i;
+    memset(&g_lead[oldest], 0, sizeof g_lead[oldest]);
+    g_lead[oldest].have = 1; g_lead[oldest].addr = addr;
+    return &g_lead[oldest];
+}
+
+void rr_aim_lead_update(const RR_PLAYER* p, unsigned long now_ms) {
+    if (!p || !p->addr || !p->valid) return;
+    LEAD_SLOT* s = lead_slot(p->addr);
+    if (!s) return;
+    if (s->t && now_ms > s->t) {
+        float dt = (float)(now_ms - s->t) / 1000.0f;
+        if (dt > 0.001f && dt < 0.5f) {
+            float vx = (p->pos.x - s->pos.x) / dt;
+            float vy = (p->pos.y - s->pos.y) / dt;
+            float vz = (p->pos.z - s->pos.z) / dt;
+            /* Teleports are not velocity: clamp to 30 m/s. */
+            float sp = sqrtf(vx*vx + vy*vy + vz*vz);
+            if (sp > 30.0f) { float k = 30.0f / sp; vx *= k; vy *= k; vz *= k; }
+            s->vel.x += (vx - s->vel.x) * 0.35f;
+            s->vel.y += (vy - s->vel.y) * 0.35f;
+            s->vel.z += (vz - s->vel.z) * 0.35f;
+        }
+    }
+    s->pos = p->pos;
+    s->t = now_ms ? now_ms : 1;
+}
+
+int rr_aim_lead_point(const RR_PLAYER* p, RR_V3 point, float lead_s, RR_V3* out) {
+    if (!p || !out || !p->addr || lead_s <= 0.0f || lead_s > 1.0f) return 0;
+    for (int i = 0; i < LEAD_SLOTS; ++i) {
+        if (!g_lead[i].have || g_lead[i].addr != p->addr) continue;
+        out->x = point.x + g_lead[i].vel.x * lead_s;
+        out->y = point.y + g_lead[i].vel.y * lead_s;
+        out->z = point.z + g_lead[i].vel.z * lead_s;
+        return isfinite(out->x) && isfinite(out->y) && isfinite(out->z);
+    }
+    return 0;
+}
+
+void rr_aim_lead_reset(void) { memset(g_lead, 0, sizeof g_lead); }

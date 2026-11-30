@@ -13,6 +13,13 @@ int rr_aim_point(const RR_PLAYER* player, int group, const RR_CAMERA* camera,
                  int width, int height, RR_V3* out);
 /* Forget the held bone (new target / new group). */
 void rr_aim_reset_sticky(void);
+/* Lead prediction: update once per snapshot per player, then offset a point by
+ * the measured velocity for the configured lead time.
+ */
+void rr_aim_lead_update(const RR_PLAYER* p, unsigned long now_ms);
+int  rr_aim_lead_point(const RR_PLAYER* p, RR_V3 point, float lead_s, RR_V3* out);
+void rr_aim_lead_reset(void);
+
 /* Feed the local weapon name so range and bone priority follow its class. */
 void rr_aim_set_weapon(const char* name);
 /* When choosing among points, prefer the closest one whose ray is clear. */
