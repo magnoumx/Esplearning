@@ -79,3 +79,10 @@ resolved from the VantaLab dump (`fields.csv`, metadata 39) and added to
 | I-014 | P1 | Loader read/wrote the blocklist under `CI\Policy`; Win11 26100 enforces `CI\Config` | **FIXED** `8ce0c45` | Fresh VM: `Policy=0` → kd2 `0xC0000603`; loader with `Config=0` + reboot → kd2 exit 0, `--drvcheck open=1` | Covered by VM run below |
 | I-015 | P1 | Loader staged the mapped driver as a random `dXXXXXX.sys`, but kd2 always maps `kernel-mode.sys` | **FIXED** (this commit) | VM: loader console "mapping the transport" → `finishing installation - rebooting`; kd2 from the same temp dir: `kernel-mode.sys is missing`, exit 1; renaming the blob to `kernel-mode.sys` → exit 0, `DriverEntry STATUS_SUCCESS` | After fix: clean boot, loader maps, `transport loaded`, overlay attached |
 | I-016 | P2 | Dashboard says a key is `READY (UNUSED)` but `client-verify` still returns `hwid_mismatch` | OPEN | `NXR-TESTK-000010` reset twice (panel toast "Key can now bind to a new PC"; table `READY (UNUSED)`), yet `POST /api/keyauth/client-verify` keeps answering `HWID Mismatch ... 1 of 1 PC(s)` with the key-derived HWID | Owner: find which store the verifier reads (D1 vs KeyAuth vs KV cache); workaround used: a newly generated key |
+
+## 2026-12-02 — keyauth worker fixes
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-016 | P1 | HWID reset cleared `hwid` but not `hwid_seats`, which the verifier counts | **FIXED** (worker `thenexus-ticket-transcripts`, active version `1a97a1c8`) | Raw rows showed stale `hwid_seats` while the panel said `READY (UNUSED)`; after `SET ... hwid_seats=''` reset clears seats, `client-verify` succeeds with the old key, and the key runs in the VM (`docs/QA/KEYAUTH_HWID_RESET_FIX.md`) | Regression: reset a bound key and verify with a fresh HWID in staging |
+| I-017 | P2 | `hwid_for_key()` is case-sensitive: upper- and lower-case spellings of one key are different devices | OPEN | VM: seat bound to `NXR-KEFFE...` (lowercase key); uppercase key hashed to `NXR-KC0F...` → mismatch until reset | Normalise (toupper) before hashing in loader + overlay, or store both `hwid` values at bind |

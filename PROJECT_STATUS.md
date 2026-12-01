@@ -336,3 +336,28 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
    (D1/KeyAuth/cache) and prove it with the same curl above.
 2. On the host: reboot and run `Nexus.exe` end-to-end (blocklist already
    `CI\Config=0`), then continue `docs/QA/LIVE_QA.md` with the real game.
+
+## 2026-12-02 — I-016 fixed on the Cloudflare worker; old key runs in the VM
+
+- **Root cause:** the verifier counts `hwid_seats`, but the admin reset only
+  nulled `hwid`/`pc_name`/`status`. Dashboard therefore said `READY (UNUSED)`
+  while verify said `1 of 1 PCs used`.
+- **Fix:** worker `thenexus-ticket-transcripts` (Cloudflare account
+  `67b30d55...`, production), `resetLicenseHwid` now also sets
+  `hwid_seats=''`. Deployed via dashboard Quick Edit; active version
+  `1a97a1c8`; deployed script re-downloaded and checked for the new clause.
+- **Verification:** reset `NXR-TESTK-000010` → seats empty; `client-verify`
+  success; fresh-boot VM with that key: `mapping the transport` →
+  `transport loaded` → `key accepted` → `waiting for ROB RUN`; game window
+  stub → overlay attached (`status.log` pid 2504), `--drvcheck`
+  `\\.\NxPort ok err=0`, `derived_key == registry_key`, `open=1`; dashboard
+  row `ACTIVE • WINDEV2407EVAL`.
+- **Docs:** `docs/QA/KEYAUTH_HWID_RESET_FIX.md` (source diff, deploy, evidence),
+  I-016 closed, I-017 opened (case-sensitive key hashing).
+
+### Two next tasks
+
+1. Normalise key case before HWID hashing in loader + overlay (I-017) so a
+   differently-cased spelling of the same key is the same device.
+2. On the host: reboot and run the real `ROB RUN` flow (`Nexus.exe`,
+   `docs/QA/LIVE_QA.md`); the VM run used a window stub.
