@@ -1,0 +1,193 @@
+{
+ "players": {
+  "static": 37,
+  "live": 37,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "master_player",
+    "before": true,
+    "after": false
+   },
+   "range": {
+    "key": "cham_alpha",
+    "before": "30",
+    "set": "53",
+    "after": "55"
+   },
+   "cycle": {
+    "key": "vehicle_shape",
+    "before": "Both",
+    "after": "Icon"
+   }
+  }
+ },
+ "labels": {
+  "static": 30,
+  "live": 30,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "show_name",
+    "before": true,
+    "after": false
+   },
+   "range": {
+    "key": "oof_range",
+    "before": "400",
+    "set": "1003",
+    "after": "1005"
+   },
+   "cycle": {
+    "key": "box_style",
+    "before": "Corners + frame",
+    "after": "Frame only"
+   }
+  }
+ },
+ "loot": {
+  "static": 19,
+  "live": 19,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "master_loot",
+    "before": true,
+    "after": false
+   },
+   "range": {
+    "key": "loot_min_value",
+    "before": "0",
+    "set": "2500",
+    "after": "2500"
+   },
+   "cycle": {
+    "key": "loot_label",
+    "before": "Name only",
+    "after": "Icon only"
+   }
+  }
+ },
+ "world": {
+  "static": 14,
+  "live": 14,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "master_world",
+    "before": true,
+    "after": false
+   },
+   "range": {
+    "key": "world_range",
+    "before": "800",
+    "set": "1003",
+    "after": "1005"
+   }
+  }
+ },
+ "aim": {
+  "static": 36,
+  "live": 36,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "master_aim",
+    "before": true,
+    "after": false
+   },
+   "range": {
+    "key": "fov_change",
+    "before": "0",
+    "set": "80",
+    "after": "80"
+   },
+   "cycle": {
+    "key": "aa_bone",
+    "before": "Head",
+    "after": "Neck & shoulders"
+   }
+  }
+ },
+ "radar": {
+  "static": 5,
+  "live": 5,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "master_radar",
+    "before": false,
+    "after": true
+   },
+   "range": {
+    "key": "radar_range",
+    "before": "150",
+    "set": "263",
+    "after": "265"
+   }
+  }
+ },
+ "colors": {
+  "static": 0,
+  "live": 0,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "color": {
+    "index": "0",
+    "before": "#56a8ff",
+    "after": "#336699"
+   }
+  }
+ },
+ "environment": {
+  "static": 0,
+  "live": 0,
+  "missing": [],
+  "extra": [],
+  "smoke": {}
+ },
+ "rcs": {
+  "static": 2,
+  "live": 2,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "rcs_on",
+    "before": false,
+    "after": true
+   },
+   "range": {
+    "key": "rcs_strength",
+    "before": "45",
+    "set": "53",
+    "after": "55"
+   }
+  }
+ },
+ "risky": {
+  "static": 5,
+  "live": 5,
+  "missing": [],
+  "extra": [],
+  "smoke": {
+   "box": {
+    "key": "radar_rotate",
+    "before": true,
+    "after": false
+   },
+   "cycle": {
+    "key": "radar_blips",
+    "before": "Contacts, small",
+    "after": "Contacts only"
+   }
+  }
+ }
+}

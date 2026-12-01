@@ -109,5 +109,5 @@ and `docs/ui/evidence/ui-02/`.
 | DPI / resizing | PASS at 125 % (host pins scale 1); other scales NOT TESTED | screenshots |
 | Keyboard focus and shortcuts | PARTIAL — F1 open/close logged, focus handoff on show; full Tab audit NOT TESTED | `hotkeys.log` |
 | Menu open/close | PASS (host) — hotkey log open/closed | `hotkeys.log` |
-| WebView2 browser-process recovery | FAILED — blank menu after killing `msedgewebview2.exe`, no re-create | `host-after-webview-kill.png` |
+| WebView2 browser-process recovery | PASS (host) — browser exit detected, environment/controller recreated, menu reloaded automatically | `host-after-webview-recovery.png`, `wv2-tail.txt` |
 | Players section completeness (UI-02-B) | PASS — 37 keys = 26 checkbox + 7 range + 4 cycle, matches inventory | `host-nav-and-players.json` |

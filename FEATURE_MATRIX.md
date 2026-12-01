@@ -291,4 +291,5 @@ a running game.
 - 181 `BR_SETTINGS` keys remain the single source; no UI-only setting added.
 - Host-verified paths: checkbox→ack→Save→cfg, rapid toggles, range in display
   units, cycle selector, rejected write toast, Load, page reload, restart
-  persistence. WebView2 browser-process recovery is FAILED (blank menu).
+  persistence. WebView2 browser-process recovery is PASS (recreate + reload).
+  All 10 sections: live key set equals the static page, no missing/extra.

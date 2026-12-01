@@ -35,7 +35,7 @@ all words still go through the same translator.
 | Controls preserved | PASS | 151 keyed elements / 148 unique / 21 colours / 5 `data-bind` + `#bind` |
 | V2 tokens, typography, spacing | PASS (visual) | `host-1440-players-live.png` |
 | V1 fallback | IMPLEMENTED, not exercised in host yet | `[ui] menu_v2=0` path in `navigate_menu()` |
-| WebView2 browser-process recovery | **FAILED** | after killing `msedgewebview2.exe` the menu window stayed blank; see live QA |
+| WebView2 browser-process recovery | PASS (host verified) | `ProcessFailed` → `BROWSER_PROCESS_EXITED` → menu thread releases the dead controller/webview/environment and recreates them; menu reloads automatically |
 
 ## UI-02-B — Players section
 
@@ -62,11 +62,14 @@ Live DOM check: **37 keyed controls in `#players`** (26 checkboxes + 7 ranges +
 | `2_src_port/menu_webview.cpp` | V2/V1 selection from ini; opt-in loopback CDP (`[ui] webview_debug=1`); larger menu-thread stack |
 | `2_src_port/rr_esp.c` | silent exit 2 on missing transport; larger reader/render stacks |
 | `5_src_loader/loader.cpp` | device-only transport probe, stale-key cleanup, silent one-shot repair reboot, EAC-safe overlay start |
-| `tools/ui02_host_test.mjs`, `ui02_probe.mjs`, `ui02_reload_load.mjs` | real-host CDP tests used for the evidence in this phase |
+| `tools/ui02_host_test.mjs`, `ui02_probe.mjs`, `ui02_reload_load.mjs`, `ui02_sections.mjs` | real-host CDP tests used for the evidence in this phase |
+| `2_src_port/menu_webview.cpp` (recovery) | `ProcessFailed` handler distinguishes renderer vs browser exit; browser exit posts `WM_APP+9`, `recover_browser()` rebuilds environment/controller/page |
 
 ## Deliberate limits
 
-- No content rewrite of the 10 sections: UI-02-B migrated Players, the other
-  nine still use their existing panel content under the V2 skin (UI-02-C).
+- UI-02-C migrated/verified the remaining nine sections against their existing
+  panel content: live key sets equal the static page in every section (see
+  `docs/ui/UI_02_LIVE_QA.md` §UI-02-C). Presentation is the V2 skin on top of
+  the production panels; no key was rewritten.
 - Forced-colours and 4.5:1 fixes from UI-01 are **not** in this shell yet.
 - No anti-cheat, mapper, driver or targeting changes were made for the UI work.

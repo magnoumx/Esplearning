@@ -25,7 +25,7 @@ event inside the shipping page, not a browser copy.
 | 11 | F1 open/close | PASS — hotkey log `menu=open` / `menu=closed`; window shown/hidden | `hotkeys.log` excerpt |
 | 12 | Menu drag / focus | PASS (host) — window moved by header drag in earlier session; keyboard focus reaches page on show (`MoveFocus`) | manual |
 | 13 | DPI | PASS (125 % system) — host pins `--force-device-scale-factor=1`; layout screenshots show no clipping at 2048×1152 | `host-1440-players-live.png` |
-| 14 | WebView2 browser-process kill | **FAILED** — after `taskkill /IM msedgewebview2.exe`, host logged `web message failed…` then showed an empty black window; CDP port gone; no re-create until overlay restart | `host-after-webview-kill.png`, `wv2-tail.txt` |
+| 14 | WebView2 browser-process kill | PASS — `browser process exited - recreating` → `recovering browser` → `embedded menu ready`; CDP page back with bridge, V2 page and 10 tabs; menu repainted automatically | `host-after-webview-recovery.png`, `wv2-tail.txt` |
 
 ## Players section coverage (UI-02-B)
 
@@ -62,3 +62,32 @@ bun tools/ui02_reload_load.mjs
 ```
 
 Screenshots: `docs/ui/evidence/ui-02/`. Raw JSON/logs live next to them.
+
+
+## UI-02-C — remaining sections (same build, real host)
+
+Method: `tools/ui02_sections.mjs` walks all 10 tabs in the shipping page,
+records every `data-key` / `data-color` / `data-bind`, then exercises one
+checkbox, one range, one cycle and one colour per section through the same
+`set:`/`ack:` bridge, calls `get:`, and saves once.
+
+Result: **live key set == static page key set for all 10 sections** (no
+missing, no extra), and every smoke action changed the control value and was
+accepted by the host.
+
+| Section | Live keys | Static keys | Checkbox | Range | Cycle | Colour |
+|---|---|---|---|---|---|---|
+| players | 37 | 37 | True→False | 30→55 | Both→Icon | — |
+| labels | 30 | 30 | True→False | 400→1005 | Corners+frame→Frame only | — |
+| loot | 19 | 19 | True→False | 0→2500 | Name only→Icon only | — |
+| world | 14 | 14 | True→False | 800→1005 | — | — |
+| aim | 36 | 36 | True→False | 0→80 | Head→Neck & shoulders | — |
+| radar | 5 | 5 | False→True | 150→265 | — | — |
+| colors | 0 | 0 | — | — | — | #56a8ff→#336699 |
+| environment | 0 | 0 | (Clean button only, no config key) | — | — | — |
+| rcs | 2 | 2 | False→True | 45→55 | — | — |
+| risky | 5 | 5 | True→False | — | Contacts small→Contacts only | — |
+
+Post-save evidence: `CoreRR.cfg` shows the colour write (`color0=51,102,153`)
+and the save toast `Settings saved`. Raw data:
+`sections-battery.json`, `sections-comparison.json`.

@@ -207,3 +207,9 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   msedgewebview2.exe); forced-colours/4.5:1 still open from UI-01; other nine
   sections not yet re-migrated (UI-02-C).
 - Branch only; not merged.
+
+## 2026-12-01 — UI-02-C + WebView2 recovery
+
+- `ProcessFailed(BROWSER_PROCESS_EXITED)` now rebuilds environment -> controller -> page on the menu thread; verified by killing msedgewebview2 with the menu open (log: browser process exited - recreating -> recovering browser -> embedded menu ready).
+- All 10 sections walked in the real host: live key set equals static in every section (players 37, labels 30, loot 19, world 14, aim 36, radar 5, colors 0+21 swatches, environment 0 keyed controls, rcs 2, risky 5). Smoke actions on checkbox/range/cycle/colour each changed and were accepted; Save persisted (color0=51,102,153).
+- Evidence: docs/ui/evidence/ui-02/sections-battery.json, sections-comparison.json, host-after-webview-recovery.png.

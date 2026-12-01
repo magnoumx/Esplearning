@@ -57,6 +57,13 @@ static char g_hwid_hint[32];
 static bool    g_dragging   = false;
 static bool    g_page_ready = false;
 static HRESULT g_start_error = S_OK;
+/* Browser-process recovery. ProcessFailed fires when the msedgewebview2 tree
+ * dies; a Reload on a dead controller does nothing, so the host rebuilds the
+ * environment/controller on the menu thread instead.
+ */
+static volatile LONG g_recover;
+static wchar_t g_data_dir[MAX_PATH];
+static void recover_browser(void);
 static HWND    g_prev_fg = NULL;
 static POINT   g_drag_origin= {0,0};   /* Window position at the start of a drag. */
 
@@ -554,6 +561,13 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
 static LRESULT WINAPI wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l){
     switch(m){
     case WM_DESTROY: PostQuitMessage(0); break;
+    /* Browser tree died: rebuild environment -> controller -> page. */
+    case WM_APP + 9:
+        if (InterlockedCompareExchange(&g_recover, 0, 0)) {
+            InterlockedExchange(&g_recover, 0);
+            recover_browser();
+        }
+        return 0;
     /* Claim the activation, otherwise the first click only activates the window
      * and the page never sees a button-down.
      */
@@ -735,9 +749,16 @@ static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller)
         {
             auto failed = MakeFailCb([](ICoreWebView2* sender,
                                        ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
-                (void)args;
-                menu_log("renderer failed - reloading page", S_OK);
-                if (sender) sender->Reload();
+                COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+                if (args) args->get_ProcessFailedKind(&kind);
+                if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
+                    menu_log("browser process exited - recreating", S_OK);
+                    InterlockedExchange(&g_recover, 1);
+                    if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 9, 0, 0);
+                } else {
+                    menu_log("renderer failed - reloading page", S_OK);
+                    if (sender) sender->Reload();
+                }
                 return S_OK;
             });
             EventRegistrationToken tok2{};
@@ -772,6 +793,7 @@ static void browser_start_failed(HRESULT hr, bool allow_retry) {
 }
 
 static void start_webview(const wchar_t* data_dir, bool allow_retry) {
+    if (data_dir) wcsncpy_s(g_data_dir, MAX_PATH, data_dir, _TRUNCATE);
     auto handler = MakeEnvCb([allow_retry](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
         if (FAILED(hr) || !env) {
             browser_start_failed(FAILED(hr) ? hr : E_FAIL, allow_retry);
@@ -811,6 +833,21 @@ static void start_webview(const wchar_t* data_dir, bool allow_retry) {
 
     handler->Release();
     if (FAILED(hr)) browser_start_failed(hr, allow_retry);
+}
+
+/* Runs on the menu thread. The old controller/webview belong to a dead browser
+ * process; release them before creating a new environment so the retry does not
+ * reuse a zombie object.
+ */
+static void recover_browser(void) {
+    menu_log("recovering browser", S_OK);
+    if (g_ctl) { g_ctl->Release(); g_ctl = nullptr; }
+    if (g_wv) { g_wv->Release(); g_wv = nullptr; }
+    if (g_env) { g_env->Release(); g_env = nullptr; }
+    g_page_ready = false;
+    g_view_hooked = false;
+    g_start_error = S_OK;
+    start_webview(g_data_dir[0] ? g_data_dir : nullptr, true);
 }
 
 /* Menu window thread. */

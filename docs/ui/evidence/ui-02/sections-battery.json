@@ -1,0 +1,596 @@
+{
+ "tabs": {
+  "players": {
+   "inventory": {
+    "keys": [
+     "master_player",
+     "master_look",
+     "fight_mode",
+     "enabled",
+     "show_self",
+     "show_clan",
+     "show_police",
+     "show_party",
+     "show_box",
+     "show_skeleton",
+     "show_head",
+     "cham_on",
+     "cham_alpha",
+     "vehicle_chams",
+     "show_vehicle_markers",
+     "show_vehicle_occupants",
+     "car_owner",
+     "hide_local_vehicle",
+     "freecam_on",
+     "freecam_speed",
+     "vehicle_icons",
+     "vehicle_shape",
+     "vehicle_label",
+     "max_distance",
+     "skel_distance",
+     "name_distance",
+     "detail_distance",
+     "line_w",
+     "text_outline8",
+     "no_shake",
+     "esp_priority",
+     "friends_on",
+     "show_hitbox",
+     "hitbox_style",
+     "plot_panel",
+     "show_vehicle_trunk",
+     "show_buyer_cash"
+    ],
+    "ranges": [
+     "cham_alpha",
+     "freecam_speed",
+     "max_distance",
+     "skel_distance",
+     "name_distance",
+     "detail_distance",
+     "line_w"
+    ],
+    "boxes": [
+     "master_player",
+     "master_look",
+     "fight_mode",
+     "enabled",
+     "show_self",
+     "show_clan",
+     "show_police",
+     "show_party",
+     "show_box",
+     "show_skeleton",
+     "show_head",
+     "cham_on",
+     "vehicle_chams",
+     "show_vehicle_markers",
+     "show_vehicle_occupants",
+     "car_owner",
+     "hide_local_vehicle",
+     "freecam_on",
+     "vehicle_icons",
+     "text_outline8",
+     "no_shake",
+     "friends_on",
+     "show_hitbox",
+     "plot_panel",
+     "show_vehicle_trunk",
+     "show_buyer_cash"
+    ],
+    "cycles": [
+     "vehicle_shape",
+     "vehicle_label",
+     "esp_priority",
+     "hitbox_style"
+    ],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "master_player",
+     "before": true,
+     "after": false
+    },
+    "range": {
+     "key": "cham_alpha",
+     "before": "30",
+     "set": "53",
+     "after": "55"
+    },
+    "cycle": {
+     "key": "vehicle_shape",
+     "before": "Both",
+     "after": "Icon"
+    }
+   }
+  },
+  "labels": {
+   "inventory": {
+    "keys": [
+     "show_name",
+     "show_weapon",
+     "show_distance",
+     "show_armor",
+     "show_crouch",
+     "show_health",
+     "show_soldier",
+     "show_prisoner",
+     "show_citizen",
+     "show_robber",
+     "show_cop",
+     "show_oof",
+     "oof_range",
+     "arrow_size",
+     "arrow_inset",
+     "box_style",
+     "show_box_fill",
+     "box_fade",
+     "show_snapline",
+     "snapline_radius",
+     "fade_start",
+     "health_style",
+     "health_numbers",
+     "show_marker_dot",
+     "skel_style",
+     "skel_joints",
+     "name_plate",
+     "show_role_tag",
+     "weapon_label",
+     "weapon_icons"
+    ],
+    "ranges": [
+     "oof_range",
+     "arrow_size",
+     "arrow_inset",
+     "snapline_radius",
+     "fade_start"
+    ],
+    "boxes": [
+     "show_name",
+     "show_weapon",
+     "show_distance",
+     "show_armor",
+     "show_crouch",
+     "show_health",
+     "show_soldier",
+     "show_prisoner",
+     "show_citizen",
+     "show_robber",
+     "show_cop",
+     "show_oof",
+     "show_box_fill",
+     "box_fade",
+     "show_snapline",
+     "health_numbers",
+     "show_marker_dot",
+     "skel_joints",
+     "name_plate",
+     "show_role_tag",
+     "weapon_icons"
+    ],
+    "cycles": [
+     "box_style",
+     "health_style",
+     "skel_style",
+     "weapon_label"
+    ],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "show_name",
+     "before": true,
+     "after": false
+    },
+    "range": {
+     "key": "oof_range",
+     "before": "400",
+     "set": "1003",
+     "after": "1005"
+    },
+    "cycle": {
+     "key": "box_style",
+     "before": "Corners + frame",
+     "after": "Frame only"
+    }
+   }
+  },
+  "loot": {
+   "inventory": {
+    "keys": [
+     "master_loot",
+     "show_loot",
+     "show_loot_nodes",
+     "loot_label",
+     "show_containers",
+     "hide_empty_containers",
+     "show_doors",
+     "show_dropped_loot",
+     "show_vehicle_loot",
+     "loot_min_value",
+     "show_loot_value",
+     "instant_loot",
+     "loot_tier_none",
+     "loot_tier_common",
+     "loot_tier_uncommon",
+     "loot_tier_rare",
+     "loot_tier_epic",
+     "loot_tier_legendary",
+     "loot_tier_exotic"
+    ],
+    "ranges": [
+     "loot_min_value"
+    ],
+    "boxes": [
+     "master_loot",
+     "show_loot",
+     "show_loot_nodes",
+     "show_containers",
+     "hide_empty_containers",
+     "show_doors",
+     "show_dropped_loot",
+     "show_vehicle_loot",
+     "show_loot_value",
+     "instant_loot",
+     "loot_tier_none",
+     "loot_tier_common",
+     "loot_tier_uncommon",
+     "loot_tier_rare",
+     "loot_tier_epic",
+     "loot_tier_legendary",
+     "loot_tier_exotic"
+    ],
+    "cycles": [
+     "loot_label"
+    ],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "master_loot",
+     "before": true,
+     "after": false
+    },
+    "range": {
+     "key": "loot_min_value",
+     "before": "0",
+     "set": "2500",
+     "after": "2500"
+    },
+    "cycle": {
+     "key": "loot_label",
+     "before": "Name only",
+     "after": "Icon only"
+    }
+   }
+  },
+  "world": {
+   "inventory": {
+    "keys": [
+     "master_world",
+     "show_cameras",
+     "show_alarms",
+     "show_bases",
+     "show_workbenches",
+     "show_atms",
+     "show_bodybags",
+     "show_misc_world",
+     "show_storage",
+     "show_defences",
+     "show_garages",
+     "show_growtables",
+     "show_crypto",
+     "world_range"
+    ],
+    "ranges": [
+     "world_range"
+    ],
+    "boxes": [
+     "master_world",
+     "show_cameras",
+     "show_alarms",
+     "show_bases",
+     "show_workbenches",
+     "show_atms",
+     "show_bodybags",
+     "show_misc_world",
+     "show_storage",
+     "show_defences",
+     "show_garages",
+     "show_growtables",
+     "show_crypto"
+    ],
+    "cycles": [],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "master_world",
+     "before": true,
+     "after": false
+    },
+    "range": {
+     "key": "world_range",
+     "before": "800",
+     "set": "1003",
+     "after": "1005"
+    }
+   }
+  },
+  "aim": {
+   "inventory": {
+    "keys": [
+     "master_aim",
+     "aa_on",
+     "aa_show_fov",
+     "fov_change",
+     "aa_los_on",
+     "aa_closest_first",
+     "aa_multipoint",
+     "aa_humanize",
+     "show_target_line",
+     "aa_multipoint_scale",
+     "aa_target_clan",
+     "aa_target_police",
+     "aa_target_party",
+     "aa_bone",
+     "aa_fov_px",
+     "aa_smooth",
+     "aa_aim_cal",
+     "aa_dist",
+     "aa_mode",
+     "aa_deadzone",
+     "aa_prediction",
+     "pred_vehicle",
+     "pred_camera",
+     "pred_network_ms",
+     "pred_scale",
+     "show_aim_line",
+     "triggerbot_on",
+     "trigger_delay_ms",
+     "trigger_fov_px",
+     "trigger_hit_chance",
+     "trigger_hold",
+     "aa_target_soldier",
+     "aa_target_prisoner",
+     "aa_target_citizen",
+     "aa_target_robber",
+     "aa_target_cop",
+     "aa_target_clan",
+     "aa_target_police"
+    ],
+    "ranges": [
+     "fov_change",
+     "aa_humanize",
+     "aa_multipoint_scale",
+     "aa_fov_px",
+     "aa_smooth",
+     "aa_aim_cal",
+     "aa_dist",
+     "aa_deadzone",
+     "pred_network_ms",
+     "pred_scale",
+     "trigger_delay_ms",
+     "trigger_fov_px",
+     "trigger_hit_chance"
+    ],
+    "boxes": [
+     "master_aim",
+     "aa_on",
+     "aa_show_fov",
+     "aa_los_on",
+     "aa_closest_first",
+     "aa_multipoint",
+     "show_target_line",
+     "aa_target_clan",
+     "aa_target_police",
+     "aa_target_party",
+     "aa_prediction",
+     "pred_vehicle",
+     "pred_camera",
+     "show_aim_line",
+     "triggerbot_on",
+     "trigger_hold",
+     "aa_target_soldier",
+     "aa_target_prisoner",
+     "aa_target_citizen",
+     "aa_target_robber",
+     "aa_target_cop",
+     "aa_target_clan",
+     "aa_target_police"
+    ],
+    "cycles": [
+     "aa_bone",
+     "aa_mode"
+    ],
+    "colors": [],
+    "binds": [
+     "trigger_key",
+     "plot_key",
+     "hk_overlay",
+     "hk_menu",
+     "hk_panic"
+    ]
+   },
+   "smoke": {
+    "box": {
+     "key": "master_aim",
+     "before": true,
+     "after": false
+    },
+    "range": {
+     "key": "fov_change",
+     "before": "0",
+     "set": "80",
+     "after": "80"
+    },
+    "cycle": {
+     "key": "aa_bone",
+     "before": "Head",
+     "after": "Neck & shoulders"
+    }
+   }
+  },
+  "radar": {
+   "inventory": {
+    "keys": [
+     "master_radar",
+     "radar_on",
+     "radar_on",
+     "radar_world",
+     "radar_range",
+     "radar_marker_size"
+    ],
+    "ranges": [
+     "radar_range",
+     "radar_marker_size"
+    ],
+    "boxes": [
+     "master_radar",
+     "radar_on",
+     "radar_on",
+     "radar_world"
+    ],
+    "cycles": [],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "master_radar",
+     "before": false,
+     "after": true
+    },
+    "range": {
+     "key": "radar_range",
+     "before": "150",
+     "set": "263",
+     "after": "265"
+    }
+   }
+  },
+  "colors": {
+   "inventory": {
+    "keys": [],
+    "ranges": [],
+    "boxes": [],
+    "cycles": [],
+    "colors": [
+     "0",
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "14",
+     "10",
+     "11",
+     "12",
+     "13",
+     "15",
+     "16",
+     "17",
+     "18",
+     "19",
+     "20"
+    ],
+    "binds": []
+   },
+   "smoke": {
+    "color": {
+     "index": "0",
+     "before": "#56a8ff",
+     "after": "#336699"
+    }
+   }
+  },
+  "environment": {
+   "inventory": {
+    "keys": [],
+    "ranges": [],
+    "boxes": [],
+    "cycles": [],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {}
+  },
+  "rcs": {
+   "inventory": {
+    "keys": [
+     "rcs_on",
+     "rcs_strength"
+    ],
+    "ranges": [
+     "rcs_strength"
+    ],
+    "boxes": [
+     "rcs_on"
+    ],
+    "cycles": [],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "rcs_on",
+     "before": false,
+     "after": true
+    },
+    "range": {
+     "key": "rcs_strength",
+     "before": "45",
+     "set": "53",
+     "after": "55"
+    }
+   }
+  },
+  "risky": {
+   "inventory": {
+    "keys": [
+     "radar_rotate",
+     "radar_blips",
+     "show_radar_local",
+     "radar_cone",
+     "loot_icons"
+    ],
+    "ranges": [],
+    "boxes": [
+     "radar_rotate",
+     "show_radar_local",
+     "radar_cone",
+     "loot_icons"
+    ],
+    "cycles": [
+     "radar_blips"
+    ],
+    "colors": [],
+    "binds": []
+   },
+   "smoke": {
+    "box": {
+     "key": "radar_rotate",
+     "before": true,
+     "after": false
+    },
+    "cycle": {
+     "key": "radar_blips",
+     "before": "Contacts, small",
+     "after": "Contacts only"
+    }
+   }
+  }
+ },
+ "toast": [
+  "Settings saved"
+ ]
+}
