@@ -91,3 +91,21 @@ accepted by the host.
 Post-save evidence: `CoreRR.cfg` shows the colour write (`color0=51,102,153`)
 and the save toast `Settings saved`. Raw data:
 `sections-battery.json`, `sections-comparison.json`.
+
+## Final launch check — 2026-12-01 12:4x
+
+- **Menu-only mode verified:** `RobRunPort.exe --menu` (no kernel backend) opened
+  the V2 page inside WebView2: `v2:true`, bridge object, 10 tabs, 151 keyed
+  controls. Screenshot `menu-only-launch.png`. Safe path to try the UI without
+  the kernel transport.
+- **Full overlay launch is BLOCKED by the kernel transport.** Two more bugchecks
+  after the driver was mapped and the overlay attached to the game:
+  - 12:17:53 `0x50 (0xffffab8af7bd4a70, 0x11, …, 0x2)`
+  - 12:34:00 `0x50 (0xffffc80a86e2ea70, 0x11, …, 0x2)`
+  Both addresses sit in pool far from the mapped image base
+  (`0xffffc80a86c18000` this boot) with the same parameter pattern (0x11/0x2),
+  which points at pool corruption in the manually mapped driver rather than at
+  the UI. Mapping itself succeeds on a clean boot (DriverEntry STATUS_SUCCESS);
+  the crash comes later under overlay/game load.
+- Conclusion: UI-02 work is host-verified; the driver/transport needs its own
+  kernel task (rebuild from `3_src_driver`, safer pool usage, then re-test).

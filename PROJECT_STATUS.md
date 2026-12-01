@@ -213,3 +213,14 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
 - `ProcessFailed(BROWSER_PROCESS_EXITED)` now rebuilds environment -> controller -> page on the menu thread; verified by killing msedgewebview2 with the menu open (log: browser process exited - recreating -> recovering browser -> embedded menu ready).
 - All 10 sections walked in the real host: live key set equals static in every section (players 37, labels 30, loot 19, world 14, aim 36, radar 5, colors 0+21 swatches, environment 0 keyed controls, rcs 2, risky 5). Smoke actions on checkbox/range/cycle/colour each changed and were accepted; Save persisted (color0=51,102,153).
 - Evidence: docs/ui/evidence/ui-02/sections-battery.json, sections-comparison.json, host-after-webview-recovery.png.
+
+## 2026-12-01 — UI-02 final launch
+
+- Menu-only launch verified: `RobRunPort.exe --menu` shows the V2 page in the
+  real WebView2 host (v2 true, bridge object, 10 tabs, 151 controls); safe for
+  UI testing without the kernel driver.
+- Full overlay with game is BLOCKED by kernel bugchecks 0x50 at 12:17:53 and
+  12:34:00 (same 0x11/0x2 pattern, pool address far from the mapped image).
+  Mapping itself succeeds on a clean boot; crash occurs later under load.
+- Next kernel task: rebuild `3_src_driver` with safer pool/lifetime handling,
+  then re-run the UI host battery.
