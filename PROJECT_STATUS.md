@@ -310,3 +310,29 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
    repeat the VM run end-to-end through `Nexus.exe` sign-in → mapping → overlay.
 2. On the host: apply `CI\Config=0` (done), reboot, then `--drvcheck` (`open=1`)
    and continue `docs/QA/LIVE_QA.md`.
+
+## 2026-12-02 — HWID reset + full VM run through Nexus.exe
+
+- **HWID reset:** `NXR-TESTK-000010` reset from the Nexus-admin Keys History
+  (`READY (UNUSED)` in the table, toast "Key can now bind to a new PC").
+  The verifier nevertheless keeps answering `hwid_mismatch` (I-016), so a new
+  key `NXR-JHDEPW-EBPD8A` (30 days, robrun, 1 seat) was generated and bound by
+  the loader; the dashboard shows it `ACTIVE • WINDEV2407EVAL`.
+- **Second loader defect (fixed):** kd2 ignores argv and always maps
+  `kernel-mode.sys`; the loader staged a random `dXXXXXX.sys`, so every
+  loader-owned mapping failed and triggered repair reboots. Staged name is now
+  `kernel-mode.sys`.
+- **Evidence:** clean boot `--drvcheck open=0`; loader
+  `mapping the transport` → `transport loaded` (30 s) → `key accepted` →
+  `waiting for ROB RUN`; window stub → overlay attached
+  (`status.log` hz≈78), `wv2_error.log` `embedded menu ready`; final
+  `--drvcheck` `\\.\NxPort ok err=0`, `derived_key == registry_key`,
+  `open=1`.
+- **Build:** `cd 5_src_loader && cmd /c build_loader.bat` exit 0, `BUILD_OK`.
+
+### Two next tasks
+
+1. Fix I-016: make the dashboard reset clear whatever `client-verify` reads
+   (D1/KeyAuth/cache) and prove it with the same curl above.
+2. On the host: reboot and run `Nexus.exe` end-to-end (blocklist already
+   `CI\Config=0`), then continue `docs/QA/LIVE_QA.md` with the real game.

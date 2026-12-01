@@ -71,3 +71,11 @@ resolved from the VantaLab dump (`fields.csv`, metadata 39) and added to
 | I-024 | P1 | `RR_OFF_CAR_ENGINE` was 0x38, the *VehicleModel* engine offset; `CarModel.Engine` is 0xF8 | FIXED | dump `CarModel.<Engine>` 0xF8 | live check of car engine state |
 | I-025 | P2 | Offset checker only compared the generated header to JSON; the SDK header was never checked | FIXED | `tools/check_offsets.py` now compares both headers against the dump by class+field | run in CI |
 | I-026 | P2 | Menu host did not come up in the 2026-11-30 session (no new `embedded menu ready`) without the game attached | SUSPECTED | `LIVE_QA.md` | confirm with game attached |
+
+## 2026-12-01/02 — fresh-VM findings
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| I-014 | P1 | Loader read/wrote the blocklist under `CI\Policy`; Win11 26100 enforces `CI\Config` | **FIXED** `8ce0c45` | Fresh VM: `Policy=0` → kd2 `0xC0000603`; loader with `Config=0` + reboot → kd2 exit 0, `--drvcheck open=1` | Covered by VM run below |
+| I-015 | P1 | Loader staged the mapped driver as a random `dXXXXXX.sys`, but kd2 always maps `kernel-mode.sys` | **FIXED** (this commit) | VM: loader console "mapping the transport" → `finishing installation - rebooting`; kd2 from the same temp dir: `kernel-mode.sys is missing`, exit 1; renaming the blob to `kernel-mode.sys` → exit 0, `DriverEntry STATUS_SUCCESS` | After fix: clean boot, loader maps, `transport loaded`, overlay attached |
+| I-016 | P2 | Dashboard says a key is `READY (UNUSED)` but `client-verify` still returns `hwid_mismatch` | OPEN | `NXR-TESTK-000010` reset twice (panel toast "Key can now bind to a new PC"; table `READY (UNUSED)`), yet `POST /api/keyauth/client-verify` keeps answering `HWID Mismatch ... 1 of 1 PC(s)` with the key-derived HWID | Owner: find which store the verifier reads (D1 vs KeyAuth vs KV cache); workaround used: a newly generated key |

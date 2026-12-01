@@ -79,3 +79,35 @@ enforces the value from `CI\Config`. `CI\Policy=0` alone still returned
 **Resume needs one UAC click.** `RunOnce` starts `Nexus.exe`, whose manifest
 requests administrator, so Windows shows the consent prompt at logon before the
 resumed run maps the driver. The console then continues without further input.
+
+## Full end-to-end run through Nexus.exe (VM, 2026-12-02)
+
+Clean boot with the driver absent (`--drvcheck open=0`), blocklist value already
+`CI\Config=0`, `NXR-JHDEPW-EBPD8A` in `Nexus.ini`:
+
+```
+14:08:43 [ .. ]  checking the kernel transport
+14:08:43 [ .. ]  mapping the transport
+14:09:13 [ OK ]  transport loaded
+14:09:14 [ OK ]  key accepted
+14:09:14 [ .. ]  waiting for ROB RUN - launch the game now
+```
+
+With a window of class `UnityWndClass` present (test stub, not the game) the
+loader continued, started the bundled overlay, and the overlay attached:
+
+- `\\.\NxPort ok err=0`, `derived_key == registry_key`, `open=1`
+- `C:\Nexus\logs\status.log` lines for the stub pid with `hz≈78`
+- `C:\Nexus\logs\wv2_error.log`: `Port menu: embedded menu ready`
+
+The key became `ACTIVE • WINDEV2407EVAL` with the key-derived HWID in the
+dashboard, confirming sign-in reached the cloud.
+
+**Second defect found in this run (fixed):** kd2 ignores its argument and maps
+`kernel-mode.sys` from its own directory. The loader staged the blob as a
+random `dXXXXXX.sys`, so every fresh-boot mapping died with
+`kernel-mode.sys is missing` and consumed a repair reboot. The staging name is
+now fixed; the run above is with that fix.
+
+**Open:** `NXR-TESTK-000010` shows `READY (UNUSED)` in the dashboard but
+`client-verify` still refuses it with `hwid_mismatch` (see I-016).

@@ -1422,8 +1422,10 @@ int wmain(int argc, wchar_t** argv) {
         wchar_t name[64];
         swprintf_s(name, L"%s\\k%06x.exe", dir0.c_str(), next_random() & 0xFFFFFF);
         std::wstring map_path = name;
-        swprintf_s(name, L"%s\\d%06x.sys", dir0.c_str(), next_random() & 0xFFFFFF);
-        std::wstring drv_path = name;
+        /* kd2 ignores its argument and always maps kernel-mode.sys from its own
+         * directory; a random dXXXXXX.sys name makes it print
+         * "kernel-mode.sys is missing" and exit 1 (measured in the QA VM). */
+        std::wstring drv_path = dir0 + L"\\kernel-mode.sys";
         /* The mapper loads its signed carrier from its own directory. Without
          * RTCore64.sys beside the extracted kd2 copy the map always fails. */
         std::wstring rt_path = dir0 + L"\\RTCore64.sys";
