@@ -33,7 +33,6 @@
 #include "brand_resources.h"
 #include "rr_paths.h"
 #include "rr_protect.h"
-#include "rr_protect.h"
 
 /* ---- console (Nexus Overlay visual system) ----------------------------- */
 
@@ -50,7 +49,7 @@
 #define kRed     kBad
 #define kYellow  kWarn
 
-static const int kWidth = 66; /* width of the THE NEXUS block logo */
+static const int kWidth = 58; /* visual line length of the compact console header */
 static int g_pad = 2;
 
 static std::string pad_str(void) {
@@ -78,14 +77,8 @@ static void con_init(void) {
     if (GetConsoleScreenBufferInfo(h, &info)) {
         int cols = info.srWindow.Right - info.srWindow.Left + 1;
         int rows = info.srWindow.Bottom - info.srWindow.Top + 1;
-        if (cols < 84 || rows < 30) {
-            COORD buf = { (SHORT)(cols < 84 ? 84 : cols), (SHORT)(rows < 30 ? 300 : info.dwSize.Y) };
-            SetConsoleScreenBufferSize(h, buf);
-            SMALL_RECT win = { 0, 0, (SHORT)(buf.X - 1), (SHORT)((rows < 30 ? 30 : rows) - 1) };
-            SetConsoleWindowInfo(h, TRUE, &win);
-            if (GetConsoleScreenBufferInfo(h, &info))
-                cols = info.srWindow.Right - info.srWindow.Left + 1;
-        }
+        /* Keep the user's terminal dimensions. Do not force an 84x30 console. */
+        (void)rows;
         g_pad = cols > kWidth + 4 ? (cols - kWidth) / 2 : 2;
     }
 }
@@ -103,33 +96,12 @@ static void line_out(const std::string& s) {
 }
 
 static void banner(void) {
-    static const char* rows[5] = {
-        "### # # ###   #  # ### # # # # ###",
-        " #  # # #     ## # #   # # # # #  ",
-        " #  ### ##    # ## ##   #  # # ###",
-        " #  # # #     #  # #   # # # #   #",
-        " #  # # ###   #  # ### # # ### ###",
-    };
-    static const int shade[5][3] = {
-        { 0xA6, 0xF5, 0xAD },
-        { 0x5C, 0xE8, 0x6A },
-        { 0x1F, 0xCC, 0x2C },
-        { 0x00, 0xB5, 0x01 },
-        { 0x00, 0x8F, 0x01 }
-    };
+    /* Quiet, compact branding. The status log below remains the source of truth;
+     * the banner does not claim authentication or game connectivity. */
     out("\n");
-    for (int r = 0; r < 5; ++r) {
-        char fg[32];
-        snprintf(fg, sizeof fg, "\x1b[38;2;%d;%d;%dm", shade[r][0], shade[r][1], shade[r][2]);
-        std::string line(fg);
-        for (const char* c = rows[r]; *c; ++c)
-            line += (*c == '#') ? "\xE2\x96\x88\xE2\x96\x88" : "  ";
-        line_out(line);
-    }
-    out("\n");
-    char sub[128];
-    snprintf(sub, sizeof sub, "%sROB RUN  \xC2\xB7  Loader  \xC2\xB7  Build %s", kDim, __DATE__);
-    line_out(sub);
+    line_out(std::string(kGreenHi) + kBold + "N E X U S" + kReset
+             + std::string("  ") + kText + "CONTROL CENTER");
+    line_out(std::string(kDim) + "ROB RUN desktop client   /   Build " + __DATE__);
     std::string rule(kGreenLo);
     for (int i = 0; i < kWidth; ++i) rule += "\xE2\x94\x80";
     line_out(rule);
