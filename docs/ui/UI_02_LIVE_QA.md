@@ -121,3 +121,16 @@ and the save toast `Settings saved`. Raw data:
   expected (no match world yet); in-match verification remains NOT TESTED.
 - Undetected status: NOT CLAIMED. EAC accepted this launch with the overlay
   attached, which is an observation for this session, not a proof of undetect.
+
+## VM pre-test (Windows 11 Enterprise Evaluation under Hyper-V)
+
+| Attempt | Result |
+|---|---|
+| ISO validation | PASS — CD001 at 0x8001, `sources\install.wim`, `efi\boot\bootx64.efi` present |
+| Answer ISO | built (`C:\vm\answer.iso`, autounattend, UAC off, local admin qa/QaPass123!) |
+| Gen1 VM (IDE DVD, 6 GB) | BIOS boots the ISO, Windows logo appears, disk stays at 4 MB → installer stalls before partitioning |
+| Gen2 VM (SCSI DVD, Secure Boot off) | UEFI refuses the DVD boot and falls through to `Start PXE over IPv4` |
+
+Conclusion: **VM driver test BLOCKED** by guest installation, not by Nexus.
+The PC remains the verified environment; the mapper privilege fix is proven
+there (kd2 with SeLoadDriverPrivilege → DriverEntry STATUS_SUCCESS).

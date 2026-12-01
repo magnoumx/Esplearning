@@ -253,3 +253,20 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   unattended answer ISO (`C:\vm\answer.iso`); installation in progress.
 - Mapper root cause remains fixed: SeLoadDriverPrivilege enabled before kd2;
   manual map verified (key 497650722).
+
+## 2026-12-02 — VM attempt, hidden payload verification, branch merge
+
+- Hyper-V is enabled; Windows 11 Enterprise Evaluation ISO (5.01 GB) validated
+  (CD001, sources/install.wim, efi/boot/bootx64.efi) and answer ISO built
+  (autounattend, UAC off, local admin, Gen1/Gen2 variants attempted).
+- VM remains **BLOCKED**: Gen1 reaches the Windows boot logo and stops before
+  writing the disk; Gen2 with Secure Boot off falls through to PXE. The VM
+  console is not stable to drive (focus/PXE/UEFI), so driver tests could not run
+  in the guest yet. This is an environment bottleneck, not a code failure.
+- Hidden payload verified: extracted overlay lives in a hidden+system temp dir,
+  `NxMenu.html` is deleted after `hello:` (no copy found under %TEMP% while the
+  menu was live), and `dist/release` now contains only `Nexus.exe`.
+- Branch `ui/02-v2-integration` merged fast-forward into
+  `qa/phase00-baseline` and `main`; all three refs pushed at `7abf0ce`.
+- Live on the PC: driver mapped for this boot, overlay running, V2 menu open
+  over the desktop (`host-final-ui02c.png`). Game was closed at capture time.
