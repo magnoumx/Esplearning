@@ -509,13 +509,13 @@ static bool schedule_resume(void) {
     return r == ERROR_SUCCESS;
 }
 
-static bool enable_shutdown_privilege(void) {
+static bool enable_privilege(const wchar_t* name) {
     HANDLE tok = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
         return false;
     TOKEN_PRIVILEGES tp = {};
     tp.PrivilegeCount = 1;
-    if (!LookupPrivilegeValueW(nullptr, L"SeShutdownPrivilege", &tp.Privileges[0].Luid)) {
+    if (!LookupPrivilegeValueW(nullptr, name, &tp.Privileges[0].Luid)) {
         CloseHandle(tok);
         return false;
     }
@@ -523,6 +523,10 @@ static bool enable_shutdown_privilege(void) {
     BOOL ok = AdjustTokenPrivileges(tok, FALSE, &tp, 0, nullptr, nullptr);
     CloseHandle(tok);
     return ok && GetLastError() == ERROR_SUCCESS;
+}
+
+static bool enable_shutdown_privilege(void) {
+    return enable_privilege(L"SeShutdownPrivilege");
 }
 
 /* Reboot with a short confirmation, then let RunOnce finish the install. */
@@ -1327,12 +1331,13 @@ int wmain(int argc, wchar_t** argv) {
 
     HINSTANCE inst = GetModuleHandleW(nullptr);
     std::vector<unsigned char> overlay, mapper, driver, wv2;
-    std::vector<unsigned char> icons;
+    std::vector<unsigned char> icons, rtcore;
     if (!read_payload(inst, IDR_PAYLOAD_OVERLAY, overlay) ||
         !read_payload(inst, IDR_PAYLOAD_MAPPER, mapper) ||
         !read_payload(inst, IDR_PAYLOAD_DRIVER, driver) ||
         !read_payload(inst, IDR_PAYLOAD_WV2, wv2) ||
-        !read_payload(inst, IDR_PAYLOAD_ICONS, icons)) {
+        !read_payload(inst, IDR_PAYLOAD_ICONS, icons) ||
+        !read_payload(inst, IDR_PAYLOAD_RTCORE, rtcore)) {
         fail("this build is incomplete: a payload blob is missing");
         out("\n  press any key to close (%d s)\n", 5);
         Sleep(5000);
@@ -1415,12 +1420,22 @@ int wmain(int argc, wchar_t** argv) {
         std::wstring map_path = name;
         swprintf_s(name, L"%s\\d%06x.sys", dir0.c_str(), next_random() & 0xFFFFFF);
         std::wstring drv_path = name;
-        if (!write_blob(map_path, mapper) || !write_blob(drv_path, driver)) {
+        /* The mapper loads its signed carrier from its own directory. Without
+         * RTCore64.sys beside the extracted kd2 copy the map always fails. */
+        std::wstring rt_path = dir0 + L"\\RTCore64.sys";
+        if (!write_blob(map_path, mapper) || !write_blob(drv_path, driver) ||
+            !write_blob(rt_path, rtcore)) {
             fail("could not stage the mapper in %TEMP%");
             discard(dir0);
             return 1;
         }
         step("mapping the transport");
+        /* NtLoadDriver needs SeLoadDriverPrivilege ENABLED in the mapping
+         * process token; an elevated token carries it disabled unless asked.
+         * Children inherit the enabled state, so kd2 sees it too.
+         */
+        if (!enable_privilege(L"SeLoadDriverPrivilege"))
+            warn("could not enable SeLoadDriverPrivilege");
         HANDLE map = nullptr;
         if (!spawn(map_path, L"\"" + drv_path + L"\"", dir0, &map)) {
             fail("the mapper would not start (not elevated?)");
@@ -1433,12 +1448,14 @@ int wmain(int argc, wchar_t** argv) {
         CloseHandle(map);
         discard(map_path);
         discard(drv_path);
+        DeleteFileW(rt_path.c_str());
         discard(dir0);
         if (!driver_present()) {
             /* One automatic repair boot; the second failure gets a short line
              * and the process exits instead of opening a dialog. */
-            if (install_attempts() < 1) {
-                set_install_attempts(1);
+            int tries = install_attempts();
+            if (tries < 3) {
+                set_install_attempts(tries + 1);
                 schedule_resume();
                 reboot_silent();
                 return 0;
@@ -1457,6 +1474,7 @@ int wmain(int argc, wchar_t** argv) {
             return 1;
         }
         ok("transport loaded");
+        set_install_attempts(0);
     }
 
     /* The overlay goes into a random folder and the copy is removed once the
@@ -1596,7 +1614,7 @@ int wmain(int argc, wchar_t** argv) {
              * the previous boot's key, so reboot once and resume through RunOnce.
              */
             int tries = install_attempts();
-            if (tries < 1) {
+            if (tries < 3) {
                 set_install_attempts(tries + 1);
                 schedule_resume();
                 reboot_silent();

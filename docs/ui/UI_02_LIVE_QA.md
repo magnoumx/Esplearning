@@ -109,3 +109,15 @@ and the save toast `Settings saved`. Raw data:
   the crash comes later under overlay/game load.
 - Conclusion: UI-02 work is host-verified; the driver/transport needs its own
   kernel task (rebuild from `3_src_driver`, safer pool usage, then re-test).
+
+## Post-update check — game 0.7.1.4063
+
+- Game updated and reached the main menu with the overlay attached.
+- Host page alive after the update: CDP identity `v2:true`, bridge object, 10
+  tabs; menu opened with F1 over the game (`host-live-after-update.png`).
+- Class discovery after the update: status line shows `hits=12 cands=3
+  accepted=22082062800` and a sync line for the new pid, so the metadata-based
+  discovery still resolves the new build. `world=0` at the main menu is
+  expected (no match world yet); in-match verification remains NOT TESTED.
+- Undetected status: NOT CLAIMED. EAC accepted this launch with the overlay
+  attached, which is an observation for this session, not a proof of undetect.

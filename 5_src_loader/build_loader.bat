@@ -43,6 +43,7 @@ pack_payload.exe "%SRC%\RobRunPort.exe"      payload\overlay.enc || goto fail
 pack_payload.exe "%SRC%\kd2.exe"             payload\mapper.enc  || goto fail
 pack_payload.exe "%SRC%\driver.sys"          payload\driver.enc  || goto fail
 pack_payload.exe "%SRC%\WebView2Loader.dll"  payload\wv2.enc     || goto fail
+pack_payload.exe "%SRC%\RTCore64.sys"       payload\\carrier.enc  || goto fail
 if not exist "..\2_src_port\icons" ( echo [ERROR] icon pack missing - run tools\extract_icons.py & exit /b 1 )
 tar -a -c -f payload\icons.zip -C "..\2_src_port\icons" . || goto fail
 pack_payload.exe payload\icons.zip           payload\icons.enc   || goto fail

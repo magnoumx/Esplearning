@@ -224,3 +224,18 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   Mapping itself succeeds on a clean boot; crash occurs later under load.
 - Next kernel task: rebuild `3_src_driver` with safer pool/lifetime handling,
   then re-run the UI host battery.
+
+## 2026-12-01 — mapper root cause, post-update check
+
+- Root cause of "service 0xc0000022": kd2 calls NtLoadDriver itself and the
+  elevated token carries SeLoadDriverPrivilege **disabled**. Enabling it before
+  spawning the mapper makes kd2 return DriverEntry STATUS_SUCCESS
+  (verified: key 497650722, device open, overlay attached).
+- Loader now enables SeLoadDriverPrivilege, stages RTCore64.sys next to the
+  extracted mapper (payload `carrier.enc`), and limits repair reboots to 3
+  consecutive failures (counter reset on a successful map).
+- Game updated to 0.7.1.4063; overlay attached to the new build, menu V2
+  verified live, class discovery still resolves (hits=12 accepted). In-match
+  offsets/features NOT TESTED after the update. EAC accepted the launch with
+  the overlay running; no "undetected" claim.
+- Evidence: docs/ui/evidence/ui-02/host-live-after-update.png.
