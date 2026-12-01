@@ -54,3 +54,25 @@ Verified: value reads `0`. **Takes effect after a reboot.**
 Disabling the blocklist removes Windows' defence against known-vulnerable
 drivers machine-wide. Re-enable it (set the value to `1`, reboot) when the QA
 pass is over.
+
+## Correction 2026-12-01 — the key is `CI\Config`, not `CI\Policy`
+
+A fresh Win11 26100 VM with the value unset (blocklist on) was driven through
+the loader and the mapper:
+
+- `CI\Policy\VulnerableDriverBlocklistEnable=0` (what this document used) →
+  `kd2` still fails: `vulnerable driver: service 0xc0000603`
+  (`STATUS_INVALID_IMAGE_HASH`), exit 1.
+- `CI\Config\VulnerableDriverBlocklistEnable=0` → `kd2` exit 0,
+  `DriverEntry status=0x0`; `--drvcheck` `\\.\NxPort ok err=0`, `open=1`,
+  `derived_key == registry_key`.
+
+The loader was writing `CI\Policy`; it now reads and writes `CI\Config`
+(`5_src_loader/loader.cpp`). Apply the fix from the first-run path (`Nexus.exe`)
+or by hand:
+
+```powershell
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\CI\Config" /v VulnerableDriverBlocklistEnable /t REG_DWORD /d 0 /f
+```
+
+Reboot is still required.

@@ -58,3 +58,24 @@ Cancel keeps the machine running and prints "reboot, then run Nexus again".
 Both settings are machine-wide security features. On a dedicated QA/gaming
 machine that is the intended state; on a shared machine they should be restored
 (value `1`, reboot) after testing.
+
+## Fresh-VM evidence (2026-12-01)
+
+Windows 11 Enterprise Evaluation 26100, 2 GB / 2 vCPU, Secure Boot off, no
+`testsigning`, no `nointegritychecks`, Defender untouched. `CI\Config` present
+with `VulnerableDriverBlocklistEnable=1` (Windows default).
+
+| Step | Observation |
+|---|---|
+| before | `kd2.exe kernel-mode.sys` → `vulnerable driver: service 0xc0000603`, exit 1 (`STATUS_INVALID_IMAGE_HASH`) |
+| loader (fixed) | wrote `HKLM\SYSTEM\CurrentControlSet\Control\CI\Config\VulnerableDriverBlocklistEnable=0`, `RunOnce\NexusResume=C:\Nexus\Nexus.exe`, rebooted itself |
+| after reboot | `kd2.exe kernel-mode.sys` → `exit=0`, `DriverEntry status=0x0` |
+| after reboot | `RobRunPort.exe --drvcheck` → `\\.\NxPort ok err=0`, `derived_key=9BE5C4F6 registry_key=9BE5C4F6 present=1`, `open=1` |
+
+**Defect found and fixed:** the loader wrote `CI\Policy`, but Windows 26100
+enforces the value from `CI\Config`. `CI\Policy=0` alone still returned
+`0xC0000603`. Both the reader and writer now use `CI\Config`.
+
+**Resume needs one UAC click.** `RunOnce` starts `Nexus.exe`, whose manifest
+requests administrator, so Windows shows the consent prompt at logon before the
+resumed run maps the driver. The console then continues without further input.

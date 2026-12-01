@@ -439,11 +439,15 @@ static bool overlay_running(void) {
  *
  * The user edits nothing and runs nothing by hand.
  */
+/* The enforcement value lives under CI\Config (Microsoft's documented path).
+ * Writing CI\Policy instead leaves Config on and the carrier is still refused
+ * with 0xC0000603 (measured on a fresh Win11 26100 VM, 2026-12-01).
+ */
 static bool blocklist_enabled(void) {
     HKEY hk = nullptr;
     DWORD v = 0, sz = sizeof v, ty = 0;
     LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
-                           L"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy",
+                           L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config",
                            0, KEY_READ, &hk);
     if (r != ERROR_SUCCESS || !hk) return true;   /* no policy key: Windows default is on */
     r = RegQueryValueExW(hk, L"VulnerableDriverBlocklistEnable", nullptr, &ty, (LPBYTE)&v, &sz);
@@ -483,7 +487,7 @@ static bool disable_hvci(void) {
 static bool disable_blocklist(void) {
     HKEY hk = nullptr;
     LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
-                             L"SYSTEM\\CurrentControlSet\\Control\\CI\\Policy",
+                             L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config",
                              0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr);
     if (r != ERROR_SUCCESS || !hk) return false;
     DWORD zero = 0;

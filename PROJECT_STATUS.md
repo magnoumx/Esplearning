@@ -270,3 +270,43 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   `qa/phase00-baseline` and `main`; all three refs pushed at `7abf0ce`.
 - Live on the PC: driver mapped for this boot, overlay running, V2 menu open
   over the desktop (`host-final-ui02c.png`). Game was closed at capture time.
+
+## 2026-12-02 — accessibility fixes + prebuilt VM image
+
+- Forced-colours CSS block added to `menu_v2.html` (system ButtonFace/Highlight,
+  visible knob); help text raised `#7b8d80` → `#93a89a` (6.6:1 on the panel
+  surface, AA). Overlay + loader rebuilt BUILD_OK.
+- Microsoft WinDev2407Eval Hyper-V image downloading/extracting to `D:\vm`
+  (host C: was 15 GB free; D: has ~190 GB). VM test continues once extracted.
+
+## 2026-12-01 — fresh-VM bootstrap test: blocklist registry path fixed
+
+- **Setup:** downloaded the WinDev 2407 evaluation image, extracted it
+  (`D:\vmu\WinDev.vhdx`, uncompressed — Hyper-V rejects NTFS-compressed VHDX),
+  Gen2 VM `NexusQA`, 2 GB / 2 vCPU, Secure Boot off, 2 GB to fit host RAM.
+- **Bug:** loader read/wrote `CI\Policy`, but Win11 26100 enforces
+  `CI\Config\VulnerableDriverBlocklistEnable`. Measured `kd2` →
+  `service 0xc0000603` (`STATUS_INVALID_IMAGE_HASH`) with Policy=0.
+- **Fix:** `5_src_loader/loader.cpp` both helpers now use `CI\Config`.
+- **Evidence (fresh VM, default blocklist on):** before fix `kd2` exit 1;
+  loader wrote `CI\Config=0` + `RunOnce\NexusResume`; after reboot `kd2` exit 0
+  `DriverEntry status=0x0`; `RobRunPort.exe --drvcheck` `\\.\NxPort ok err=0`,
+  `derived_key=9BE5C4F6 registry_key=9BE5C4F6 present=1`, `open=1`.
+- **Commands:** `cd 5_src_loader && cmd /c build_loader.bat` (exit 0,
+  `BUILD_OK`, no errors); guest `kd2.exe kernel-mode.sys`;
+  `RobRunPort.exe --drvcheck --nohide`.
+- **Limit:** loader sign-in stops on `HWID Mismatch ... 1 of 1 PC(s)` because
+  the only available key is bound to the host; mapping was therefore verified
+  through the same `kd2` invocation the loader spawns, not through the loader's
+  own spawn on a signed-in run. `RunOnce` resume shows one UAC consent prompt
+  (the exe manifest requires administrator).
+- **Docs:** `docs/QA/FIRST_RUN_BOOTSTRAP.md` (fresh-VM table),
+  `docs/QA/LIVE_QA_BLOCKLIST.md` (correction), `vanta/docs/e2e/vm/README.md`
+  (dated note).
+
+### Two next tasks
+
+1. Reset the test key's HWID on the dashboard (or mint a disposable key) and
+   repeat the VM run end-to-end through `Nexus.exe` sign-in → mapping → overlay.
+2. On the host: apply `CI\Config=0` (done), reboot, then `--drvcheck` (`open=1`)
+   and continue `docs/QA/LIVE_QA.md`.
