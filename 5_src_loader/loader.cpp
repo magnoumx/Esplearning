@@ -1548,21 +1548,22 @@ int wmain(int argc, wchar_t** argv) {
 
     wait_for_game();
 
+    /* Stop the previous instance BEFORE spawning the new one. Spawning first made
+     * the child lose the single-instance race and exit 0, which the alive check
+     * then reported as "overlay exited during start-up".
+     */
+    if (overlay_running()) {
+        if (stop_overlay()) {
+            for (int i = 0; i < 30 && overlay_running(); ++i) Sleep(100);
+            warn("stopped the previous overlay - starting the bundled build");
+        }
+    }
+
     HANDLE proc = nullptr;
     if (!spawn(overlay_path, args, dir, &proc)) {
         fail("the overlay would not start");
         discard(dir);
         return 1;
-    }
-
-    /* Replace a running overlay: otherwise this launch exits immediately and the
-     * old build keeps running, which looks exactly like the new one failing.
-     */
-    if (overlay_running()) {
-        if (stop_overlay()) {
-            for (int i = 0; i < 20 && overlay_running(); ++i) Sleep(100);
-            warn("stopped the previous overlay - starting the bundled build");
-        }
     }
 
     /* An overlay that is already up owns the single-instance mutex, so a second

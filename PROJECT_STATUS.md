@@ -239,3 +239,17 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   offsets/features NOT TESTED after the update. EAC accepted the launch with
   the overlay running; no "undetected" claim.
 - Evidence: docs/ui/evidence/ui-02/host-live-after-update.png.
+
+## 2026-12-02 — overlay replace race, hidden payload, VM test rig
+
+- Loader now stops the previous overlay BEFORE spawning the bundled copy; the
+  old order made the child lose the single-instance race and exit 0
+  ("overlay exited during start-up").
+- The WebView page copy (`NxMenu.html`) is deleted once the page reports
+  `hello:`; loader temp dir and extracted files are already hidden+system.
+  `dist/release` is cleaned to a single `Nexus.exe` by `build_loader.bat`.
+- Windows 11 Enterprise Evaluation VM created under Hyper-V (name `NexusQA`,
+  28 GB dynamic VHDX, 4 GB RAM, Secure Boot off, Default Switch) with an
+  unattended answer ISO (`C:\vm\answer.iso`); installation in progress.
+- Mapper root cause remains fixed: SeLoadDriverPrivilege enabled before kd2;
+  manual map verified (key 497650722).

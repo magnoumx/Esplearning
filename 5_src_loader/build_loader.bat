@@ -63,7 +63,10 @@ cl %CFLAGS% loader.obj rr_paths.obj loader.res /Fe:Nexus.exe /link /SUBSYSTEM:CO
 
 del /q loader.obj rr_paths.obj loader.res pack_payload.obj 2>nul
 copy /Y Nexus.exe "%SRC%\Nexus.exe" >nul
-if exist ..\dist\release copy /Y Nexus.exe ..\dist\release\Nexus.exe >nul
+if exist ..\dist\release (
+    del /q ..\dist\release\* >nul 2>&1
+    copy /Y Nexus.exe ..\dist\release\Nexus.exe >nul
+)
 echo BUILD_OK  -  Nexus.exe (self-contained console loader)
 exit /b 0
 

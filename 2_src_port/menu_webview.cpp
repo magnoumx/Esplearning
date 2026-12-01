@@ -551,6 +551,21 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
         }
         wv_send("state:" + build_state_json(b));
         wv_send("telem:" + build_telem_json(b));
+        /* The page has finished loading; remove the temporary copy from disk so
+         * nothing readable sits next to the overlay. navigate_menu() rewrites it
+         * on a browser recovery, so this does not break the reload path.
+         */
+        wchar_t self[MAX_PATH];
+        if (GetModuleFileNameW(nullptr, self, _countof(self))) {
+            wchar_t* slash = wcsrchr(self, L'\\');
+            if (slash) {
+                *slash = 0;
+                _snwprintf_s(self, _countof(self), _TRUNCATE, L"%s\\%s", self,
+                             g_login_mode ? L"NxLogin.html" : L"NxMenu.html");
+                SetFileAttributesW(self, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(self);
+            }
+        }
     }
     return S_OK;
 }
