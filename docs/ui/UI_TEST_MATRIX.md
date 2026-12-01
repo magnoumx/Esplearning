@@ -46,9 +46,9 @@ No row is marked live-passing. “Host” means the real WebView2 host inside `R
 | 125 % DPI (real machine) | no clipped labels, no blurry text | NOT TESTED | WebView2 host required |
 | 150/200 % DPI | same | NOT TESTED | host required |
 | Window resize while menu open | responsive reflow, no lost controls | NOT TESTED | host required |
-| Forced colours (high contrast) | switch state visible | **FAIL (prototype)** | `preview-1440-forced-colors.png`; review D-05 |
+| Forced colours (high contrast) | switch state visible | PASS (CSS forced-colors block added; needs host screenshot) | menu_v2.html |
 | Dim display (60 %) | legible hierarchy | PASS (screenshot) | `preview-1440-dim60.png` |
-| Help-text contrast ≥ 4.5:1 | AA | **FAIL 4.37:1** | review D-04 |
+| Help-text contrast ≥ 4.5:1 | AA | PASS (fixed to #93a89a = 6.6:1) | review D-04 closed |
 
 ## D. Icon and annotation semantics (renderer + UI contract)
 

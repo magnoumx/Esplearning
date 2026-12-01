@@ -501,7 +501,7 @@ body[data-preview="1"] #preview{display:inline-block}
   --page:#070b09;--sheet:#0b110d;--glass:rgba(16,23,19,.97);--glass-raised:rgba(20,32,25,.92);
   --line:#263429;--line-strong:#31453a;--rim:rgba(255,255,255,.05);
   --well:rgba(255,255,255,.05);--well-hover:rgba(255,255,255,.10);
-  --text:#edf6ee;--text-2:#9aaea0;--text-3:#7b8d80;
+  --text:#edf6ee;--text-2:#9aaea0;--text-3:#93a89a;
   --accent-fill:#2f9a54;--accent-fill-hover:#37b263;--accent-text:#62e58c;--on-accent:#04140a;
   --accent-wash:rgba(98,229,140,.12);
   --warn:#efbe66;--danger:#ff766e;
@@ -553,6 +553,16 @@ input[type=range]{accent-color:var(--accent-text)!important;height:22px!importan
 .chip{border-radius:6px!important;border:1px solid var(--line)!important;font-size:11px!important}
 #pill[data-live="1"]{border-color:#319b58!important;color:#a6efba!important;background:#13261a!important}
 #pill[data-live="0"]{color:var(--warn)!important;border-color:#5b492e!important;background:#211b10!important}
+
+/* Forced colours: system palette, knob stays visible. */
+@media (forced-colors: active){
+  .sw{background:ButtonFace!important;border-color:ButtonText!important}
+  .sw:after{background:ButtonText!important}
+  input:checked+.sw{background:Highlight!important;border-color:Highlight!important}
+  input:checked+.sw:after{background:HighlightText!important;transform:translateX(18px)!important}
+  .card,.row,.srow{border-color:CanvasText!important}
+  .cycle,.bind button,.btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important}
+}
 /* scrollbars */
 *{scrollbar-width:thin;scrollbar-color:#2a3a2e transparent}
 @media (min-width:1300px){#pages{padding:32px 34px 36px!important}.rows{padding:4px 20px 12px!important}}
