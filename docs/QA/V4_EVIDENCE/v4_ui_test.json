@@ -1,0 +1,105 @@
+{
+ "suite": "v4_ui_test",
+ "page": "file:///C:/Users/hgjk/Downloads/podkladka/v4-wt/ui/control-center-v4/index.html",
+ "total": 19,
+ "passed": 19,
+ "failed": 0,
+ "pageErrors": [],
+ "results": [
+  {
+   "name": "default state and no page errors",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "all pages reachable and auto-collapse",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "six appearance controls and favorites/search",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "theme switches and undo/redo stack",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "top navigation mode applies",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "profile create, duplicate, rename, history, export",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "invalid import codes rejected, valid round-trip applies",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "restore defaults is undoable",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "notifications center and badge",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "diagnostics levels, filter and redaction",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "copy logs surfaces a clipboard result",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "command palette keyboard navigation",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "account is unverified without a host",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "persistence across reload",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "corrupted storage recovers with defaults and warning",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "host adapter rejects unverified and shows verified status",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "DPI emulation 1.25/1.5 no overflow",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "keyboard focus and Escape",
+   "ok": true,
+   "value": null
+  },
+  {
+   "name": "no decorative/broken buttons: every button has handler or dialog action",
+   "ok": true,
+   "value": null
+  }
+ ]
+}

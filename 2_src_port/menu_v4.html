@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXUS / Control Center V4</title>
+<style>
+:root{color-scheme:dark;--bg:#090a0c;--surface:#101215;--raised:#16191d;--line:#292e34;--ink:#f0f3f5;--muted:#a4abb4;--accent:#38ef9a;--accent-bg:#12372a;--ok:#38ef9a;--warn:#f8c16a;--err:#ff7b86;--gap:16px;--row:46px;font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);min-height:100vh}button,select,input,textarea{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid var(--line);background:var(--raised);padding:9px 13px;border-radius:8px}button:hover{border-color:var(--accent)}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button[disabled]{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}a{color:var(--accent)}
+.shell{max-width:1500px;min-height:100vh;margin:auto;display:grid;grid-template-columns:66px minmax(0,1fr);grid-template-rows:68px 1fr 42px;position:relative}.shell.expanded{grid-template-columns:200px minmax(0,1fr)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 22px;border-bottom:1px solid var(--line);background:#0d0f12;position:sticky;top:0;z-index:4}.brand{display:flex;align-items:center;gap:12px;min-width:155px}.mark{width:35px;height:35px;display:grid;place-items:center;color:var(--accent);font-size:29px;font-weight:900;font-style:italic;letter-spacing:-.16em;padding-right:4px}.brand strong{display:block;font-size:15px;letter-spacing:.16em;line-height:1.2}.brand small{color:var(--muted);font-size:10px;letter-spacing:.08em}.spacer{flex:1}.status{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:#e5b66e}.dot.ok{background:var(--ok)}.dot.err{background:var(--err)}.icon-btn{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:9px;background:transparent}.icon-btn:hover{background:var(--raised)}.icon-btn .badge{position:absolute;transform:translate(11px,-10px);min-width:16px;height:16px;border-radius:9px;background:var(--err);color:#120407;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+.search{display:flex;align-items:center;gap:9px;min-width:210px;height:36px;border:1px solid var(--line);background:var(--raised);border-radius:9px;padding:0 10px;color:var(--muted)}.search kbd,.dialog kbd,footer kbd{border:1px solid var(--line);border-radius:5px;padding:1px 5px;font:11px/1.4 "Segoe UI",sans-serif;color:var(--muted);background:#0b0d10}
+.nav{grid-row:2;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:14px 11px;border-right:1px solid var(--line);background:#0b0d10;position:sticky;top:68px;height:calc(100vh - 68px);overflow:auto}.nav hr{border:0;border-top:1px solid var(--line);margin:8px 2px;width:100%}.nav button{position:relative;display:flex;align-items:center;gap:10px;height:42px;padding:0 12px;border:1px solid transparent;background:transparent;color:var(--muted);text-align:left;border-radius:9px}.nav button:hover{background:var(--raised);color:var(--ink)}.nav button[aria-current=page]{background:var(--accent-bg);color:var(--ink);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.nav .label{white-space:nowrap;font-size:13px}.nav .collapse{margin-bottom:6px;width:100%;justify-content:flex-start;color:var(--muted)}.nav .collapse svg{transition:transform .18s ease}.shell.expanded .nav .collapse svg{transform:rotate(180deg)}.nav .label{display:none}.shell.expanded .nav .label{display:inline}
+.shell.topnav{grid-template-columns:minmax(0,1fr);grid-template-rows:68px auto 1fr 42px}.topnav .nav{grid-row:2;flex-direction:row;align-items:center;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px 14px;position:sticky;top:68px;gap:6px;overflow:auto}.topnav .nav .label{display:inline}.topnav .nav .collapse{display:none}.topnav .nav hr{display:none}.topnav main{grid-row:3}.topnav footer{grid-row:4}
+main{min-width:0;padding:25px clamp(15px,3vw,38px) 35px}.eyebrow{font-size:10px;color:var(--accent);letter-spacing:.16em;font-weight:700}.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:25px}h1{font-size:30px;line-height:1.15;letter-spacing:-.04em;margin:7px 0 8px}p{margin:0;color:var(--muted)}h2{font-size:15px;margin:0;font-weight:650}.sub{font-size:12px;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);align-items:start}.card{background:var(--surface);border:1px solid var(--line);border-radius:13px;overflow:hidden}.card.wide{grid-column:1/-1}.card-head{display:flex;gap:12px;align-items:center;padding:17px 18px;border-bottom:1px solid var(--line)}.card-head svg{color:var(--accent)}.card-head p{font-size:12px;margin-top:2px}.card-body{padding:15px 18px}.card-body>.row:first-child{padding-top:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);min-height:var(--row)}.row:last-child{border-bottom:0}.row b{font-weight:600}.row small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.row .value{color:var(--muted)}.help{color:var(--muted)}body[data-help=false] .help{display:none}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.primary{background:var(--accent);color:#04120a;border-color:var(--accent);font-weight:700}.primary:hover{filter:brightness(1.06)}.danger{color:var(--err)}.ghost{background:transparent}.switch{appearance:none;width:40px;height:22px;border-radius:99px;background:#252a30;border:1px solid var(--line);position:relative;flex:none;padding:0}.switch:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#cfd6dd;transition:transform .16s ease}.switch:checked{background:var(--accent);border-color:var(--accent)}.switch:checked:after{transform:translateX(18px);background:#04120a}
+select,input[type=text],input[type=search],textarea{background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:130px}textarea{width:100%;min-height:76px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:12px}.logs{white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;background:#0b0d10;border:1px solid var(--line);border-radius:9px;padding:12px;font:12px/1.55 ui-monospace,Consolas,monospace;margin:0}
+.tile{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.tile:last-child{border-bottom:0}.tile strong{font-size:13px}.tile .spacer{flex:1}.tile button{padding:6px 9px;font-size:12px}
+.notice{border:1px solid var(--line);border-left:3px solid var(--accent);background:#0d1210;border-radius:8px;padding:11px 13px;color:var(--muted);font-size:12.5px}.notice.warn{border-left-color:var(--warn)}.notice.err{border-left-color:var(--err)}
+.toast{position:fixed;right:18px;bottom:52px;z-index:20;max-width:min(420px,80vw);background:#12161a;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:9px;padding:11px 13px;box-shadow:0 14px 40px #0009}.toast[data-level=warning]{border-left-color:var(--warn)}.toast[data-level=error]{border-left-color:var(--err)}
+dialog{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:14px;padding:20px;width:min(620px,calc(100vw - 28px));max-height:84vh;overflow:auto;box-shadow:0 30px 90px #000c}dialog::backdrop{background:#000a;backdrop-filter:blur(2px)}dialog h2{font-size:17px;margin-bottom:4px}.dialog-body{margin-top:12px}.result{display:block;width:100%;text-align:left;margin:4px 0;padding:9px 11px}.result[aria-selected=true]{border-color:var(--accent);background:var(--accent-bg)}
+.star{border:0;background:transparent;color:#5b636d;padding:4px;font-size:16px;line-height:1}.star[aria-pressed=true]{color:var(--accent)}.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{border-radius:99px;padding:4px 9px;font-size:11px;color:var(--muted);border:1px solid var(--line);background:#0b0d10}.chip[data-level=SUCCESS]{color:var(--ok);border-color:#256a45}.chip[data-level=WARNING]{color:var(--warn);border-color:#6f5622}.chip[data-level=ERROR]{color:var(--err);border-color:#6f2a31}
+footer{grid-column:1/-1;grid-row:3;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:0 20px;color:var(--muted);font-size:11px;background:#0b0d10}.hero{border:1px solid var(--line);background:linear-gradient(180deg,#111a15,#0d1210);border-radius:14px;padding:26px 24px;margin-bottom:18px}.hero h2{font-size:23px;letter-spacing:-.02em}.hero p{max-width:62ch;margin-top:7px}
+body[data-density=comfortable]{--row:59px;--gap:22px}body[data-help=false] .help{display:none}body[data-motion=off] *{transition:none!important;animation:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}@media(forced-colors:active){.switch{forced-color-adjust:none;background:Canvas;border:2px solid ButtonText}.switch:after{background:ButtonText}.switch:checked{background:Highlight;border-color:Highlight}.switch:checked:after{background:HighlightText}.nav button[aria-current=page]{border:2px solid Highlight}}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.search{min-width:0}.search span,.search kbd,.status .detail{display:none}.brand{min-width:0}.brand small{display:none}.shell.expanded{grid-template-columns:66px minmax(0,1fr)}.expanded .nav .label{display:none}.expanded .nav button{justify-content:center}header{padding:0 11px;gap:9px}.topnav .nav{padding:7px 10px}.topnav .nav .label{display:none}.heading{flex-wrap:wrap}.row{gap:9px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="home" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-4c-1-1 0-2 1-2h2a4 4 0 0 0 4-4c0-4-4-8-9-8z"/><path d="M7 10h.1M10 6h.1M16 7h.1M6 15h.1"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8l10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+<symbol id="terminal" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 8 4 4-4 4m7 0h5"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5l8-3z" fill="none"/><path d="M9 12l2 2 4-5"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7M14 5l7 7-7 7"/></symbol>
+<symbol id="box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10 21h4"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 3 2.6 5.7 6.2.7-4.6 4.3 1.3 6.1-5.5-3.1-5.5 3.1 1.3-6.1L3.2 9.4l6.2-.7z"/></symbol>
+</svg>
+
+<div class="shell" id="shell">
+<header>
+  <div class="brand"><span class="mark">N</span><div><strong>NEXUS</strong><small>CONTROL CENTER / V4</small></div></div>
+  <button id="openSearch" class="search" aria-label="Open command palette"><svg><use href="#search"/></svg><span>Search settings and actions</span><kbd>Ctrl K</kbd></button>
+  <div class="spacer"></div>
+  <div class="status"><i class="dot" id="hostDot"></i><span class="detail" id="hostLabel">Local workspace</span></div>
+  <button id="openNotifications" class="icon-btn" aria-label="Open notification center"><svg><use href="#bell"/></svg><span class="badge" id="notifBadge" hidden>0</span></button>
+  <button id="headerSettings" class="icon-btn" aria-label="Open appearance preferences"><svg><use href="#settings"/></svg></button>
+</header>
+
+<nav class="nav" id="nav" aria-label="Main navigation">
+  <button id="collapse" class="collapse" aria-label="Expand navigation" aria-expanded="false"><svg><use href="#chev"/></svg></button>
+  <button data-page="overview" aria-label="Overview" title="Overview"><svg><use href="#home"/></svg><span class="label">Overview</span></button>
+  <button data-page="appearance" aria-label="Appearance" title="Appearance"><svg><use href="#palette"/></svg><span class="label">Appearance</span></button>
+  <button data-page="profiles" aria-label="Profiles" title="Profiles"><svg><use href="#layers"/></svg><span class="label">Profiles</span></button>
+  <hr>
+  <button data-page="startup" aria-label="Application" title="Application"><svg><use href="#box"/></svg><span class="label">Application</span></button>
+  <button data-page="diagnostics" aria-label="Diagnostics" title="Diagnostics"><svg><use href="#terminal"/></svg><span class="label">Diagnostics</span></button>
+  <button data-page="account" aria-label="Account and security" title="Account and security"><svg><use href="#shield"/></svg><span class="label">Account</span></button>
+</nav>
+
+<main>
+<section id="overview">
+  <div class="heading"><div><span class="eyebrow">WORKSPACE / HOME</span><h1>Control center</h1><p>Appearance, profiles and application preferences in one compact workspace.</p></div></div>
+  <div class="hero"><h2>Your workspace. Your rules.</h2><p>Choose a compact layout, customize the interface, and share appearance preferences without sharing account details.</p><div class="actions" style="margin-top:18px"><button class="primary" data-go="appearance">Customize workspace</button><button data-go="profiles">Manage profiles</button></div></div>
+  <div class="grid">
+    <article class="card"><div class="card-head"><svg><use href="#layers"/></svg><div><h2>Current preferences</h2><p>Real local state</p></div></div><div class="card-body" id="summary"></div></article>
+    <article class="card"><div class="card-head"><svg><use href="#star"/></svg><div><h2>Favorite settings</h2><p>Pinned appearance controls</p></div></div><div class="card-body" id="favoritesCard"></div></article>
+    <article class="card"><div class="card-head"><svg><use href="#terminal"/></svg><div><h2>Recently changed</h2><p>Latest preference edits</p></div></div><div class="card-body" id="recent"></div></article>
+    <article class="card"><div class="card-head"><svg><use href="#box"/></svg><div><h2>Workspace activity</h2><p>Events recorded in this page</p></div></div><div class="card-body"><div id="recentEvents"></div><button data-go="diagnostics">View diagnostics</button></div></article>
+  </div>
+</section>
+
+<section id="appearance" hidden>
+  <div class="heading"><div><span class="eyebrow">PREFERENCES / DESIGN</span><h1>Appearance</h1><p>Changes apply immediately and persist on this device.</p></div><div class="actions"><button id="undo">Undo</button><button id="redo" disabled>Redo</button><button id="reset">Restore defaults</button></div></div>
+  <div class="grid">
+    <article class="card wide"><div class="card-head"><svg><use href="#search"/></svg><div><h2>Find a setting</h2><p>Filter appearance controls by name or description</p></div></div><div class="card-body"><input id="prefSearch" type="search" placeholder="Search appearance settings…" aria-label="Search appearance settings" style="width:100%"><div id="searchEmpty" class="sub" hidden style="margin-top:8px">No appearance setting matches.</div></div></article>
+    <article class="card"><div class="card-head"><svg><use href="#palette"/></svg><div><h2>Visual language</h2><p>Color, scale and density</p></div></div><div class="card-body">
+      <label class="row" data-search="accent color emerald ice violet amber"><div><b>Accent</b><small class="help">Color used for active controls.</small></div><div class="actions"><select data-pref="accent" aria-label="Accent color"><option value="emerald">Emerald</option><option value="ice">Ice blue</option><option value="violet">Violet</option><option value="amber">Amber</option></select><button class="star" data-fav="accent" aria-label="Favorite accent" aria-pressed="false">★</button></div></label>
+      <label class="row" data-search="ui scale size 90 100 110 120"><div><b>UI scale</b><small class="help">Scale interface text and controls.</small></div><div class="actions"><select data-pref="scale" aria-label="UI scale"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select><button class="star" data-fav="scale" aria-label="Favorite UI scale" aria-pressed="false">★</button></div></label>
+      <label class="row" data-search="density spacing compact comfortable"><div><b>Density</b><small class="help">Compact or comfortable row spacing.</small></div><div class="actions"><select data-pref="density" aria-label="Density"><option value="compact">Compact</option><option value="comfortable">Comfortable</option></select><button class="star" data-fav="density" aria-label="Favorite density" aria-pressed="false">★</button></div></label>
+    </div></article>
+    <article class="card"><div class="card-head"><svg><use href="#settings"/></svg><div><h2>Interaction</h2><p>Navigation and accessibility</p></div></div><div class="card-body">
+      <label class="row" data-search="navigation rail top tabs"><div><b>Navigation position</b><small class="help">Icon rail or horizontal tabs.</small></div><div class="actions"><select data-pref="navigation" aria-label="Navigation position"><option value="rail">Icon rail</option><option value="top">Top tabs</option></select><button class="star" data-fav="navigation" aria-label="Favorite navigation style" aria-pressed="false">★</button></div></label>
+      <label class="row" data-search="reduced motion animation"><div><b>Reduced motion</b><small class="help">Remove nonessential transitions.</small></div><div class="actions"><input type="checkbox" class="switch" data-pref="reducedMotion" aria-label="Reduced motion"><button class="star" data-fav="reducedMotion" aria-label="Favorite reduced motion" aria-pressed="false">★</button></div></label>
+      <label class="row" data-search="help descriptions tooltips"><div><b>Helpful descriptions</b><small class="help">Show short explanations below labels.</small></div><div class="actions"><input type="checkbox" class="switch" data-pref="help" aria-label="Helpful descriptions"><button class="star" data-fav="help" aria-label="Favorite help setting" aria-pressed="false">★</button></div></label>
+    </div></article>
+    <article class="card wide"><div class="card-head"><svg><use href="#terminal"/></svg><div><h2>Recently changed</h2><p>Undo or redo at any time</p></div></div><div class="card-body" id="recentSettings"></div></article>
+  </div>
+</section>
+
+<section id="profiles" hidden>
+  <div class="heading"><div><span class="eyebrow">PREFERENCES / SHARE</span><h1>Profiles</h1><p>Named appearance profiles with preview, undo and versioned codes.</p></div><div class="actions"><button id="undo2">Undo</button><button id="redo2" disabled>Redo</button><button id="reset2">Restore defaults</button></div></div>
+  <div class="grid">
+    <article class="card"><div class="card-head"><svg><use href="#layers"/></svg><div><h2>My profiles</h2><p>Stored locally on this device</p></div></div><div class="card-body">
+      <label for="profileName" class="sub">New profile name</label>
+      <div class="actions" style="flex-wrap:nowrap;margin:8px 0"><input id="profileName" type="text" maxlength="40" placeholder="My workspace" aria-label="New profile name"><button id="saveProfile" class="primary">Create</button></div>
+      <div id="profileList"></div>
+    </div></article>
+    <article class="card"><div class="card-head"><svg><use href="#box"/></svg><div><h2>Codes</h2><p>Versioned NX4 appearance codes</p></div></div><div class="card-body">
+      <label for="exportCode" class="sub">Current appearance code</label>
+      <textarea id="exportCode" readonly aria-label="Current appearance code" style="margin-top:8px"></textarea>
+      <div class="actions" style="margin-top:8px"><button id="copyCode">Copy code</button><button id="showImport" class="primary">Import code</button></div>
+      <div class="notice" style="margin-top:12px">Codes contain only the six appearance preferences. Licence keys, tokens, device IDs and game settings are never exported.</div>
+    </div></article>
+    <article class="card wide"><div class="card-head"><svg><use href="#terminal"/></svg><div><h2>Profile history</h2><p>Latest profile actions and revisions</p></div></div><div class="card-body"><div id="profileHistory"></div></div></article>
+  </div>
+</section>
+
+<section id="startup" hidden>
+  <div class="heading"><div><span class="eyebrow">SYSTEM / APPLICATION</span><h1>Application</h1><p>Ordinary user-mode application settings and host information.</p></div></div>
+  <div class="grid">
+    <article class="card"><div class="card-head"><svg><use href="#box"/></svg><div><h2>Application environment</h2><p>Host connection and version</p></div></div><div class="card-body">
+      <div class="row"><b>Native host</b><span id="appHost">Not connected</span></div>
+      <div class="row"><b>Host version</b><span id="appVersion">Unavailable</span></div>
+      <div class="row"><b>Workspace mode</b><span id="appMode">Standalone page</span></div>
+      <div class="notice" id="appNotice">Host startup, updater and privileged loader controls are not exposed in this page. No fake status or unsafe launch actions are provided.</div>
+    </div></article>
+    <article class="card"><div class="card-head"><svg><use href="#settings"/></svg><div><h2>Local workspace</h2><p>Preferences and diagnostics storage</p></div></div><div class="card-body">
+      <div class="row"><b>Saved profiles</b><span id="appProfiles">0</span></div>
+      <div class="row"><b>Diagnostic entries</b><span id="appEvents">0</span></div>
+      <div class="actions" style="margin-top:12px"><button id="clearLocal" class="danger">Reset local workspace</button></div>
+      <div class="notice warn" style="margin-top:12px">Reset removes local appearance profiles and preferences. Host files are not touched.</div>
+    </div></article>
+  </div>
+</section>
+
+<section id="diagnostics" hidden>
+  <div class="heading"><div><span class="eyebrow">SYSTEM / ACTIVITY</span><h1>Diagnostics</h1><p>Actual interface events with INFO, SUCCESS, WARNING and ERROR levels.</p></div><div class="actions"><button id="copyLogs">Copy redacted</button><button id="exportLogs">Export</button><button id="clearLogs">Clear</button></div></div>
+  <article class="card"><div class="card-head"><svg><use href="#terminal"/></svg><div><h2>Workspace console</h2><p>Local events only · bounded to 200 entries</p></div></div><div class="card-body">
+    <div class="actions" style="margin-bottom:10px"><input id="logFilter" type="search" placeholder="Filter messages…" aria-label="Filter diagnostic messages"><select id="levelFilter" aria-label="Filter by level"><option value="">All levels</option><option>INFO</option><option>SUCCESS</option><option>WARNING</option><option>ERROR</option></select></div>
+    <pre class="logs" id="logs" aria-live="polite"></pre>
+    <div class="notice warn" style="margin-top:12px"><b>Recovery:</b> if the workspace fails to load, delete <code>nexus-v4-state-v1</code> from the WebView2 local storage, or use “Reset local workspace” on Application. If the host log cannot be written, check <code>C:\Nexus\logs\ui_v4.log</code> permissions.</div>
+  </div></article>
+</section>
+
+<section id="account" hidden>
+  <div class="heading"><div><span class="eyebrow">SYSTEM / ACCOUNT</span><h1>Account &amp; security</h1><p>Read-only session status from the trusted host. Server confirmation required.</p></div><div class="actions"><button id="refreshAccount">Refresh status</button><button id="copyAccountDiag">Copy diagnostics</button></div></div>
+  <div class="grid">
+    <article class="card"><div class="card-head"><svg><use href="#shield"/></svg><div><h2>Session</h2><p>Never shown as active without host confirmation</p></div></div><div class="card-body">
+      <div class="row"><b>Host connection</b><span id="accHost">Not connected</span></div>
+      <div class="row"><b>Authentication</b><span id="accAuth">Unverified</span></div>
+      <div class="row"><b>Verified session</b><span id="accVerified">No</span></div>
+      <div class="row"><b>Licence expiry</b><span id="accExpiry">Unavailable</span></div>
+      <div class="row"><b>Connection state</b><span id="accConn">Offline</span></div>
+      <div class="row"><b>Version</b><span id="accVersion">Unavailable</span></div>
+    </div></article>
+    <article class="card"><div class="card-head"><svg><use href="#terminal"/></svg><div><h2>Authentication message</h2><p>Latest host-provided status</p></div></div><div class="card-body"><div class="notice" id="accMessage">Connect the native host to read session status. This page never claims a successful login without server confirmation.</div><div class="actions" style="margin-top:12px"><button id="openLogsFromAccount">Open diagnostics</button></div></div></article>
+  </div>
+</section>
+</main>
+<footer><span class="state" id="footState">NEXUS / V4 · Local workspace</span><span>Appearance profiles only <span style="margin-left:8px"><kbd>Ctrl K</kbd> Command palette</span></span></footer>
+</div>
+
+<dialog id="searchDialog" aria-label="Command palette">
+  <h2>Command palette</h2><p class="sub">Search pages, settings and actions. Use ↑ ↓ and Enter.</p>
+  <input id="query" type="search" placeholder="Type a page, setting or action…" aria-label="Command palette query" style="width:100%;margin-top:12px" autocomplete="off">
+  <div id="results" role="listbox" aria-label="Results" style="margin-top:10px"></div>
+  <div class="actions" style="margin-top:12px"><button id="closeSearch">Close</button></div>
+</dialog>
+
+<dialog id="importDialog" aria-label="Import appearance profile">
+  <h2>Import appearance profile</h2><p class="sub">Paste an NX4 code. Review the exact changes before applying.</p>
+  <textarea id="importCode" aria-label="Import profile code" style="margin-top:12px"></textarea>
+  <div class="actions" style="margin-top:10px"><button id="inspectCode">Validate &amp; preview</button><button id="applyCode" class="primary" disabled>Apply</button><button id="cancelImport">Cancel</button></div>
+  <pre id="diff" style="white-space:pre-wrap;font-size:12px;margin-top:10px" aria-live="polite"></pre>
+</dialog>
+
+<dialog id="notifDialog" aria-label="Notification center">
+  <h2>Notifications</h2><p class="sub">Warnings and confirmations from this workspace.</p>
+  <div id="notifList" style="margin-top:12px"></div>
+  <div class="actions" style="margin-top:12px"><button id="clearNotifs">Clear all</button><button id="closeNotifs">Close</button></div>
+</dialog>
+
+<dialog id="codeDialog" aria-label="Appearance profile code">
+  <h2 id="codeTitle">Profile code</h2><p class="sub">Copy this NX4 code to share the appearance profile.</p>
+  <textarea id="codeValue" readonly aria-label="Profile code" style="margin-top:12px"></textarea>
+  <div class="actions" style="margin-top:10px"><button id="copyCodeDialog" class="primary">Copy</button><button id="closeCode">Close</button></div>
+</dialog>
+
+<dialog id="historyDialog" aria-label="Profile history">
+  <h2 id="historyTitle">Profile history</h2><p class="sub">Recent revisions; restore any revision.</p>
+  <div id="historyList" style="margin-top:12px"></div>
+  <div class="actions" style="margin-top:12px"><button id="closeHistory">Close</button></div>
+</dialog>
+
+<dialog id="textDialog" aria-label="Rename profile">
+  <h2>Rename profile</h2><div class="dialog-body"><input id="textValue" type="text" maxlength="40" aria-label="Profile name" style="width:100%"></div>
+  <div class="actions" style="margin-top:12px"><button id="textOk" class="primary">Save</button><button id="textCancel">Cancel</button></div>
+</dialog>
+
+<div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+<script>
+/* Pure versioned appearance-preference codec. No game settings or credentials. */
+(function(root){root.NXProfile=(function profileCodec(){
+ const defaults=Object.freeze({accent:"emerald",density:"compact",navigation:"rail",scale:100,reducedMotion:false,help:true});
+ const keys=Object.keys(defaults);
+ function validate(input){
+  if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).length!==keys.length||!keys.every(k=>Object.prototype.hasOwnProperty.call(input,k)))throw Error("Invalid preference schema");
+  if(!["emerald","ice","violet","amber"].includes(input.accent)||!["compact","comfortable"].includes(input.density)||!["rail","top"].includes(input.navigation)||![90,100,110,120].includes(input.scale)||typeof input.reducedMotion!=="boolean"||typeof input.help!=="boolean")throw Error("Unsupported preference value");
+  return Object.fromEntries(keys.map(k=>[k,input[k]]));
+ }
+ function encode(settings){return "NX4."+encodeURIComponent(JSON.stringify({v:1,settings:validate(settings)}));}
+ function decode(code){
+  if(typeof code!=="string"||code.length>4096||!code.startsWith("NX4."))throw Error("Invalid NX4 code");
+  let payload;try{payload=JSON.parse(decodeURIComponent(code.slice(4)))}catch{throw Error("Malformed profile code")}
+  if(!payload||payload.v!==1||Object.keys(payload).length!==2||!Object.prototype.hasOwnProperty.call(payload,"settings"))throw Error("Unsupported profile version");
+  return validate(payload.settings);
+ }
+ return {defaults,validate,encode,decode};
+})();})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const C=window.NXProfile;
+const STORE="nexus-v4-state-v1";
+const CORRUPT=STORE+"-corrupt";
+const LEVELS=["INFO","SUCCESS","WARNING","ERROR"];
+const pages={overview:"Overview",appearance:"Appearance",profiles:"Profiles",startup:"Application",diagnostics:"Diagnostics",account:"Account & security"};
+const prefLabels={accent:"Accent",density:"Density",navigation:"Navigation",scale:"UI scale",reducedMotion:"Reduced motion",help:"Helpful descriptions"};
+const prefHelp={accent:"Emerald, ice, violet or amber accent.",density:"Compact or comfortable spacing.",navigation:"Icon rail or top tabs.",scale:"UI scale percentage.",reducedMotion:"Disable nonessential animation.",help:"Show helper text under labels."};
+
+let state={prefs:{...C.defaults},profiles:[],favorites:[],history:[],events:[],notifications:[],undo:[],redo:[],recent:[]};
+let active="overview", toastTimer=null, host=null, hostStatus=null, paletteIndex=0, paletteItems=[], textResolve=null, pendingClipLabel="";
+
+function now(){return Date.now()}
+function iso(t){return new Date(t).toLocaleTimeString()}
+function clone(o){return JSON.parse(JSON.stringify(o))}
+function redact(text){
+  return String(text)
+    .replace(/NX4\.[A-Za-z0-9%._~-]{8,}/g,"[NX4 profile code]")
+    .replace(/\bNXR-[A-Za-z0-9-]{4,}\b/g,"[licence key]")
+    .replace(/\bNEXUS-[A-Za-z0-9-]{4,}\b/g,"[licence key]")
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g,"[token]")
+    .replace(/NXR-K[A-F0-9]{8,}/g,"[device id]");
+}
+function levelOf(level){return LEVELS.includes(level)?level:"INFO"}
+
+function log(level,msg){
+  const e={t:now(),level:levelOf(level),msg:String(msg)};
+  state.events.push(e); if(state.events.length>200) state.events.splice(0,state.events.length-200);
+  renderDiagnostics(); renderActivity();
+  if(host) host.post("v4:diag",JSON.stringify({t:e.t,level:e.level,msg:redact(e.msg)}));
+}
+function notify(level,msg){
+  const n={id:"n"+now()+Math.random().toString(36).slice(2,6),t:now(),level:levelOf(level),msg:String(msg),read:false};
+  state.notifications.push(n); if(state.notifications.length>50) state.notifications.shift();
+  renderNotifications();
+  toast(msg,level);
+  if(level==="ERROR"||level==="WARNING") log(level,msg);
+}
+function toast(text,level){
+  const t=$("toast"); t.textContent=text; t.dataset.level=level||"INFO"; t.hidden=false;
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>{t.hidden=true},3200);
+}
+async function copy(text,label){
+  let ok=false;
+  try{await Promise.race([navigator.clipboard.writeText(text),new Promise((_,reject)=>setTimeout(()=>reject(Error("clipboard timeout")),350))]);ok=true}catch{}
+  if(!ok && host){ pendingClipLabel=label; if(host.post("v4:clip",text)){toast("Copying through the native host…","INFO");return} }
+  if(!ok){const ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.append(ta);ta.select();try{ok=document.execCommand("copy")}catch{ok=false}ta.remove()}
+  toast(ok?label+" copied":"Clipboard unavailable. Select the text and copy manually.",ok?"SUCCESS":"WARNING");
+}
+
+
+function validProfile(p){
+  return p && typeof p.name==="string" && p.name.trim() && p.name.length<=40 && p.settings && (()=>{try{C.validate(p.settings);return true}catch{return false}})();
+}
+function normalizeProfile(raw){
+  const p={id:String(raw.id||("p"+now()+Math.random().toString(36).slice(2,7))),name:String(raw.name||"").trim().slice(0,40),settings:C.validate(raw.settings),created:Number(raw.created)||now(),updated:Number(raw.updated)||now(),history:[]};
+  if(Array.isArray(raw.history)) p.history=raw.history.slice(-10).map(h=>({at:Number(h.at)||now(),action:String(h.action||"updated").slice(0,40),settings:C.validate(h.settings)})).filter(Boolean);
+  return p;
+}
+function load(){
+  let raw=null;
+  try{raw=localStorage.getItem(STORE)}catch{raw=null}
+  if(!raw) return true;
+  try{
+    const saved=JSON.parse(raw);
+    if(!saved||typeof saved!=="object"||saved.version!==2) throw Error("Unsupported local schema");
+    state.prefs=C.validate(saved.prefs);
+    state.profiles=Array.isArray(saved.profiles)?saved.profiles.slice(0,50).map(normalizeProfile).filter(validProfile):[];
+    state.favorites=Array.isArray(saved.favorites)?saved.favorites.filter(k=>k in C.defaults):[];
+    state.history=Array.isArray(saved.history)?saved.history.slice(-50).filter(h=>h&&h.at&&h.msg).map(h=>({at:Number(h.at),level:levelOf(h.level),msg:String(h.msg)})):[];
+    state.recent=Array.isArray(saved.recent)?saved.recent.slice(-12).filter(r=>r&&r.key in C.defaults).map(r=>({t:Number(r.t)||now(),key:String(r.key),from:r.from,to:r.to})):[];
+    return true;
+  }catch(err){
+    try{localStorage.setItem(CORRUPT,raw)}catch{}
+    state.prefs={...C.defaults}; state.profiles=[]; state.favorites=[]; state.history=[];
+    state.notifications.push({id:"n-corrupt",t:now(),level:"WARNING",msg:"Local preferences were corrupted and were reset. The raw copy was archived under "+CORRUPT+".",read:false});
+    return false;
+  }
+}
+function persist(){
+  try{localStorage.setItem(STORE,JSON.stringify({version:2,prefs:state.prefs,profiles:state.profiles,favorites:state.favorites,history:state.history.slice(-50),recent:state.recent.slice(-12)}));return true}
+  catch{return false}
+}
+function pushHistory(msg,level,at){state.history.push({at:at||now(),level:levelOf(level),msg:String(msg)});if(state.history.length>50)state.history.shift()}
+function pushUndo(label){
+  state.undo.push({prefs:clone(state.prefs),label}); if(state.undo.length>30)state.undo.shift();
+  state.redo=[]; renderButtons();
+}
+function applyPrefs(next,label,options){
+  const opts=options||{};
+  let valid; try{valid=C.validate(next)}catch(err){notify("ERROR","Preference rejected: "+err.message);return false}
+  const before=clone(state.prefs);
+  if(opts.recordUndo!==false) pushUndo(label||"Preference change");
+  state.prefs=valid;
+  for(const k of Object.keys(C.defaults)){
+    if(before[k]!==valid[k]) state.recent.push({t:now(),key:k,from:before[k],to:valid[k]});
+  }
+  if(state.recent.length>12) state.recent.splice(0,state.recent.length-12);
+  const ok=persist();
+  renderAll();
+  pushHistory(label||"Updated preferences","SUCCESS");
+  log("SUCCESS",label||"Updated preferences");
+  if(host){
+    try{host.post("v4:prefs",JSON.stringify(valid))}catch{}
+  }
+  if(!ok) notify("WARNING","Preferences applied in memory; local storage is unavailable.");
+  return true;
+}
+function undo(){
+  if(!state.undo.length) return;
+  const item=state.undo.pop(); state.redo.push({prefs:clone(state.prefs),label:item.label});
+  state.prefs=C.validate(item.prefs); persist(); renderAll(); log("SUCCESS","Undo: "+item.label);
+}
+function redo(){
+  if(!state.redo.length) return;
+  const item=state.redo.pop(); state.undo.push({prefs:clone(state.prefs),label:item.label});
+  state.prefs=C.validate(item.prefs); persist(); renderAll(); log("SUCCESS","Redo: "+item.label);
+}
+
+function renderButtons(){
+  ["undo","undo2"].forEach(id=>{const b=$(id);if(b)b.disabled=!state.undo.length});
+  ["redo","redo2"].forEach(id=>{const b=$(id);if(b)b.disabled=!state.redo.length});
+}
+function renderPrefs(){
+  document.documentElement.style.setProperty("--accent",({emerald:"#38ef9a",ice:"#86caff",violet:"#c1a0ff",amber:"#f8c16a"})[state.prefs.accent]);
+  document.documentElement.style.setProperty("--accent-bg",({emerald:"#12372a",ice:"#153047",violet:"#2d2344",amber:"#3c2d18"})[state.prefs.accent]);
+  document.body.style.zoom=state.prefs.scale/100;
+  document.body.dataset.density=state.prefs.density;
+  document.body.dataset.motion=state.prefs.reducedMotion?"off":"on";
+  document.body.dataset.help=String(state.prefs.help);
+  $("shell").classList.toggle("topnav",state.prefs.navigation==="top");
+  document.querySelectorAll("[data-pref]").forEach(el=>{
+    const v=state.prefs[el.dataset.pref];
+    if(el.type==="checkbox") el.checked=v; else el.value=String(v);
+  });
+  document.querySelectorAll("[data-fav]").forEach(b=>b.setAttribute("aria-pressed",String(state.favorites.includes(b.dataset.fav))));
+  $("exportCode").value=C.encode(state.prefs);
+}
+function renderSummary(){
+  const box=$("summary"); box.replaceChildren();
+  for(const [k,v] of Object.entries(state.prefs)){
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=prefLabels[k]||k;
+    const s=document.createElement("span"); s.className="value"; s.textContent=String(v);
+    d.append(b,s); box.append(d);
+  }
+  const fav=$("favoritesCard"); fav.replaceChildren();
+  if(!state.favorites.length){fav.textContent="No favorite settings yet. Use the ★ buttons in Appearance.";}
+  for(const k of state.favorites){
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=prefLabels[k]||k;
+    const s=document.createElement("span"); s.className="value"; s.textContent=String(state.prefs[k]);
+    d.append(b,s); fav.append(d);
+  }
+}
+function renderRecent(){
+  const box=$("recent"); box.replaceChildren();
+  if(!state.recent.length){box.textContent="No changes yet.";return}
+  state.recent.slice(-8).reverse().forEach(r=>{
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=prefLabels[r.key]||r.key;
+    const s=document.createElement("span"); s.className="value"; s.textContent=String(r.from)+" → "+String(r.to);
+    d.append(b,s); box.append(d);
+  });
+  const rb=$("recentSettings"); rb.replaceChildren();
+  if(!state.recent.length){rb.textContent="No changes yet.";return}
+  state.recent.slice(-10).reverse().forEach(r=>{
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=prefLabels[r.key]||r.key;
+    const s=document.createElement("span"); s.className="value"; s.textContent=iso(r.t)+" · "+String(r.from)+" → "+String(r.to);
+    d.append(b,s); rb.append(d);
+  });
+}
+function renderActivity(){
+  const box=$("recentEvents"); box.replaceChildren();
+  const last=state.events.slice(-4).reverse();
+  if(!last.length){box.textContent="No activity yet.";}
+  last.forEach(e=>{
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=e.level;
+    const s=document.createElement("span"); s.className="value"; s.textContent=iso(e.t)+" · "+e.msg;
+    d.append(b,s); box.append(d);
+  });
+  $("appEvents").textContent=String(state.events.length);
+  $("appProfiles").textContent=String(state.profiles.length);
+}
+function renderNotifications(){
+  const unread=state.notifications.filter(n=>!n.read).length;
+  const badge=$("notifBadge"); badge.hidden=unread===0; badge.textContent=String(unread);
+  const list=$("notifList"); list.replaceChildren();
+  if(!state.notifications.length) list.textContent="No notifications.";
+  [...state.notifications].reverse().forEach(n=>{
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=n.level;
+    const s=document.createElement("span"); s.className="value"; s.textContent=iso(n.t)+" · "+n.msg;
+    d.append(b,s); list.append(d);
+  });
+}
+function renderProfiles(){
+  const list=$("profileList"); list.replaceChildren();
+  if(!state.profiles.length){list.textContent="No saved profiles yet.";}
+  state.profiles.forEach((p,index)=>{
+    const d=document.createElement("div"); d.className="tile";
+    const t=document.createElement("strong"); t.textContent=p.name;
+    const sp=document.createElement("span"); sp.className="spacer";
+    const apply=document.createElement("button"); apply.textContent="Apply"; apply.className="primary";
+    apply.onclick=()=>{ if(applyPrefs(p.settings,"Applied profile “"+p.name+"”")){ p.history.push({at:now(),action:"applied",settings:clone(p.settings)}); if(p.history.length>10)p.history.shift(); persist(); renderProfiles(); } };
+    const rename=document.createElement("button"); rename.textContent="Rename"; rename.onclick=async()=>{const name=await askText("Rename profile",p.name);if(!name)return;const trimmed=name.trim().slice(0,40);if(!trimmed){notify("ERROR","Profile name is required.");return}if(state.profiles.some(x=>x!==p&&x.name.toLowerCase()===trimmed.toLowerCase())){notify("ERROR","A profile with that name already exists.");return}p.name=trimmed;p.updated=now();persist();renderProfiles();pushHistory("Renamed profile to “"+trimmed+"”","SUCCESS");log("SUCCESS","Renamed profile");};
+    const dup=document.createElement("button"); dup.textContent="Duplicate"; dup.onclick=()=>{if(state.profiles.length>=50){notify("ERROR","Profile limit reached (50).");return}let base=p.name+" copy",name=base,n=2;while(state.profiles.some(x=>x.name.toLowerCase()===name.toLowerCase())){name=base+" "+n++;}const copy=normalizeProfile({name,settings:clone(p.settings),created:now(),updated:now(),history:[{at:now(),action:"duplicated",settings:clone(p.settings)}]});state.profiles.push(copy);persist();renderProfiles();pushHistory("Duplicated profile “"+p.name+"”","SUCCESS");log("SUCCESS","Duplicated profile");};
+    const code=document.createElement("button"); code.textContent="Export"; code.onclick=()=>{openCode("Profile code — "+p.name,C.encode(p.settings));log("INFO","Opened export code for “"+p.name+"”");};
+    const hist=document.createElement("button"); hist.textContent="History"; hist.onclick=()=>openHistory(p);
+    const del=document.createElement("button"); del.textContent="Delete"; del.className="danger"; del.onclick=()=>{if(!confirm("Delete profile “"+p.name+"”?"))return;state.profiles.splice(index,1);persist();renderProfiles();pushHistory("Deleted profile “"+p.name+"”","WARNING");log("WARNING","Deleted profile “"+p.name+"”");};
+    d.append(t,sp,apply,rename,dup,code,hist,del); list.append(d);
+  });
+  const hist=$("profileHistory"); hist.replaceChildren();
+  if(!state.history.length){hist.textContent="No profile actions yet.";}
+  [...state.history].slice(-15).reverse().forEach(h=>{
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=h.level;
+    const s=document.createElement("span"); s.className="value"; s.textContent=iso(h.at)+" · "+h.msg;
+    d.append(b,s); hist.append(d);
+  });
+}
+function renderDiagnostics(){
+  const box=$("logs"); if(!box) return;
+  const q=($("logFilter").value||"").toLowerCase();
+  const lvl=$("levelFilter").value;
+  const rows=state.events.filter(e=>(!lvl||e.level===lvl)&&(!q||e.msg.toLowerCase().includes(q)));
+  box.textContent=rows.length?rows.map(e=>"["+e.level.padEnd(7)+"] "+iso(e.t)+"  "+e.msg).join("\n"):"No diagnostic entries match.";
+}
+function renderAccount(){
+  const s=hostStatus;
+  const set=(id,text)=>{const el=$(id); if(el) el.textContent=text};
+  if(!host){
+    set("hostLabel","Local workspace"); set("footState","NEXUS / V4 · Local workspace");
+    set("accHost","Not connected"); set("accAuth","Unverified"); set("accVerified","No");
+    set("accExpiry","Unavailable"); set("accConn","Offline"); set("accVersion","Unavailable");
+    set("accMessage","Connect the native host to read session status. This page never claims a successful login without server confirmation.");
+    set("appHost","Not connected"); set("appVersion","Unavailable"); set("appMode","Standalone page");
+    $("hostDot").className="dot";
+    return;
+  }
+  const verified=!!(s&&s.verified===true&&s.auth&&s.auth.live===true);
+  set("hostLabel","Host connected"); set("footState","NEXUS / V4 · Host connected");
+  $("hostDot").className="dot "+(verified?"ok":"");
+  set("accHost","Connected"); set("accAuth",s&&s.auth&&s.auth.stateText?s.auth.stateText:(verified?"Verified":"Unverified"));
+  set("accVerified",verified?"Yes":"No");
+  set("accExpiry",s&&s.expiryText?s.expiryText:"Unavailable");
+  set("accConn",s&&s.connection?s.connection:"Connected");
+  set("accVersion",s&&s.version?s.version:"Unavailable");
+  set("accMessage",(s&&(s.message||(s.auth&&s.auth.message)))||"Host returned no session message.");
+  set("appHost","Connected"); set("appVersion",s&&s.version?s.version:"Unavailable"); set("appMode","Native WebView2 host");
+  if(s&&s.auth&&s.auth.stateText==="Verified") set("appNotice","Session confirmed by the host. Account actions remain read-only in V4.");
+}
+
+function renderAll(){renderPrefs();renderSummary();renderRecent();renderActivity();renderNotifications();renderProfiles();renderDiagnostics();renderButtons();renderAccount();}
+function go(page){
+  if(!pages[page])return; active=page;
+  Object.keys(pages).forEach(p=>{const el=$(p);if(el)el.hidden=p!==page});
+  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
+  document.querySelectorAll("[data-page]").forEach(b=>{if(b.dataset.page!==page)b.removeAttribute("aria-current")});
+  if($("shell").classList.contains("expanded")) toggleRail(false);
+  log("INFO","Opened "+pages[page]);
+}
+function toggleRail(on){$("shell").classList.toggle("expanded",on);$("collapse").setAttribute("aria-expanded",String(on));$("collapse").setAttribute("aria-label",on?"Collapse navigation":"Expand navigation")}
+function star(k){const i=state.favorites.indexOf(k);if(i<0)state.favorites.push(k);else state.favorites.splice(i,1);persist();renderAll();log("SUCCESS",(i<0?"Favorited ":"Unfavorited ")+(prefLabels[k]||k))}
+
+function openCode(title,code){$("codeTitle").textContent=title;$("codeValue").value=code;$("codeDialog").showModal();$("codeValue").focus()}
+function openHistory(p){
+  $("historyTitle").textContent="Profile history — "+p.name;
+  const list=$("historyList"); list.replaceChildren();
+  const rows=[{at:p.created,action:"created",settings:p.settings},...p.history].slice(-10).reverse();
+  rows.forEach((h,idx)=>{
+    const d=document.createElement("div"); d.className="row";
+    const b=document.createElement("b"); b.textContent=iso(h.at)+" · "+h.action;
+    const btn=document.createElement("button"); btn.textContent="Restore";
+    btn.onclick=()=>{if(applyPrefs(h.settings,"Restored revision of “"+p.name+"”")){p.history.push({at:now(),action:"restored",settings:clone(h.settings)});p.updated=now();persist();renderProfiles();$("historyDialog").close();}};
+    d.append(b,btn); list.append(d);
+  });
+  if(!rows.length) list.textContent="No revisions stored.";
+  $("historyDialog").showModal();
+}
+function askText(title,value){
+  return new Promise(resolve=>{
+    $("textValue").value=value||"";
+    $("textDialog").querySelector("h2").textContent=title;
+    textResolve=resolve;
+    $("textDialog").showModal();
+    $("textValue").focus(); $("textValue").select();
+  });
+}
+function settleText(value){const r=textResolve;textResolve=null;$("textDialog").close();if(r)r(value)}
+
+/* ---------- Command palette ---------- */
+const commands=[
+  {label:"Toggle navigation style",run:()=>applyPrefs({...state.prefs,navigation:state.prefs.navigation==="rail"?"top":"rail"},"Changed navigation")},
+  {label:"Set accent: Emerald",run:()=>applyPrefs({...state.prefs,accent:"emerald"},"Changed accent")},
+  {label:"Set accent: Ice blue",run:()=>applyPrefs({...state.prefs,accent:"ice"},"Changed accent")},
+  {label:"Set accent: Violet",run:()=>applyPrefs({...state.prefs,accent:"violet"},"Changed accent")},
+  {label:"Set accent: Amber",run:()=>applyPrefs({...state.prefs,accent:"amber"},"Changed accent")},
+  {label:"Restore appearance defaults",run:()=>applyPrefs(C.defaults,"Defaults restored")},
+  {label:"Export current appearance code",run:()=>openCode("Current appearance code",C.encode(state.prefs))},
+  {label:"Import appearance code",run:()=>$("showImport").click()},
+  {label:"Open diagnostics",run:()=>go("diagnostics")},
+  {label:"Open account status",run:()=>go("account")},
+  {label:"Undo last preference change",run:undo},
+  {label:"Redo last preference change",run:redo}
+];
+function paletteBuild(){
+  const q=($("query").value||"").trim().toLowerCase();
+  const items=[];
+  for(const [key,name] of Object.entries(pages)) items.push({label:name,kind:"Page",run:()=>go(key)});
+  for(const key of Object.keys(prefLabels)) items.push({label:prefLabels[key]+" — "+String(state.prefs[key]),kind:"Setting",run:()=>{go("appearance");const el=document.querySelector('[data-pref="'+key+'"]');if(el){el.focus();el.scrollIntoView({block:"center"})}}});
+  for(const cmd of commands) items.push({label:cmd.label,kind:"Action",run:cmd.run});
+  return items.filter(i=>!q||i.label.toLowerCase().includes(q)||i.kind.toLowerCase().includes(q));
+}
+function paletteRender(){
+  const q=$("results"); q.replaceChildren(); paletteItems=paletteBuild();
+  if(paletteIndex>=paletteItems.length) paletteIndex=Math.max(0,paletteItems.length-1);
+  paletteItems.forEach((item,index)=>{
+    const b=document.createElement("button"); b.className="result"; b.type="button"; b.setAttribute("role","option");
+    b.textContent=item.label+"  ·  "+item.kind; b.setAttribute("aria-selected",String(index===paletteIndex));
+    b.onclick=()=>{closePalette();item.run()};
+    q.append(b);
+  });
+  if(!paletteItems.length){const d=document.createElement("div");d.className="sub";d.textContent="No matching command.";q.append(d)}
+}
+function openPalette(){if($("searchDialog").open)return;$("query").value="";paletteIndex=0;paletteRender();$("searchDialog").showModal();$("query").focus()}
+function closePalette(){$("searchDialog").close()}
+function paletteMove(delta){if(!paletteItems.length)return;paletteIndex=(paletteIndex+delta+paletteItems.length)%paletteItems.length;paletteRender()}
+function paletteRun(){const item=paletteItems[paletteIndex];if(!item)return;closePalette();item.run()}
+$("openSearch").onclick=openPalette;$("query").oninput=()=>{paletteIndex=0;paletteRender()};
+$("query").addEventListener("keydown",e=>{if(e.key==="ArrowDown"){e.preventDefault();paletteMove(1)}else if(e.key==="ArrowUp"){e.preventDefault();paletteMove(-1)}else if(e.key==="Enter"){e.preventDefault();paletteRun()}});
+$("closeSearch").onclick=closePalette;
+
+/* ---------- Navigation and bindings ---------- */
+document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>go(b.dataset.page));
+document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
+$("collapse").onclick=()=>toggleRail(!$("shell").classList.contains("expanded"));
+$("headerSettings").onclick=()=>go("appearance");
+document.querySelectorAll("[data-pref]").forEach(el=>el.onchange=()=>{
+  const value=el.type==="checkbox"?el.checked:el.dataset.pref==="scale"?Number(el.value):el.value;
+  applyPrefs({...state.prefs,[el.dataset.pref]:value},"Updated "+(prefLabels[el.dataset.pref]||el.dataset.pref));
+});
+document.querySelectorAll("[data-fav]").forEach(b=>b.onclick=()=>star(b.dataset.fav));
+$("reset").onclick=()=>applyPrefs(C.defaults,"Defaults restored");
+$("reset2").onclick=()=>applyPrefs(C.defaults,"Defaults restored");
+["undo","undo2"].forEach(id=>$(id).onclick=undo);
+["redo","redo2"].forEach(id=>$(id).onclick=redo);
+$("prefSearch").oninput=()=>{
+  const q=$("prefSearch").value.toLowerCase();
+  let any=false;
+  document.querySelectorAll("[data-search]").forEach(row=>{const hit=!q||row.dataset.search.includes(q)||row.textContent.toLowerCase().includes(q);row.hidden=!hit;if(hit)any=true});
+  $("searchEmpty").hidden=any;
+};
+$("saveProfile").onclick=()=>{
+  const name=$("profileName").value.trim();
+  if(!name){notify("ERROR","Enter a profile name.");return}
+  if(name.length>40){notify("ERROR","Profile names are limited to 40 characters.");return}
+  if(state.profiles.length>=50){notify("ERROR","Profile limit reached (50).");return}
+  if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){notify("ERROR","A profile with that name already exists.");return}
+  const p=normalizeProfile({name,settings:{...state.prefs},created:now(),updated:now()});
+  state.profiles.push(p); const ok=persist(); $("profileName").value=""; renderProfiles(); pushHistory("Created profile “"+name+"”","SUCCESS");
+  log("SUCCESS","Created profile “"+name+"”"); if(!ok)notify("WARNING","Profile created in memory; storage unavailable."); else toast("Profile created","SUCCESS");
+};
+$("copyCode").onclick=()=>copy($("exportCode").value,"Appearance code");
+$("copyCodeDialog").onclick=()=>copy($("codeValue").value,"Profile code");
+$("closeCode").onclick=()=>$("codeDialog").close();
+$("showImport").onclick=()=>{$("importCode").value="";$("diff").textContent="";$("applyCode").disabled=true;$("importDialog").showModal();$("importCode").focus()};
+$("importCode").oninput=()=>{$("applyCode").disabled=true;$("diff").textContent=""};
+$("inspectCode").onclick=()=>{
+  try{
+    const candidate=C.decode($("importCode").value.trim());
+    const changes=Object.keys(C.defaults).filter(k=>state.prefs[k]!==candidate[k]);
+    $("diff").textContent=changes.length?changes.map(k=>(prefLabels[k]||k)+": "+String(state.prefs[k])+" → "+String(candidate[k])).join("\n"):"No differences";
+    $("applyCode").disabled=false; $("applyCode").dataset.candidate=JSON.stringify(candidate);
+    log("SUCCESS","NX4 code validated");
+  }catch(err){$("applyCode").disabled=true;delete $("applyCode").dataset.candidate;$("diff").textContent="Invalid code: "+err.message;log("WARNING","NX4 import rejected: "+err.message)}
+};
+$("applyCode").onclick=()=>{
+  let candidate=null;try{candidate=JSON.parse($("applyCode").dataset.candidate)}catch{}
+  if(!candidate){notify("ERROR","Validate the code before applying.");return}
+  if(applyPrefs(candidate,"Imported appearance profile")){$("importDialog").close();pushHistory("Imported NX4 appearance profile","SUCCESS");log("SUCCESS","Imported NX4 appearance profile")}
+};
+$("cancelImport").onclick=()=>$("importDialog").close();
+$("clearLocal").onclick=()=>{if(!confirm("Reset local appearance preferences and remove all saved profiles?"))return;state.profiles=[];state.favorites=[];state.history=[];applyPrefs(C.defaults,"Local workspace reset");notify("WARNING","Local workspace reset.")};
+$("clearLogs").onclick=()=>{state.events=[];renderDiagnostics();renderActivity();log("INFO","Cleared local diagnostics")};
+$("copyLogs").onclick=()=>{const text=redact(state.events.map(e=>"["+e.level.padEnd(7)+"] "+new Date(e.t).toISOString()+"  "+e.msg).join("\n"));copy(text,"Redacted logs")};
+$("exportLogs").onclick=()=>{
+  const text=redact(state.events.map(e=>"["+e.level.padEnd(7)+"] "+new Date(e.t).toISOString()+"  "+e.msg).join("\n"));
+  if(host&&host.post("v4:export",text)){log("INFO","Diagnostics export requested from the native host");toast("Exporting diagnostics…","INFO");return}
+  try{const blob=new Blob([text],{type:"text/plain"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="nexus-v4-diagnostics.txt";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);log("SUCCESS","Exported redacted diagnostics")}catch{notify("ERROR","Export failed; use Copy redacted.")}
+};
+$("logFilter").oninput=renderDiagnostics;$("levelFilter").onchange=renderDiagnostics;
+$("openNotifications").onclick=()=>{state.notifications.forEach(n=>n.read=true);renderNotifications();$("notifDialog").showModal()};
+$("closeNotifs").onclick=()=>$("notifDialog").close();
+$("clearNotifs").onclick=()=>{state.notifications=[];renderNotifications();$("notifDialog").close()};
+$("refreshAccount").onclick=()=>{if(host){host.post("v4:hello");toast("Requested account status","INFO")}else notify("WARNING","Native host is not connected.")};
+$("copyAccountDiag").onclick=()=>{const s=hostStatus||{};const text=redact(JSON.stringify({host:!!host,status:s},null,2));copy(text,"Account diagnostics")};
+$("openLogsFromAccount").onclick=()=>go("diagnostics");
+$("textOk").onclick=()=>settleText($("textValue").value);
+$("textCancel").onclick=()=>settleText(null);
+$("textValue").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();settleText($("textValue").value)}else if(e.key==="Escape"){e.preventDefault();settleText(null)}});
+$("closeHistory").onclick=()=>$("historyDialog").close();
+
+/* ---------- Keyboard ---------- */
+document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openPalette();return}
+  if(e.key==="Escape"&&$("searchDialog").open){e.preventDefault();closePalette()}
+  if(e.target.closest&&e.target.closest("dialog"))return;
+  if((e.key==="ArrowDown"||e.key==="ArrowUp")&&document.activeElement&&document.activeElement.matches("[data-page]")){
+    e.preventDefault();const nav=[...document.querySelectorAll("[data-page]")];const i=nav.indexOf(document.activeElement);const next=nav[(i+(e.key==="ArrowDown"?1:nav.length-1))%nav.length];next.focus();
+  }
+});
+/* ---------- Host adapter ---------- */
+function HostBridge(){
+  const wv=window.chrome&&window.chrome.webview;
+  if(!wv) return null;
+  const b={post:(kind,payload)=>{try{wv.postMessage(payload===undefined?kind:kind+":"+payload);return true}catch{return false}}};
+  try{wv.addEventListener("message",event=>{
+    const raw=String(event.data||"");
+    if(raw.startsWith("v4:status:")){try{hostStatus=JSON.parse(raw.slice(10));renderAccount();log("INFO","Host status received")}catch{notify("WARNING","Host status was malformed.")}}
+    else if(raw==="v4:prefs:ok"){log("SUCCESS","Host saved appearance preferences")}
+    else if(raw.startsWith("v4:prefs:err")){notify("WARNING","Host could not save appearance preferences.")}
+    else if(raw==="v4:diag:ok"){}
+    else if(raw==="v4:clip:ok"){toast((pendingClipLabel||"Text")+" copied","SUCCESS");log("SUCCESS","Copied "+(pendingClipLabel||"text")+" through the native host");pendingClipLabel=""}
+    else if(raw==="v4:clip:err"){toast("Clipboard unavailable. Select the text and copy manually.","WARNING");log("WARNING","Native clipboard write failed");pendingClipLabel=""}
+    else if(raw.startsWith("v4:export:ok:")){const p=raw.slice(13);toast("Diagnostics exported","SUCCESS");log("SUCCESS","Exported diagnostics to "+p)}
+    else if(raw==="v4:export:err"){notify("ERROR","Native diagnostics export failed.")}
+  })}catch{}
+  b.post("v4:hello");
+  /* Legacy readiness handshake: the native host marks the embedded page ready
+   * (and removes its temporary copy) only after the page sends "hello". */
+  b.post("hello","");
+  return b;
+}
+
+/* ---------- boot ---------- */
+const loaded=load();
+host=HostBridge();
+renderAll();
+go("overview");
+log("INFO","Local workspace initialized");
+if(!loaded) log("WARNING","Recovered from corrupted local preference data");
+persist();
+/* Test seam for the automated UI suite; no product behaviour depends on it. */
+window.__nxTest={log,notify,redact,getState:()=>state,applyPrefs,setHostStatus:(status)=>{host=host||{post:()=>true};hostStatus=status;renderAccount();}};
+})();
+</script></body></html>

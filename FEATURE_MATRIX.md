@@ -30,6 +30,7 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-013 | Thread safety of counters/config | `rr_esp.c`, `menu_webview.cpp` | — | SUSPECTED | `ISSUES.md` I-002/I-003 |
 | C-014 | Driver / mapper | `3_src_driver`, `4_src_mapper` | — | NOT_TESTED | review-only, never executed |
 | C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |
+| C-016 | V4 control center host adapter | `ui/control-center-v4/index.html`, `2_src_port/menu_webview.cpp` | OFFLINE + INTEGRATION | VERIFIED_INTEGRATION | 19/19 UI, 15/15 codec, real-host readiness/prefs/clipboard/export; real DPI/auth paths open — `docs/QA/V4_CONTROL_CENTER_QA.md` |
 
 ## B. Every public setting (161)
 
