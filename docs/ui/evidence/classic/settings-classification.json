@@ -1,0 +1,1890 @@
+{
+  "source": "2_src_port/menu_v2.html @ b152cab",
+  "count": 188,
+  "notes": {
+    "essential": "Save/Load and cleanup are mechanisms; they must stay functional without appearance switches.",
+    "verification": "Gameplay controls remain NOT_TESTED live; appearance/settings tested in the Classic QA pass."
+  },
+  "controls": [
+    {
+      "tab": "players",
+      "id": "master_player",
+      "label": "Player ESPOne switch for every row below",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "master_look",
+      "label": "Look & chamsSkeleton, chams, self status",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "fight_mode",
+      "label": "Fight modePlayer ESP only. F3",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "enabled",
+      "label": "Enable overlayMaster switch for every ESP layer",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_self",
+      "label": "Show own character",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_clan",
+      "label": "Clan membersDrawn in the clan colour",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_police",
+      "label": "Police coworkers",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_party",
+      "label": "Party membersSquad mates, separate from clan",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_box",
+      "label": "Boxes",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_skeleton",
+      "label": "Skeleton",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_head",
+      "label": "Head marker",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "cham_on",
+      "label": "ChamsHighlights the body through geometry",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "cham_alpha",
+      "label": "Cham opacity55 %",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "vehicle_chams",
+      "label": "Vehicle chams",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_vehicle_markers",
+      "label": "Vehicle markers",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_vehicle_occupants",
+      "label": "Vehicle occupantsOnly when seat data is readable",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "car_owner",
+      "label": "Vehicle owner + speedOwner nickname, engine state, km/h",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "hide_local_vehicle",
+      "label": "Hide my vehicleSkip the car you are sitting in",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "freecam_on",
+      "label": "Free cameraW/A/S/D + Space/Ctrl, Shift boost",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "freecam_speed",
+      "label": "Free cam speed40",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "vehicle_icons",
+      "label": "Body silhouettesTop-down shape per model: sedan, pickup, truck, bike, helicopter, boat",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "vehicle_shape",
+      "label": "Vehicle shapeOutline follows the real body",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "vehicle_label",
+      "label": "Vehicle labelIcon, name, or both",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "max_distance",
+      "label": "ESP range150 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "skel_distance",
+      "label": "Skeleton range150 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "name_distance",
+      "label": "Name range60 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "detail_distance",
+      "label": "Weapon range40 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "line_w",
+      "label": "Line width1 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "text_outline8",
+      "label": "8-way text outlineFull halo ring; off uses 2 diagonal passes",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "no_shake",
+      "label": "No camera shakeDamps recoil jitter while firing",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "esp_priority",
+      "label": "ESP prioritiesZ-order, overlap, anchors, crew merge, compact, fire-minimal",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "friends_on",
+      "label": "Friend whitelistSkips listed names in aim, triggerbot and colours them green",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_hitbox",
+      "label": "HitboxesDraw the aim volumes (sphere or capsule)",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "hitbox_style",
+      "label": "Hitbox styleSphere rings or capsule segments",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "plot_panel",
+      "label": "Plot panelNearest plot: owner, timers, buildings (key K)",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_vehicle_trunk",
+      "label": "Vehicle trunkItem count in the car card",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "players",
+      "id": "show_buyer_cash",
+      "label": "Buyer cashCash on the table in the buyer label",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_name",
+      "label": "NamesNot replicated for remote players in this build",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "Unsupported control",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_weapon",
+      "label": "Held weapon",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_distance",
+      "label": "Distance",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_armor",
+      "label": "ArmorShows an A badge when armoured",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_crouch",
+      "label": "Crouching",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_health",
+      "label": "HealthLocal player only; remote health is not replicated",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "Requires verification",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_soldier",
+      "label": "Soldier",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_prisoner",
+      "label": "Prisoner",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_citizen",
+      "label": "Citizen",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_robber",
+      "label": "Robber",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_cop",
+      "label": "Cop",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_oof",
+      "label": "Out-of-view arrowsChevrons on the frame edge",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "oof_range",
+      "label": "Arrow range1005 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "arrow_size",
+      "label": "Arrow size22 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "arrow_inset",
+      "label": "Edge inset40 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "box_style",
+      "label": "Box styleCorners, frame, brackets",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_box_fill",
+      "label": "Box fillFaint wash behind the box",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "box_fade",
+      "label": "Distance fadeDistant contacts recede",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_snapline",
+      "label": "SnaplinesLine from screen bottom to each contact",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "snapline_radius",
+      "label": "Snapline radius90 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "fade_start",
+      "label": "Fade starts at30 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "health_style",
+      "label": "Health styleLeft rail, under bar, or pips",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "health_numbers",
+      "label": "Health numbersShown beside the rail",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_marker_dot",
+      "label": "Marker dotDot on the head",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "skel_style",
+      "label": "Skeleton styleJoint dots follow this too",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "skel_joints",
+      "label": "Joint dotsRings the bend points",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "name_plate",
+      "label": "Name plateCard behind the name",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "show_role_tag",
+      "label": "Role tagCOP / ROBBER / CLAN prefix",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "weapon_label",
+      "label": "WeaponAbove the head; FISTS when unarmed",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "labels",
+      "id": "weapon_icons",
+      "label": "Weapon glyph",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "master_loot",
+      "label": "Loot ESPCarryables and loot nodes",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_loot",
+      "label": "Loose items",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_loot_nodes",
+      "label": "Loot nodes",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_label",
+      "label": "Loot labelIcon, name, or both",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_containers",
+      "label": "Containers",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "hide_empty_containers",
+      "label": "Hide empty containersUses the container empty flag",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_doors",
+      "label": "Doors",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_dropped_loot",
+      "label": "Dropped loot",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_vehicle_loot",
+      "label": "Vehicle loot",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_min_value",
+      "label": "Minimum value2500 $",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "show_loot_value",
+      "label": "Show valuePrice next to the name",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "instant_loot",
+      "label": "Instant lootReveals every item the moment a container opens",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_none",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_common",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_uncommon",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_rare",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_epic",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_legendary",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "loot",
+      "id": "loot_tier_exotic",
+      "label": "",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "master_world",
+      "label": "World ESPVehicles and every prop kind below",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_cameras",
+      "label": "Cameras",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_alarms",
+      "label": "Alarms",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_bases",
+      "label": "Bases",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_workbenches",
+      "label": "Workbenches",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_atms",
+      "label": "ATMs",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_bodybags",
+      "label": "Body bags",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_misc_world",
+      "label": "Utility propsFirst aid, cop boxes, buyers, POI",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_storage",
+      "label": "Storage",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_defences",
+      "label": "Defences",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_garages",
+      "label": "Garages",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_growtables",
+      "label": "Grow tables",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "show_crypto",
+      "label": "Crypto farms",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "world_range",
+      "label": "World range1005 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "master_aim",
+      "label": "Aim assistWhole subsystem",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_on",
+      "label": "Aim assistHold the bound key to engage",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_show_fov",
+      "label": "Draw FOV circle",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "fov_change",
+      "label": "Camera FOV80 deg",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_los_on",
+      "label": "Visible onlySkip targets behind collision geometry",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_closest_first",
+      "label": "Closest target first",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_multipoint",
+      "label": "Multipoint hitboxSamples around the bone and keeps a visible point",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_humanize",
+      "label": "Humanization0 %",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "show_target_line",
+      "label": "Target lineCrosshair to the current aim point",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_multipoint_scale",
+      "label": "Multipoint size100 %",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_clan",
+      "label": "Target clan members",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_police",
+      "label": "Target police coworkers",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_party",
+      "label": "Target partyAim at squad mates",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_bone",
+      "label": "Target groupNearest joint inside the group",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "bind",
+      "label": "Hold key",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_fov_px",
+      "label": "FOV radius150 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_smooth",
+      "label": "Smoothing5",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_aim_cal",
+      "label": "StrengthMouse counts per pixel of error. Tune until it lands.100",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_dist",
+      "label": "Aim rangeUnlimited",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_mode",
+      "label": "ModeNormal eases, instant snaps",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_deadzone",
+      "label": "DeadzoneRest inside this radius2 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_prediction",
+      "label": "PredictionLead a moving target",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "pred_vehicle",
+      "label": "Lead vehiclesPredict seated/vehicle targets separately",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "pred_camera",
+      "label": "Lead with sample ageAdds the measured snapshot age to the lead",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "pred_network_ms",
+      "label": "Network buffer0 ms",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "pred_scale",
+      "label": "Lead scale100 %",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "show_aim_line",
+      "label": "Target lineCentre to the picked joint",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "triggerbot_on",
+      "label": "TriggerbotFires when a visible hitbox is under the crosshair",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "trigger_delay_ms",
+      "label": "Trigger delay60 ms",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "trigger_fov_px",
+      "label": "Trigger FOV60 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "trigger_hit_chance",
+      "label": "Trigger hit chance100 %",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "trigger_hold",
+      "label": "Trigger holdKeep firing while the target stays",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "trigger_key",
+      "label": "Trigger key",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "plot_key",
+      "label": "Plot panel",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_soldier",
+      "label": "Soldier",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_prisoner",
+      "label": "Prisoner",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_citizen",
+      "label": "Citizen",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_robber",
+      "label": "Robber",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_cop",
+      "label": "Cop",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_clan",
+      "label": "Clan mates",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "Duplicate control",
+      "verification": "NOT_TESTED",
+      "occurrence": 2
+    },
+    {
+      "tab": "aim",
+      "id": "aa_target_police",
+      "label": "Police coworkers",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "Duplicate control",
+      "verification": "NOT_TESTED",
+      "occurrence": 2
+    },
+    {
+      "tab": "aim",
+      "id": "hk_overlay",
+      "label": "Overlay on/off",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "hk_menu",
+      "label": "Open this menu",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "aim",
+      "id": "hk_panic",
+      "label": "Panic (unload)",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "radar",
+      "id": "master_radar",
+      "label": "RadarWhole plot on or off",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "radar",
+      "id": "radar_on",
+      "label": "Radar enabled",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "radar",
+      "id": "radar_on",
+      "label": "Show radar",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "Duplicate control",
+      "verification": "NOT_TESTED",
+      "occurrence": 2
+    },
+    {
+      "tab": "radar",
+      "id": "radar_world",
+      "label": "Include world markersLoot, containers, doors and vehicles",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "radar",
+      "id": "radar_range",
+      "label": "Radar range265 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "radar",
+      "id": "radar_marker_size",
+      "label": "Marker size3 px",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "0",
+      "label": "Default marker#336699",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "1",
+      "label": "Hostile#FF5656",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "2",
+      "label": "Police#78FF8C",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "3",
+      "label": "Civilian#56FFF6",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "4",
+      "label": "Own character#9E9E9E",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "5",
+      "label": "Downed#FFFFFF",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "6",
+      "label": "Name#FFFFFF",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "7",
+      "label": "Weapon#FFFFFF",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "8",
+      "label": "Distance#FFFFFF",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "9",
+      "label": "Armor#FFFFFF",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "14",
+      "label": "Aim circle#DCDCDC",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "10",
+      "label": "Vehicles#FFFFFF",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "11",
+      "label": "Loot#78FF8C",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "12",
+      "label": "Containers & doors#FFB042",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "13",
+      "label": "Skeleton#8B5CF6",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "15",
+      "label": "Health high#6EE68C",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "16",
+      "label": "Health medium#FFC454",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "17",
+      "label": "Health low#FF6060",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "18",
+      "label": "Radar hostile#FF5656",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "19",
+      "label": "Radar friendly#78FF8C",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "colors",
+      "id": "20",
+      "label": "Radar object#969696",
+      "tag": "INPUT",
+      "type": "color",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "environment",
+      "id": "cleanAuto",
+      "label": "",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Essential system invariant",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "rcs",
+      "id": "rcs_on",
+      "label": "RCS Pulls the view down while the trigger is held",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "rcs",
+      "id": "rcs_strength",
+      "label": "RCS strength55 %",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "risky",
+      "id": "radar_rotate",
+      "label": "Radar rotateRotate the plot with the view",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "risky",
+      "id": "radar_blips",
+      "label": "Radar blipsWhat the plot shows",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "risky",
+      "id": "show_radar_local",
+      "label": "Own radar marker",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "risky",
+      "id": "radar_cone",
+      "label": "View coneShows the camera's actual field of view",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "risky",
+      "id": "loot_icons",
+      "label": "Loot glyphsIcon or name per item",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefBg",
+      "label": "Background animationSlow ambient green drift behind the panels",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefOpacity",
+      "label": "Panel opacityDensity of cards and the main glass surface",
+      "tag": "SELECT",
+      "type": "select-one",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefScale",
+      "label": "UI scaleScale the whole menu without changing the window",
+      "tag": "SELECT",
+      "type": "select-one",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefMotion",
+      "label": "Reduced motionDisable panel and background animation",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefReset",
+      "label": "",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefExport",
+      "label": "",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "prefImport",
+      "label": "",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "save",
+      "label": "",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Essential system invariant",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "nx-preferences",
+      "id": "load",
+      "label": "",
+      "tag": "BUTTON",
+      "type": "button",
+      "class": "Essential system invariant",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    }
+  ]
+}
