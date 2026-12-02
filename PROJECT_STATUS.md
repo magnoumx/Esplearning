@@ -342,3 +342,11 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   card verified in the real host at 125%.
 - Next: serialized inventory action queue + auto-loot/sell filters; live base/price
   verification in an owned game session.
+
+## 2026-12-02 — AI full-build command
+
+- Added `docs/AI_FULL_BUILD_COMMAND.md`: a complete execution prompt for another
+  agent to implement all deduplicated features, dump/verify updated offsets, add the
+  automation/inventory/routes/cosmetics systems, restructure the menu with preview
+  and top tabs, remove only true always-on toggles, add stream proof, and require
+  live/owned-game evidence. No feature claims were made by adding the prompt.
