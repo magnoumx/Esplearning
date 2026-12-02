@@ -71,6 +71,30 @@ MmCopyVirtualMemory(
     PSIZE_T ReturnSize
 );
 
+#ifndef PROCESS_VM_WRITE
+#define PROCESS_VM_WRITE 0x0020
+#endif
+#ifndef PROCESS_VM_OPERATION
+#define PROCESS_VM_OPERATION 0x0008
+#endif
+
+typedef NTSTATUS (NTAPI *PFN_NT_WRITE_VM)(
+    HANDLE ProcessHandle,
+    PVOID BaseAddress,
+    PVOID Buffer,
+    SIZE_T NumberOfBytesToWrite,
+    PSIZE_T NumberOfBytesWritten
+);
+
+static PFN_NT_WRITE_VM WmNtWriteVirtualMemory(VOID) {
+    static PFN_NT_WRITE_VM fn;
+    if (!fn) {
+        UNICODE_STRING name = RTL_CONSTANT_STRING(L"NtWriteVirtualMemory");
+        fn = (PFN_NT_WRITE_VM)MmGetSystemRoutineAddress(&name);
+    }
+    return fn;
+}
+
 NTKERNELAPI
 NTSTATUS
 IoCreateDriver(
@@ -259,9 +283,22 @@ static BOOLEAN WmResolveMouse(WM_MOU_SERVICE* service, PVOID* context) {
     PVOID* ext = (PVOID*)dev->DeviceExtension;
     if (!ext) { ObDereferenceObject(drv); return FALSE; }
 
+    /* Validate both pointers are in kernel range and plausible. */
     WM_MOU_SERVICE svc = (WM_MOU_SERVICE)ext[1];
     PVOID ctx = ext[0];
-    if ((ULONG_PTR)svc < (ULONG_PTR)MmSystemRangeStart || !ctx) {
+    
+    /* Service callback must be in kernel range. Context must be non-null. */
+    if ((ULONG_PTR)svc < (ULONG_PTR)MmSystemRangeStart) {
+        ObDereferenceObject(drv);
+        return FALSE;
+    }
+    /* Callback pointer should not be in module-mapped regions (user mode or unusual kernel areas). */
+    if ((ULONG_PTR)svc > (ULONG_PTR)MmSystemRangeStart + 0x200000000ULL) {
+        /* Likely outside expected kernel range. */
+        ObDereferenceObject(drv);
+        return FALSE;
+    }
+    if (!ctx) {
         ObDereferenceObject(drv);
         return FALSE;
     }
@@ -458,10 +495,27 @@ static NTSTATUS WmReadAttached(PEPROCESS process, ULONG_PTR address,
     return WmCopyInProcess(process, address, buffer, size, FALSE);
 }
 
-/* Write `size` bytes from `buffer` into `process` at `address`. */
+/* Write `size` bytes from `buffer` into `process` at `address`.
+ *
+ * NtWriteVirtualMemory validates the destination and returns STATUS_PARTIAL_COPY
+ * for a dead or read-only page instead of raising through a manually mapped
+ * image (where a raw RtlCopyMemory fault becomes bugcheck 0x1E). This is the
+ * only write path: MmCopyMemory is read-only, and the old attached write could
+ * fault on a page that changed protection after the read probe.
+ */
 static NTSTATUS WmWriteAttached(PEPROCESS process, ULONG_PTR address,
     PVOID buffer, SIZE_T size) {
-    return WmCopyInProcess(process, address, buffer, size, TRUE);
+    HANDLE hProc = NULL;
+    SIZE_T written = 0;
+    NTSTATUS status = ObOpenObjectByPointer(process, OBJ_KERNEL_HANDLE, NULL,
+        PROCESS_VM_WRITE | PROCESS_VM_OPERATION, *PsProcessType, KernelMode, &hProc);
+    if (!NT_SUCCESS(status)) return status;
+    PFN_NT_WRITE_VM writeVm = WmNtWriteVirtualMemory();
+    if (!writeVm) { ZwClose(hProc); return STATUS_NOT_IMPLEMENTED; }
+    status = writeVm(hProc, (PVOID)address, buffer, size, &written);
+    ZwClose(hProc);
+    if (NT_SUCCESS(status) && written != size) status = STATUS_PARTIAL_COPY;
+    return status;
 }
 
 static NTSTATUS WmReadRemote(ULONG pid, ULONG_PTR address,
@@ -632,11 +686,20 @@ static BOOLEAN WmIsProcessList(PLIST_ENTRY entry, LONG pidDelta) {
  * Use the process ID as an anchor and require list checks that include PID 4.
  * This relies on Windows-internal layout assumptions that may change.
  */
+/* FRAGILE: Searches EPROCESS structure for ActiveProcessLinks using hard-coded byte ranges.
+ * Layout differs between Windows 10 (1909), 11 (21H2), and 22H2+. If offsets change,
+ * process hiding fails silently and may hide the wrong process. This search is a best-effort
+ * fallback; production systems should use documented APIs or validate against known builds.
+ * TODO: Add Windows version detection and version-specific offset tables.
+ */
 static ULONG_PTR WmLinkOffset(PEPROCESS process) {
     PUCHAR base = (PUCHAR)process;
     ULONG_PTR pid = (ULONG_PTR)PsGetProcessId(process);
     ULONG_PTR pidOffset;
     LONG delta;
+    
+    /* Windows 10/11 x64 search range: PID typically around 0x2E0-0x440 depending on build.
+     * Bounds: 0x80 to 0xA40 covers typical EPROCESS size (~1500 bytes). */
 
     for (pidOffset = 0x80; pidOffset < 0xA40; pidOffset += sizeof(ULONG_PTR)) {
         ULONG_PTR value;
@@ -704,15 +767,27 @@ static NTSTATUS WmSetVeil(ULONG pid, BOOLEAN hide) {
         WM_VEIL* found = WmVeilSlot(pid);
         if (found) {
             __try {
-                if (found->flink && found->blink &&
+                /* CRITICAL: Check that neighbours are still valid before writing.
+                 * A concurrent list mutation between save and restore can pass corrupted
+                 * pointers to ActiveProcessLinks, causing 0x139 bugcheck. */
+                if (found->flink && found->blink && found->entry &&
                     found->flink->Blink == found->entry &&
                     found->blink->Flink == found->entry) {
-                    found->entry->Flink = found->flink;
-                    found->entry->Blink = found->blink;
-                    found->flink->Blink = found->entry;
-                    found->blink->Flink = found->entry;
+                    /* Verify neighbours are still in reasonable kernel range.
+                     * ActiveProcessLinks must be within EPROCESS structures. */
+                    if ((ULONG_PTR)found->flink >= (ULONG_PTR)MmSystemRangeStart &&
+                        (ULONG_PTR)found->blink >= (ULONG_PTR)MmSystemRangeStart &&
+                        (ULONG_PTR)found->entry >= (ULONG_PTR)MmSystemRangeStart) {
+                        found->entry->Flink = found->flink;
+                        found->entry->Blink = found->blink;
+                        found->flink->Blink = found->entry;
+                        found->blink->Flink = found->entry;
+                    } else {
+                        /* Neighbours outside expected kernel range; list may be corrupted. */
+                        status = STATUS_UNSUCCESSFUL;
+                    }
                 } else {
-                    /* Neighbours moved; remember this entry as unrestorable. */
+                    /* Neighbours moved or became invalid; remember this entry as unrestorable. */
                     status = STATUS_UNSUCCESSFUL;
                 }
             }
@@ -1124,7 +1199,7 @@ static NTSTATUS WmDispatch(PDEVICE_OBJECT deviceObject, PIRP irp) {
                 if (req.count == 0 || req.count > WM_BATCH_MAX ||
                     inputLength < sizeof(WM_BATCH) ||
                     req.count > outputLength ||
-                    req.total > outputLength - req.total ||
+                    req.total + req.count > outputLength ||
                     req.total > WM_MAX_TRANSFER ||
                     req.count > WM_MAX_TRANSFER - req.total) {
                     status = STATUS_INVALID_PARAMETER;
