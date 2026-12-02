@@ -280,6 +280,7 @@ void br_menu_post(const char* msg) { if (msg && *msg) wv_send(msg); }
 static HHOOK g_mouse_hook;
 static int g_prev_lmb;
 static HHOOK g_login_key_hook;
+static HHOOK g_menu_key_hook;
 
 /* Forwards one click in normalised client coordinates.
  *
@@ -338,6 +339,27 @@ static LRESULT CALLBACK login_key_proc(int code, WPARAM w, LPARAM l) {
         else if (k->vkCode == VK_ESCAPE) wv_send("close:");
     }
     return CallNextHookEx(g_login_key_hook, code, w, l);
+}
+
+/* Menu-only host: keep F1 working after the window is hidden. The overlay
+ * path registers the same key through the game thread, so this hook is limited
+ * to an explicit --menu launch to avoid a double toggle.
+ */
+static bool menu_host_mode(void) {
+    const char* cmd = GetCommandLineA();
+    return cmd && strstr(cmd, "--menu") != nullptr;
+}
+
+static LRESULT CALLBACK menu_key_proc(int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION && (w == WM_KEYDOWN || w == WM_SYSKEYDOWN)) {
+        const KBDLLHOOKSTRUCT* k = (const KBDLLHOOKSTRUCT*)l;
+        if (k->vkCode == VK_F1) {
+            int visible = InterlockedCompareExchange(&g_visible, 0, 0);
+            br_set_menu_visible(!visible);
+            return 1;
+        }
+    }
+    return CallNextHookEx(g_menu_key_hook, code, w, l);
 }
 
 static LRESULT CALLBACK mouse_hook_proc(int code, WPARAM w, LPARAM l) {
@@ -547,6 +569,10 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
         if (!g_mouse_hook) {
             g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(NULL), 0);
             if (g_login_mode) g_login_key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, login_key_proc, GetModuleHandleW(NULL), 0);
+            if (!g_login_mode && menu_host_mode() && !g_menu_key_hook) {
+                g_menu_key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, menu_key_proc, GetModuleHandleW(NULL), 0);
+                menu_log(g_menu_key_hook ? "menu key hook on" : "menu key hook FAILED", S_OK);
+            }
             menu_log(g_mouse_hook ? "mouse hook on" : "mouse hook FAILED", S_OK);
         }
         wv_send("state:" + build_state_json(b));
@@ -829,10 +855,26 @@ static void start_webview(const wchar_t* data_dir, bool allow_retry) {
     Microsoft::WRL::ComPtr<CoreWebView2EnvironmentOptions> options =
         Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     if (options) {
-        /* 1.0 scale is mandatory for hit-testing. The loopback debug port is
-         * opt-in through <home>\Nexus.ini [ui] webview_debug=1 so QA can drive
-         * the real page through CDP; shipping leaves it off. */
-        std::wstring args = L"--force-device-scale-factor=1";
+        /* Let WebView2 follow the host's per-monitor DPI. Pinning 1.0 made a
+         * 125/150 % desktop lay out at physical pixels and shrink the whole
+         * shell. Hit tests are forwarded as fractions of the client area, so
+         * they stay valid at any rasterisation scale.
+         */
+        std::wstring args;
+        /* QA-only rasterisation override for verifying the shipped binary at
+         * 100/150 % on a machine with one system scale. Unset = follow host DPI.
+         */
+        {
+            char scale[16] = "";
+            if (GetEnvironmentVariableA("NX_WEBVIEW_SCALE", scale, sizeof scale) > 0) {
+                double factor = atof(scale);
+                if (factor >= 0.5 && factor <= 3.0) {
+                    wchar_t add[48];
+                    swprintf_s(add, L" --force-device-scale-factor=%.2f", factor);
+                    args += add;
+                }
+            }
+        }
         {
             char home[MAX_PATH], ini[MAX_PATH];
             if (rr_home_dir(home, sizeof home)) {
@@ -1178,6 +1220,7 @@ void br_stop_menu(void){
     g_quit=1;
     if (g_mouse_hook) { UnhookWindowsHookEx(g_mouse_hook); g_mouse_hook = NULL; }
     if (g_login_key_hook) { UnhookWindowsHookEx(g_login_key_hook); g_login_key_hook = NULL; }
+    if (g_menu_key_hook) { UnhookWindowsHookEx(g_menu_key_hook); g_menu_key_hook = NULL; }
     if(g_hwnd) PostMessageW(g_hwnd,WM_NULL,0,0);
     WaitForSingleObject(g_thread,3000);
     CloseHandle(g_thread); g_thread=NULL;

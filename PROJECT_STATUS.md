@@ -290,3 +290,27 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
 - Rollback: `menu_v2=0` loads V1 (`Nexus — Overlay`); V4 remains off.
 - Next: decide whether to ship host DPI rasterisation; verify F1 hide/reopen
   with a live game session.
+
+## 2026-12-02 — Classic shell C02/C03 and HUD editor prototype
+
+- **C02 shell:** removed duplicated footer game/preview text, kept the header pill as the
+  single live status, restored all three shortcut hints at ≥440 px, fixed the shipped host
+  to follow monitor DPI (600×840 physical window retained), added an optional QA-only
+  `NX_WEBVIEW_SCALE` override, and added menu-only F1 reopen. Real 125 % shipped host and
+  100/150 % shipped-binary runs verified; contrast, focus, tooltips, reduced motion and
+  420/980 layouts checked.
+- **C03 audit:** 188 controls / 161 keys inventoried in the real host; 144 user
+  preferences, 36 advanced, 3 duplicate controls, 3 essential mechanisms, 1 unsupported,
+  1 requires verification. Duplicate `radar_on` / `aa_target_clan` / `aa_target_police`
+  controls and advanced progressive disclosure are documented, **not removed**.
+  `docs/QA/CLASSIC_SETTINGS_AUDIT.md` + JSON evidence.
+- **HUD editor:** standalone owned-fixture prototype at `ui/hud-editor/index.html` with
+  horizontal tabs, inspector, sample preview, draggable labels, snap guides, undo/redo,
+  reset, presets, contrast previews and property filter; no game connection.
+- **Evidence:** `docs/ui/evidence/classic-shell/`, `docs/QA/CLASSIC_SHELL_POLISH.md`,
+  `docs/ui/evidence/hud-editor/`, `docs/ui/HUD_EDITOR_DESIGN.md`.
+- **Remaining:** 100/150 runs use the QA env override (only one system scale available);
+  V1 legacy tab strip still scrolls at 150 %; duplicate control removal awaits review;
+  HUD editor is not embedded in the overlay.
+- **Next:** consolidate the three duplicate controls after review; wire the HUD editor to
+  the owned fixture's real preview.
