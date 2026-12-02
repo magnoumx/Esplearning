@@ -90,7 +90,7 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;str
   box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 var(--rim),var(--shadow-panel);
   animation:panelIn var(--dur-slow) var(--ease-out) both;
 }
-@keyframes panelIn{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes panelIn{from{opacity:0}to{opacity:1}}
 
 /* ---------- Title Bar (Nexus panel__bar) ---------- */
 header{
@@ -505,7 +505,10 @@ body[data-preview="1"] #preview{display:inline-block}
  --font-text:"Barlow","Segoe UI",sans-serif;
 }
 html,body{width:100%;height:100%;overflow:hidden}
-#app{background:var(--glass);isolation:isolate}
+#app{background:rgba(9,16,11,var(--glass-alpha,.94));isolation:isolate;transform:scale(var(--ui-scale,1));transform-origin:top left}
+:root{--panel-alpha:.69;--glass-alpha:.94;--ui-scale:1}
+:root[data-bg="off"] #app::before{animation:none;transform:none}
+:root[data-motion="reduced"] #app::before{animation:none}
 #app::before{
  content:"";position:absolute;inset:-35%;z-index:-1;pointer-events:none;
  background:radial-gradient(ellipse at 25% 25%,rgba(0,181,1,.11),transparent 35%),
@@ -541,7 +544,7 @@ html,body{width:100%;height:100%;overflow:hidden}
 .phead h1{font:600 21px/1.15 var(--font-display);letter-spacing:.015em}
 .phead p{font-size:12.5px;line-height:1.4;color:var(--text-2);margin:5px 0 0}
 .grid{grid-template-columns:minmax(0,1fr);gap:10px}
-.card{min-width:0;overflow:hidden;background:rgba(14,25,17,.69);border-radius:10px;box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 var(--rim)}
+.card{min-width:0;overflow:hidden;background:rgba(14,25,17,var(--panel-alpha,.69));border-radius:10px;box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 var(--rim)}
 .card>h2{padding:11px 13px 7px;color:var(--accent-text);font-size:11px;letter-spacing:.09em}
 .card>.rows{padding:0 13px 8px}
 .card>p{padding:4px 13px 11px;color:var(--text-2)}
@@ -555,11 +558,20 @@ footer{height:29px;padding:0 10px;gap:7px;background:rgba(8,16,10,.85);font-size
 footer .keys{gap:8px}footer #game{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nx-pref-actions{display:flex;gap:8px;padding:7px 13px 13px;flex-wrap:wrap}
 .nx-pref-actions .btn{height:34px;min-width:95px}
+.nx-modal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:rgba(2,6,3,.74);backdrop-filter:blur(4px)}
+.nx-modal[hidden]{display:none}
+.nx-modal .panel{width:min(460px,100%);background:rgba(9,16,11,.97);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line-strong),var(--shadow-modal);padding:16px}
+.nx-modal h2{margin:0;font:600 15px/1.2 var(--font-display);color:var(--text);letter-spacing:.02em}
+.nx-modal p{margin:6px 0 10px;color:var(--text-2);font-size:12.5px;line-height:1.4}
+.nx-modal textarea{width:100%;height:112px;resize:vertical;background:rgba(255,255,255,.05);color:var(--text);border:0;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);padding:9px 10px;font:500 12px/1.45 var(--font-text);outline:none;user-select:text}
+.nx-modal textarea:focus{box-shadow:inset 0 0 0 1px var(--accent-fill)}
+.nx-modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.nx-modal .actions .btn{height:34px;min-width:84px}
 @media(min-width:840px){.grid:not(.one){grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:440px){
  .body{flex-direction:column}
- #rail{width:100%;min-width:0;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:5px 6px;gap:3px;box-shadow:inset 0 -1px 0 var(--line)}
- #rail button[data-tab]{width:35px;height:35px;min-height:35px}
+ #rail{width:100%;min-width:0;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px;gap:2px;box-shadow:inset 0 -1px 0 var(--line)}
+ #rail button[data-tab]{width:32px;height:32px;min-height:32px}
  #rail button[data-tab][aria-selected="true"]::before{left:7px;right:7px;bottom:0;top:auto;width:auto;height:2px;transform:skewX(-24deg)}
  #rail button[data-tab="nx-preferences"]{margin:0;border-top:0}
  #pages{padding:12px 10px 15px}
@@ -1182,8 +1194,22 @@ footer .keys{gap:8px}footer #game{min-width:0;overflow:hidden;text-overflow:elli
         </div>
       </section>
 
-    <section id="nx-preferences" role="tabpanel" aria-label="Settings" hidden><div class="phead"><h1>Settings</h1><p>Manage saved preferences.</p></div><div class="grid one"><article class="card"><h2>Configuration</h2><p>Save the current configuration or reload your saved preferences.</p><div class="nx-pref-actions"><button class="btn" id="save" type="button" data-tip="Save settings to CoreRR.cfg">Save</button>
-<button class="btn" id="load" type="button" data-tip="Reload settings from CoreRR.cfg">Load</button></div></article></div></section>
+    <section id="nx-preferences" role="tabpanel" aria-label="Settings" hidden>
+      <div class="phead"><h1>Settings</h1><p>Appearance and saved configuration.</p></div>
+      <div class="grid">
+        <article class="card"><h2>Appearance</h2>
+          <div class="rows">
+            <label class="row"><span>Background animation<small>Slow ambient green drift behind the panels</small></span><input type="checkbox" id="prefBg" checked><i class="sw"></i></label>
+            <label class="row"><span>Panel opacity<small>Density of cards and the main glass surface</small></span><select class="cycle" id="prefOpacity" aria-label="Panel opacity"><option value="100">100%</option><option value="90">90%</option><option value="80">80%</option><option value="70">70%</option><option value="60">60%</option></select></label>
+            <label class="row"><span>UI scale<small>Scale the whole menu without changing the window</small></span><select class="cycle" id="prefScale" aria-label="UI scale"><option value="85">85%</option><option value="90">90%</option><option value="95">95%</option><option value="100">100%</option></select></label>
+            <label class="row"><span>Reduced motion<small>Disable panel and background animation</small></span><input type="checkbox" id="prefMotion"><i class="sw"></i></label>
+          </div>
+          <div class="nx-pref-actions"><button class="btn" id="prefReset" type="button">Reset appearance</button><button class="btn" id="prefExport" type="button">Copy code</button><button class="btn" id="prefImport" type="button">Import code</button></div>
+        </article>
+        <article class="card"><h2>Configuration</h2><p>Save the current configuration or reload your saved preferences.</p><div class="nx-pref-actions"><button class="btn" id="save" type="button" data-tip="Save settings to CoreRR.cfg">Save</button>
+<button class="btn" id="load" type="button" data-tip="Reload settings from CoreRR.cfg">Load</button></div></article>
+      </div>
+    </section>
 </main>
   </div>
 
@@ -1200,6 +1226,14 @@ footer .keys{gap:8px}footer #game{min-width:0;overflow:hidden;text-overflow:elli
 
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 </div>
+<div class="nx-modal" id="prefModal" role="dialog" aria-modal="true" aria-labelledby="prefTitle" hidden>
+  <div class="panel">
+    <h2 id="prefTitle">Appearance code</h2>
+    <p id="prefHint">Import or export the four appearance preferences. No account, device or game settings are included.</p>
+    <textarea id="prefCode" spellcheck="false" aria-label="Appearance code"></textarea>
+    <div class="actions"><button class="btn" id="prefClose" type="button">Close</button><button class="btn" id="prefCopy" type="button">Copy</button><button class="btn primary" id="prefApply" type="button">Apply</button></div>
+  </div>
+</div>
 <div class="tip" id="tip" role="tooltip"></div>
 
 <script>
@@ -1211,6 +1245,47 @@ const $ = id => document.getElementById(id);
 const all = (selector, root) => Array.prototype.slice.call((root || document).querySelectorAll(selector));
 
 if (!bridge) document.body.dataset.preview = "1";
+
+/* ---------- Appearance preferences (local presentation only) ---------- */
+const AP_KEY = "nx.classic.appearance.v1";
+const AP_DEFAULT = Object.freeze({ bg: true, opacity: 100, scale: 100, motion: false });
+function apInt(value, min, max, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : fallback;
+}
+function apBool(value, fallback) { return typeof value === "boolean" ? value : fallback; }
+function normalizeAP(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ...AP_DEFAULT };
+  return {
+    bg: apBool(value.bg, true),
+    opacity: apInt(value.opacity, 60, 100, 100),
+    scale: apInt(value.scale, 85, 100, 100),
+    motion: apBool(value.motion, false)
+  };
+}
+function loadAP() {
+  try {
+    const raw = localStorage.getItem(AP_KEY);
+    return raw ? normalizeAP(JSON.parse(raw)) : { ...AP_DEFAULT };
+  } catch (_) { return { ...AP_DEFAULT }; }
+}
+let ap = loadAP();
+function applyAP() {
+  const root = document.documentElement;
+  root.dataset.bg = ap.bg ? "on" : "off";
+  root.dataset.motion = ap.motion ? "reduced" : "full";
+  root.style.setProperty("--panel-alpha", (0.69 * ap.opacity / 100).toFixed(3));
+  root.style.setProperty("--glass-alpha", (0.94 * ap.opacity / 100).toFixed(3));
+  root.style.setProperty("--ui-scale", String(ap.scale / 100));
+  window.__nxUiScale = ap.scale / 100;
+  $("prefBg").checked = ap.bg;
+  $("prefOpacity").value = String(ap.opacity);
+  $("prefScale").value = String(ap.scale);
+  $("prefMotion").checked = ap.motion;
+}
+function saveAP() { try { localStorage.setItem(AP_KEY, JSON.stringify(ap)); } catch (_) {} }
+function updateAP(patch) { ap = normalizeAP({ ...ap, ...patch }); applyAP(); saveAP(); }
+applyAP();
 
 /* ---------- Tabs ---------- */
 const tabs = all("#rail [data-tab]");
@@ -1249,8 +1324,16 @@ function showTip(el) {
   const r = el.getBoundingClientRect();
   tipEl.classList.add("is-on");
   const tr = tipEl.getBoundingClientRect();
-  const x = Math.max(8, Math.min(window.innerWidth - tr.width - 8, r.left + r.width / 2 - tr.width / 2));
-  const y = r.bottom + 8 + tr.height < window.innerHeight ? r.bottom + 8 : r.top - tr.height - 8;
+  const rail = el.closest && el.closest("#rail");
+  let x, y;
+  if (rail && window.innerWidth > 440) {
+    /* Icon-only rail: place the label beside the icon, not under it. */
+    x = Math.min(window.innerWidth - tr.width - 8, r.right + 8);
+    y = Math.max(8, Math.min(window.innerHeight - tr.height - 8, r.top + r.height / 2 - tr.height / 2));
+  } else {
+    x = Math.max(8, Math.min(window.innerWidth - tr.width - 8, r.left + r.width / 2 - tr.width / 2));
+    y = r.bottom + 8 + tr.height < window.innerHeight ? r.bottom + 8 : r.top - tr.height - 8;
+  }
   tipEl.style.setProperty("--tx", x + "px");
   tipEl.style.setProperty("--ty", y + "px");
 }
@@ -1580,6 +1663,62 @@ window.addEventListener("mousedown", event => {
 /* ---------- Header Actions & Drag ---------- */
 $("save").addEventListener("click", () => send("act:save"));
 $("load").addEventListener("click", () => send("act:load"));
+
+/* ---------- Appearance controls ---------- */
+$("prefBg").addEventListener("change", e => updateAP({ bg: e.target.checked }));
+$("prefMotion").addEventListener("change", e => updateAP({ motion: e.target.checked }));
+$("prefOpacity").addEventListener("change", e => updateAP({ opacity: Number(e.target.value) }));
+$("prefScale").addEventListener("change", e => updateAP({ scale: Number(e.target.value) }));
+$("prefReset").addEventListener("click", () => {
+  ap = { ...AP_DEFAULT };
+  applyAP();
+  saveAP();
+  toast("Appearance reset", "ok");
+});
+
+const prefModal = $("prefModal");
+function openPrefModal(mode) {
+  const exportMode = mode === "export";
+  $("prefTitle").textContent = exportMode ? "Export appearance code" : "Import appearance code";
+  $("prefHint").textContent = exportMode
+    ? "The code contains only background animation, panel opacity, UI scale and reduced motion."
+    : "Paste an appearance code. Unknown or out-of-range values fall back to defaults.";
+  $("prefCode").readOnly = exportMode;
+  $("prefCode").value = exportMode ? JSON.stringify(ap) : "";
+  $("prefApply").hidden = exportMode;
+  $("prefCopy").hidden = !exportMode;
+  prefModal.hidden = false;
+  $("prefCode").focus();
+  if (exportMode) $("prefCode").select();
+}
+$("prefExport").addEventListener("click", () => openPrefModal("export"));
+$("prefImport").addEventListener("click", () => openPrefModal("import"));
+$("prefClose").addEventListener("click", () => { prefModal.hidden = true; });
+$("prefCopy").addEventListener("click", async () => {
+  const code = $("prefCode").value;
+  let ok = false;
+  try {
+    await Promise.race([navigator.clipboard.writeText(code), new Promise((_, reject) => setTimeout(() => reject(Error("timeout")), 300))]);
+    ok = true;
+  } catch (_) {
+    $("prefCode").select();
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+  }
+  toast(ok ? "Appearance code copied" : "Press Ctrl+C to copy the selected code", ok ? "ok" : "warn");
+});
+$("prefApply").addEventListener("click", () => {
+  let parsed;
+  try { parsed = JSON.parse($("prefCode").value); } catch (_) { parsed = null; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { toast("Bad appearance code", "err"); return; }
+  ap = normalizeAP(parsed);
+  applyAP();
+  saveAP();
+  prefModal.hidden = true;
+  toast("Appearance imported", "ok");
+});
+prefModal.addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); prefModal.hidden = true; }
+});
 $("close").addEventListener("click", () => send("close:"));
 
 const head = $("head");
@@ -1719,7 +1858,8 @@ function dispatch(data) {
     const fx = parts[0], fy = parts[1];
     if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) return;
     lastHitAt = now;
-    const hx = fx * window.innerWidth, hy = fy * window.innerHeight;
+    const uiScale = Number(window.__nxUiScale) || 1;
+    const hx = fx * window.innerWidth / uiScale, hy = fy * window.innerHeight / uiScale;
     const el = document.elementFromPoint(hx, hy);
     const hit = el ? el.closest("button, label, input, .chip, [role=tab], [data-key]") : null;
     if (!hit) return;

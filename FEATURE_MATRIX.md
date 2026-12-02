@@ -30,6 +30,7 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-013 | Thread safety of counters/config | `rr_esp.c`, `menu_webview.cpp` | — | SUSPECTED | `ISSUES.md` I-002/I-003 |
 | C-014 | Driver / mapper | `3_src_driver`, `4_src_mapper` | — | NOT_TESTED | review-only, never executed |
 | C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |
+| C-016 | Classic menu appearance + layout | `2_src_port/menu_v2.html` | INTEGRATION | VERIFIED_INTEGRATION | real host 600×840, 125/150 DPI temporary builds, 420/980 layouts, Save/Load, persistence, V1 fallback — `docs/QA/CLASSIC_MENU_REFINEMENT.md` |
 
 ## B. Every public setting (161)
 
