@@ -57,6 +57,7 @@ Do not claim stable on build success alone. Open issues from 432c396: shipped DP
 | Keyboard focus | first stop close, then nav, then controls; 2 px focus ring on every stop | `shell_focus.png` |
 | Tooltip | appears beside the rail icon, above content | `shell_tooltip.png` |
 | F1 reopen | close → window `vis=False`; F1 → `vis=True`; log `menu key hook on` | observed with `findwin.ps1`; log tail |
+| Appearance persistence | opacity 80 / scale 95 survived host restart; Reset restored 100/100 | observed via CDP |
 | Reduced motion / animation | `data-motion=reduced` disables ambient/panel animation; measured 0–31 ms CPU per 6 s (≤0.5 % of one core) with no frame-rate drop; reduced motion disables the animation | live measurement |
 | 420/980 layout | scrollWidth = clientWidth at both; no horizontal page scrollbar | `shell_layout_420.png`, `shell_layout_980.png` |
 | V1 fallback | `menu_v2=0` loads `Nexus — Overlay`; legacy horizontal tab strip still scrolls at 150 % | `shell_v1_150.png` |
