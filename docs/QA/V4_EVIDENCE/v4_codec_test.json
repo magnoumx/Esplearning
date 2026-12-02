@@ -1,0 +1,68 @@
+{
+ "suite": "v4_codec_test",
+ "total": 15,
+ "passed": 15,
+ "failed": 0,
+ "results": [
+  {
+   "name": "defaults are complete and frozen",
+   "ok": true
+  },
+  {
+   "name": "round-trip keeps every supported value",
+   "ok": true
+  },
+  {
+   "name": "code has NX4 prefix and only the six keys",
+   "ok": true
+  },
+  {
+   "name": "unknown version rejected",
+   "ok": true
+  },
+  {
+   "name": "extra top-level key rejected",
+   "ok": true
+  },
+  {
+   "name": "extra setting key rejected",
+   "ok": true
+  },
+  {
+   "name": "missing setting key rejected",
+   "ok": true
+  },
+  {
+   "name": "invalid accent rejected",
+   "ok": true
+  },
+  {
+   "name": "invalid scale rejected",
+   "ok": true
+  },
+  {
+   "name": "non-boolean rejected",
+   "ok": true
+  },
+  {
+   "name": "malformed URI/JSON rejected",
+   "ok": true
+  },
+  {
+   "name": "oversized code rejected",
+   "ok": true
+  },
+  {
+   "name": "non-NX4 and empty rejected",
+   "ok": true
+  },
+  {
+   "name": "prototype keys are not accepted as settings",
+   "ok": true
+  },
+  {
+   "name": "validate does not mutate input",
+   "ok": true
+  }
+ ]
+}

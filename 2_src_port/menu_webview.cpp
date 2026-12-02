@@ -13,6 +13,7 @@
 #include <commctrl.h>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <cstdlib>
 #include <new>
@@ -94,15 +95,17 @@ static HRESULT navigate_menu(ICoreWebView2* webview) {
     /* UI-02 stage 1: the V2 skin is the default page. The original page stays
      * compiled in and can be selected with [ui] menu_v2=0 in <home>\Nexus.ini,
      * so a rollback needs no rebuild. */
-    int use_v2 = 1;
+    int use_v2 = 1, use_v4 = 0;
     {
         char home[MAX_PATH], ini[MAX_PATH];
         if (rr_home_dir(home, sizeof home)) {
             _snprintf_s(ini, sizeof ini, _TRUNCATE, "%s\\Nexus.ini", home);
             use_v2 = GetPrivateProfileIntA("ui", "menu_v2", 1, ini) != 0;
+            use_v4 = GetPrivateProfileIntA("ui", "menu_v4", 0, ini) != 0;
         }
     }
-    int page_id = g_login_mode ? IDR_LOGIN_HTML : (use_v2 ? IDR_MENU_V2 : IDR_MENU_HTML);
+    int page_id = g_login_mode ? IDR_LOGIN_HTML
+                : (use_v4 ? IDR_MENU_V4 : (use_v2 ? IDR_MENU_V2 : IDR_MENU_HTML));
     HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(page_id), MAKEINTRESOURCEW(10));
     if (!resource) return E_FAIL;
     HGLOBAL data = LoadResource(module, resource);
@@ -356,6 +359,153 @@ static LRESULT CALLBACK mouse_hook_proc(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(g_mouse_hook, code, w, l);
 }
 
+/* ---- V4 control-center host adapter ------------------------------------
+ * Narrow contract: read-only account status, appearance preferences and
+ * redacted diagnostics. No game control, no startup/updater/loader actions.
+ */
+static std::string v4_timestamp(void) {
+    SYSTEMTIME st; GetLocalTime(&st);
+    char buf[40];
+    snprintf(buf, sizeof buf, "%04u-%02u-%02uT%02u:%02u:%02u",
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    return std::string(buf);
+}
+
+static const char* v4_state_text(RR_AUTH_STATE s) {
+    switch (s) {
+    case RR_AUTH_IDLE: return "Idle";
+    case RR_AUTH_CHECKING: return "Checking";
+    case RR_AUTH_OK: return "Verified";
+    case RR_AUTH_INVALID: return "Invalid licence";
+    case RR_AUTH_EXPIRED: return "Expired";
+    case RR_AUTH_HWID_MISMATCH: return "HWID mismatch";
+    case RR_AUTH_HWID_REQUIRED: return "HWID required";
+    case RR_AUTH_OFFLINE: return "Offline";
+    case RR_AUTH_MAINTENANCE: return "Maintenance";
+    case RR_AUTH_TAMPER: return "Tamper detected";
+    }
+    return "Unknown";
+}
+
+static std::string v4_expiry_text(long long exp) {
+    if (exp == 0) return std::string("Lifetime");
+    if (exp < 0) return std::string("Unavailable");
+    time_t t = (time_t)exp;
+    struct tm tmv;
+    if (localtime_s(&tmv, &t) != 0) return std::string("Unavailable");
+    char buf[32];
+    strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &tmv);
+    return std::string(buf);
+}
+
+static void v4_kv(std::string& s, const char* k, const char* v) {
+    if (!s.empty()) s += ',';
+    s += '"'; s += k; s += "\":\"";
+    for (const unsigned char* p = (const unsigned char*)(v ? v : ""); *p; ++p) {
+        switch (*p) {
+        case '"': s += "\\\""; break;
+        case '\\': s += "\\\\"; break;
+        case '\n': s += "\\n"; break;
+        case '\r': s += "\\r"; break;
+        case '\t': s += "\\t"; break;
+        default:
+            if (*p < 0x20) { char e[8]; snprintf(e, sizeof e, "\\u%04x", *p); s += e; }
+            else s += (char)*p;
+        }
+    }
+    s += '"';
+}
+
+static std::string build_v4_status(void) {
+    RR_AUTH_STATE st = rr_auth_state();
+    int live = rr_auth_live();
+    int verified = (live && st == RR_AUTH_OK) ? 1 : 0;
+    std::string s, auth;
+    v4_kv(s, "host", "connected");
+    v4_kv(s, "version", rr_auth_version());
+    v4_kv(s, "connection", st == RR_AUTH_OFFLINE ? "offline" : "online");
+    s += ",\"verified\":"; s += verified ? "true" : "false";
+    v4_kv(auth, "stateText", v4_state_text(st));
+    auth += ",\"state\":"; { char n[8]; snprintf(n, sizeof n, "%d", (int)st); auth += n; }
+    auth += ",\"live\":"; auth += live ? "true" : "false";
+    v4_kv(auth, "message", rr_auth_message());
+    s += ",\"auth\":{" + auth + "}";
+    std::string expiry = v4_expiry_text(rr_auth_expiry());
+    v4_kv(s, "expiryText", expiry.c_str());
+    v4_kv(s, "plan", rr_auth_plan());
+    return "{" + s + "}";
+}
+
+static bool v4_set_clipboard(const std::string& utf8) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), nullptr, 0);
+    if (n <= 0) return false;
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)(n + 1) * sizeof(wchar_t));
+    if (!h) return false;
+    wchar_t* dst = (wchar_t*)GlobalLock(h);
+    if (!dst) { GlobalFree(h); return false; }
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), dst, n);
+    dst[n] = 0;
+    GlobalUnlock(h);
+    if (!OpenClipboard(g_hwnd)) { GlobalFree(h); return false; }
+    EmptyClipboard();
+    bool ok = SetClipboardData(CF_UNICODETEXT, h) != nullptr;
+    CloseClipboard();
+    if (!ok) GlobalFree(h);
+    return ok;
+}
+
+static bool v4_export_diag(const std::string& text, std::string& path_out) {
+    char home[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return false;
+    _snprintf_s(dir, sizeof dir, _TRUNCATE, "%s\\logs", home);
+    CreateDirectoryA(dir, nullptr);
+    SYSTEMTIME st; GetLocalTime(&st);
+    _snprintf_s(path, sizeof path, _TRUNCATE,
+                "%s\\v4-diagnostics-%04u%02u%02u-%02u%02u%02u.txt",
+                dir, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "wb") != 0 || !f) return false;
+    size_t wrote = fwrite(text.data(), 1, text.size(), f);
+    fclose(f);
+    if (wrote != text.size()) return false;
+    path_out = path;
+    return true;
+}
+
+static bool v4_save_prefs(const std::string& json) {
+    if (json.size() < 2 || json.size() > 4096 || json.front() != '{' || json.back() != '}') return false;
+    char home[MAX_PATH], path[MAX_PATH], tmp[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return false;
+    _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\v4-prefs.json", home);
+    _snprintf_s(tmp, sizeof tmp, _TRUNCATE, "%s\\v4-prefs.json.tmp", home);
+    FILE* f = nullptr;
+    if (fopen_s(&f, tmp, "wb") != 0 || !f) return false;
+    size_t wrote = fwrite(json.data(), 1, json.size(), f);
+    if (fflush(f) != 0) wrote = 0;
+    fclose(f);
+    if (wrote != json.size()) { DeleteFileA(tmp); return false; }
+    wchar_t wtmp[MAX_PATH], wpath[MAX_PATH];
+    MultiByteToWideChar(CP_ACP, 0, tmp, -1, wtmp, MAX_PATH);
+    MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
+    return MoveFileExW(wtmp, wpath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
+static void v4_append_diag(const std::string& line) {
+    char path[MAX_PATH];
+    rr_log_path("ui_v4.log", path, sizeof path);
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "ab") != 0 || !f) return;
+    std::string out = "[" + v4_timestamp() + "] " + line + "\r\n";
+    fwrite(out.data(), 1, out.size(), f);
+    long size = ftell(f);
+    fclose(f);
+    if (size > 512 * 1024) {
+        char old[MAX_PATH];
+        _snprintf_s(old, sizeof old, _TRUNCATE, "%s.1", path);
+        MoveFileExA(path, old, MOVEFILE_REPLACE_EXISTING);
+    }
+}
+
 /* Messages sent from the HTML page. */
 static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
     ICoreWebView2WebMessageReceivedEventArgs* args, void* ctx)
@@ -540,10 +690,27 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
     else if(cmd=="close"){
         br_set_menu_visible(0);
     }
+    else if (cmd == "v4") {
+        /* Narrow V4 contract: account status, appearance prefs, diagnostics. */
+        if (body == "hello" || body == "refresh") {
+            wv_send("v4:status:" + build_v4_status());
+        } else if (body.rfind("prefs:", 0) == 0) {
+            wv_send(v4_save_prefs(body.substr(6)) ? "v4:prefs:ok" : "v4:prefs:err");
+        } else if (body.rfind("diag:", 0) == 0) {
+            v4_append_diag(body.substr(5));
+            wv_send("v4:diag:ok");
+        } else if (body.rfind("clip:", 0) == 0) {
+            wv_send(v4_set_clipboard(body.substr(5)) ? "v4:clip:ok" : "v4:clip:err");
+        } else if (body.rfind("export:", 0) == 0) {
+            std::string path;
+            wv_send(v4_export_diag(body.substr(7), path) ? "v4:export:ok:" + path : "v4:export:err");
+        }
+    }
     else if (cmd == "hello") {
         if (!g_page_ready) menu_log("embedded menu ready", S_OK);
         g_page_ready = true;
         g_start_error = S_OK;
+        if (g_hwnd) InvalidateRect(g_hwnd, NULL, TRUE);
         if (!g_mouse_hook) {
             g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(NULL), 0);
             if (g_login_mode) g_login_key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, login_key_proc, GetModuleHandleW(NULL), 0);

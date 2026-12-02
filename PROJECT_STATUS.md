@@ -270,3 +270,24 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   `qa/phase00-baseline` and `main`; all three refs pushed at `7abf0ce`.
 - Live on the PC: driver mapped for this boot, overlay running, V2 menu open
   over the desktop (`host-final-ui02c.png`). Game was closed at capture time.
+
+## 2026-12-02 — V4 control center host integration (branch `v4-validate`)
+
+- V4 page (`ui/control-center-v4/index.html`) now passes 15/15 profile-codec
+  tests and 19/19 headless UI tests, and runs in the real WebView2 host:
+  readiness, host badge, six-key appearance prefs, diagnostics, native
+  clipboard and native diagnostics export all observed on the live host.
+- Fixed four pre-existing/rewrite defects: missing copy helper (D1), missing
+  legacy `hello:` handshake that produced the 15 s "could not open WebView2"
+  error overlay (D2), leading-comma status JSON (D3) and verified-session enum
+  comparison (D4). Clipboard and export were moved to native host messages
+  (D5/D6) because `file://` origin blocks the browser APIs.
+- V2 rollback re-verified: `menu_v4=0` loads `V2 · Nexus — Overlay` with 151
+  `data-key` controls. V4 remains opt-in (`menu_v4=1`); no production default,
+  driver or game-facing behaviour changed.
+- Evidence: `docs/QA/V4_CONTROL_CENTER_QA.md`,
+  `docs/QA/V4_EVIDENCE/` (10 headless screenshots, 4 host captures, test logs).
+- Not verified: real 125/150 % desktop scaling (headless emulation only), host
+  `WM_SIZE` (fixed 600 × 840), and the authenticated/verified account path
+  (host was started with `--menu`, Auth `Idle`, Verified `No`).
+- Next: host resize handling + real-DPI matrix; live signed-in account check.
