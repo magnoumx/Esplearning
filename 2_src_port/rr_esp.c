@@ -634,6 +634,10 @@ int br_config_load(void) {
     wchar_t path[MAX_PATH];
     int ok = cfg_path(path, MAX_PATH) && cfg_load_at(path, br_get());
     if (ok) cfg_normalize_masters(br_get());
+    /* A missing or old-schema file leaves the in-memory Nexus defaults active;
+     * write them once so the next launch starts from the same frame instead of
+     * re-reading stale v17 switches. */
+    else br_config_save();
     return ok;
 }
 
@@ -1933,10 +1937,10 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all",      SCENE_CROWD,    "2412232ac13f499b", 7864 },
+        { "all",      SCENE_CROWD,    "0d01325b07aa630f", 8004 },
         { "boxes",    SCENE_CROWD,    "09a6cb719953c8a7", 3024 },
         { "skeleton", SCENE_CROWD,    "759430683ff7b551", 1944 },
-        { "labels",   SCENE_CROWD,    "98449ad59ec19c5f", 1850 },
+        { "labels",   SCENE_CROWD,    "b4ab34b6f07f668d", 1990 },
         { "head",     SCENE_CROWD,    "ee17f28ff90425bd",  216 },
         { "oof",      SCENE_CROWD,    "02d43fad569f120d",  400 },
         { "radar",    SCENE_CROWD,    "3e986487f7af09c9",  830 },
@@ -3713,6 +3717,22 @@ static void con_checking(void) {
     con_out("\r\x1b[2K\x1b[?25h");
 }
 
+/* Parse --key=<token> without swallowing following switches (e.g. --nohide). */
+static void key_from_cmdline(const char* cmd, char* out, size_t n) {
+    out[0] = 0;
+    const char* p = cmd ? strstr(cmd, "--key=") : NULL;
+    if (!p) return;
+    p += 6;
+    char quote = 0;
+    if (*p == '"' || *p == '\'') quote = *p++;
+    size_t w = 0;
+    while (*p && (quote ? *p != quote : !isspace((unsigned char)*p)) && w + 1 < n) {
+        if (isalnum((unsigned char)*p) || *p == '-') out[w++] = (char)toupper((unsigned char)*p);
+        ++p;
+    }
+    out[w] = 0;
+}
+
 static int loader_console(const char* preset) {
     if (!GetConsoleWindow() && !AllocConsole()) return 1;
     FILE* f = NULL;
@@ -4245,8 +4265,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * no attachment, no injection. Everything below happens only after sign-in.
      */
     if (mode_loader && !mode_menu) {
-        const char* preset = lpCmd ? strstr(lpCmd, "--key=") : NULL;
-        if (loader_console(preset ? preset + 6 : NULL) != 0) return 3;
+        char preset_key[64];
+        key_from_cmdline(lpCmd, preset_key, sizeof preset_key);
+        if (loader_console(preset_key[0] ? preset_key : NULL) != 0) return 3;
         hklogf("licence ok - starting overlay");
         mode_loader = 0;
         /* The settings menu is only useful once the overlay exists, so it starts

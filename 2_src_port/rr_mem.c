@@ -469,8 +469,22 @@ int rr_read(uint64_t addr, void* out, size_t n) {
     return 0;
 }
 
+/* User-mode fallback. A driver write that rejects a page must not turn into a
+ * bugcheck through a manually mapped image; NtWriteVirtualMemory/WriteProcessMemory
+ * reports STATUS_PARTIAL_COPY for a dead or read-only page instead. */
+static int wp_write(uint64_t addr, const void* in, size_t n) {
+    if (!g_rr_pid || !in || !n) return 0;
+    HANDLE hp = OpenProcess(PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION,
+                            FALSE, (DWORD)g_rr_pid);
+    if (!hp) return 0;
+    SIZE_T wrote = 0;
+    BOOL ok = WriteProcessMemory(hp, (LPVOID)(uintptr_t)addr, in, n, &wrote);
+    CloseHandle(hp);
+    return ok && wrote == n;
+}
+
 int rr_write(uint64_t addr, const void* in, size_t n) {
-    if (!g_dev || !g_pdioc || !in || n == 0 || n > 0x10000u) return 0;
+    if (!g_dev || !g_pdioc || !in || n == 0 || n > 0x10000u) return wp_write(addr, in, n);
     size_t total = sizeof(DRVCMD) + n;
     uint8_t* buf = (uint8_t*)malloc(total);
     if (!buf) return 0;
@@ -489,7 +503,8 @@ int rr_write(uint64_t addr, const void* in, size_t n) {
     free(buf);
     g_calls++;
     g_bytes += (long)n;
-    return st >= 0;
+    if (st >= 0) return 1;
+    return wp_write(addr, in, n);
 }
 
 int rr_ok(void) { return g_ok; }

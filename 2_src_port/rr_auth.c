@@ -323,6 +323,13 @@ static int http_post(const wchar_t* path, const char* body, char* out, size_t n,
                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!req) { WinHttpCloseHandle(conn); WinHttpCloseHandle(session); return 0; }
 
+    /* A dead proxy or DNS answer must not park the auth thread forever: every
+     * phase has a bound, including the connect that used to hang WinHTTP. */
+    WinHttpSetTimeouts(session, timeout_ms > 0 ? timeout_ms : 12000,
+                       timeout_ms > 0 ? timeout_ms : 12000,
+                       timeout_ms > 0 ? timeout_ms : 12000,
+                       timeout_ms > 0 ? timeout_ms : 12000);
+
     /* Enforce strict system TLS certificate validation (no CN/date/CA bypasses)
      * so a local hosts redirect + self-signed cert cannot spoof licence replies. */
     DWORD tls_flags = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
@@ -343,7 +350,10 @@ static int http_post(const wchar_t* path, const char* body, char* out, size_t n,
             total += got;
         }
         out[total] = 0;
-        ok = total > 0;
+        /* Only a 200 carries a licence reply. A 5xx with an HTML error body
+         * must not be parsed as "invalid key"; it is a transient failure and
+         * the caller retries it. */
+        ok = status == 200 && total > 0;
     }
     WinHttpCloseHandle(req);
     WinHttpCloseHandle(conn);
@@ -712,8 +722,13 @@ static int verify_once(void) {
                     key, hwid, pc, RR_AUTH_PRODUCT, RR_AUTH_VERSION, nonce);
 
         set_state(g_state == RR_AUTH_OK ? RR_AUTH_OK : RR_AUTH_CHECKING, "Checking licence...");
-        if (!http_post(RR_AUTH_PATH_VERIFY, body, resp, sizeof resp, 12000)) {
-            auth_logf("POST failed");
+        int posted = 0;
+        for (int retry = 0; retry < 3 && !posted; ++retry) {
+            posted = http_post(RR_AUTH_PATH_VERIFY, body, resp, sizeof resp, 12000);
+            if (!posted) Sleep(250u * (DWORD)(retry + 1));
+        }
+        if (!posted) {
+            auth_logf("POST failed after retries");
             lock();
             int live = load_live_cookie() && g_token[0] && g_token_exp > now_epoch() - g_server_skew;
             unlock();

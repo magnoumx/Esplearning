@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 #define BR_MAGIC 0x57444D31u
-#define BR_VERSION 17u
+#define BR_VERSION 18u
 /* 0 default, 1 hostile, 2 police, 3 civilian, 4 self, 5 downed,
  * 6 name, 7 weapon, 8 distance, 9 armor, 10 vehicle, 11 loot,
  * 12 container/door, 13 skeleton, 14 reticle, 15 hp ok, 16 hp warn,
@@ -21,7 +21,7 @@ extern "C" {
 #define BR_SETTINGS(X) \
     X(enabled, 1, 0, 1) \
     X(show_box, 1, 0, 1) \
-    X(show_skeleton, 0, 0, 1) \
+    X(show_skeleton, 1, 0, 1) \
     X(show_name, 1, 0, 1) \
     X(show_armor, 1, 0, 1) \
     X(show_distance, 1, 0, 1) \
@@ -83,7 +83,7 @@ extern "C" {
     X(show_vehicle_loot, 0, 0, 1) \
     X(radar_world, 0, 0, 1) \
     X(show_crouch, 0, 0, 1) \
-    X(show_health, 0, 0, 1) \
+    X(show_health, 1, 0, 1) \
     X(show_vehicle_markers, 0, 0, 1) \
     X(show_vehicle_occupants, 0, 0, 1) \
     /* 0 = text, 1 = icon, 2 = both. Applies to vehicles and ground loot, which
@@ -157,7 +157,7 @@ extern "C" {
     /* Out-of-view arrows, aimed at the nearest off-screen contacts. */ \
     X(arrow_size, 22, 8, 64) \
     X(arrow_inset, 40, 0, 200) \
-    X(show_oof, 0, 0, 1) \
+    X(show_oof, 1, 0, 1) \
     X(oof_range, 40000, 500, 200000) \
     X(oof_size, 14, 6, 40) \
     /* Role filter: who may be drawn at all. */ \

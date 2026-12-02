@@ -1,0 +1,8 @@
+driver write test
+target pid 22076 (this process)
+buffer 0000027543980000, 64 bytes
+write: accepted
+read back: 64 bytes match
+write to 0x10 correctly refused
+batch read: 64 x 4 KB copied and matched (256 KB)
+result: 4 passed, 0 failed

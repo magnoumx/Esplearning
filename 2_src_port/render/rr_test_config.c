@@ -21,6 +21,10 @@ void br_render_test_defaults(BR_Config* b) {
     /* Opt-in for manual icon checks: NX_ICONS=1 keeps the pack on. */
     { const char* e = getenv("NX_ICONS"); if (e && *e && *e != '0') icon_pack_enable(1); }
     memset(b, 0, sizeof(*b));
+    /* Colours are part of the draw command stream. Keep the test frame on a
+     * fixed zero palette so the shipped selftest and the harness agree even
+     * after the user-facing palette changes. */
+    memset(b->color, 0, sizeof(b->color));
 #define X(field, initial, minimum, maximum) b->field = (initial);
     BR_SETTINGS(X)
 #undef X

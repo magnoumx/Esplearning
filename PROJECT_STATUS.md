@@ -361,3 +361,25 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
 - Live game attempt: ROB RUN launched, overlay synced pid 51108, but the licence backend
   returned HTTP 503 / auth state 3, so ReadThread stayed unlicensed and no live read started.
   This is the current live blocker, not a feature PASS.
+
+## 2026-12-02 — auth recovery, safe writes, Nexus defaults
+
+- Auth root cause fixed: `--key=NXR-... --nohide` was parsed as the key itself
+  (the trailing switch was part of the licence string). The parser now takes
+  only the token, uppercases it, and drops switches.
+- Auth transport hardened: only HTTP 200 is parsed as a licence reply; 5xx /
+  HTML bodies are retried three times; WinHTTP connect/send/receive phases have
+  bounded timeouts. A real key was accepted live (`Nexus` showed `Lifetime`,
+  game pid 22384 attached).
+- BSOD write path fixed: driver write no longer uses raw `RtlCopyMemory`;
+  `NtWriteVirtualMemory` plus a user-mode `WriteProcessMemory` fallback returns
+  a status for dead/read-only pages. Evidence: `docs/QA/BSOD_WRITE_FIX.md`;
+  `--writetest` is now `4 passed, 0 failed`.
+- Default config is now Nexus v18: boxed names, skeleton, health, head,
+  distance, weapon, armor, OOF and the role palette are on by default; old v17
+  configs are discarded and rewritten once. Evidence:
+  `docs/ui/evidence/classic-shell/default-nexus-menu.png`.
+- Build `BUILD_OK`, render gate 10/10, `--ui-test` 190 keys/0 drift,
+  `--selftest` exit 0, loader `BUILD_OK`.
+- Container take and buyer sell still require the managed message/action queue;
+  not claimed complete.
