@@ -271,6 +271,9 @@ int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
  * the validated taken flag only; returns 1 when one item was taken. */
 int  rr_loot_take_best(int min_rarity, int min_value, int* out_id);
 
+/* Serialized container/buyer action queue. One action per interval. */
+int  game_inventory_action_tick(void);
+
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */
 /* Advances rendered positions by their velocity since the last sample (draw-time copy only).

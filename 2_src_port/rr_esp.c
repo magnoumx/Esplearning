@@ -1597,6 +1597,16 @@ static DWORD WINAPI RenderThread(LPVOID p) {
                     (void)loot_id;
                 }
             }
+
+            /* Container/buyer managed actions. The queue finds the updater
+             * instance the game creates only while its dialog is open; one
+             * action per interval, never in parallel with the write above.
+             */
+            if ((kb->auto_container_take || kb->auto_buyer_sell) && kb->enabled &&
+                !kb->menu_open && !kb->freecam_on && game_focused()) {
+                int act = game_inventory_action_tick();
+                if (act) hklogf("inventory action=%d", act);
+            }
         }
 
         /* publish a render snapshot */

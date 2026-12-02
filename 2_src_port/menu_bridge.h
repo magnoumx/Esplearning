@@ -105,6 +105,9 @@ extern "C" {
     X(auto_loot_interval_ms, 750, 250, 10000) \
     X(auto_loot_min_rarity, 0, 0, 6) \
     X(auto_loot_min_value, 0, 0, 1000000) \
+    X(auto_container_take, 0, 0, 1) \
+    X(auto_buyer_sell, 0, 0, 1) \
+    X(action_interval_ms, 750, 250, 10000) \
     X(rcs_on, 0, 0, 1) \
     X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \

@@ -383,3 +383,17 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   `--selftest` exit 0, loader `BUILD_OK`.
 - Container take and buyer sell still require the managed message/action queue;
   not claimed complete.
+
+## 2026-12-02 — inventory action queue implementation
+
+- Added `auto_container_take`, `auto_buyer_sell` and `action_interval_ms`;
+  controls are under Automation. Defaults off.
+- Container take invokes the live `TakeAllInputUpdater`'s own
+  `_takeItems` list through `ItemMoveModel.TakeItems` (RVA `0xA44710`).
+- Buyer sell invokes `BuyerMessageSenderUpdater.OnDeal` (RVA `0xD19DF0`).
+- One remote action per interval; remote page/out buffers are bounded and
+  freed on completion.
+- Build `BUILD_OK`, `--ui-test` 193 keys/0 drift, loader `BUILD_OK`.
+- Live container/buyer proof blocked: with EAC running, the new driver read
+  path stopped publishing world snapshots (`No game`) after entering the world.
+  Do not mark either path LIVE_VALIDATED.

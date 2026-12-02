@@ -32,10 +32,10 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |
 | C-016 | Classic menu appearance + layout | `2_src_port/menu_v2.html` | INTEGRATION | VERIFIED_INTEGRATION | real host 600×840, 125/150 DPI temporary builds, 420/980 layouts, Save/Load, persistence, V1 fallback — `docs/QA/CLASSIC_MENU_REFINEMENT.md` |
 | C-017 | Owned HUD layout editor | `ui/hud-editor/index.html` | OFFLINE UI | VERIFIED_OFFLINE | headless Chrome 600/420/980, drag/snap, presets, undo, filter; not embedded in overlay — `docs/ui/HUD_EDITOR_DESIGN.md` |
-| C-018 | Auto harvest + Automation tab | `rr_esp.c`, `menu_bridge.h`, `menu_v2.html` | BUILD + UI | PARTIAL | `BUILD_OK`, ui-test 190 keys/drift 0; live game press NOT_TESTED — `docs/PLAN_FEATURE_EXPANSION.md` |
+| C-018 | Auto harvest + Automation tab | `rr_esp.c`, `menu_bridge.h`, `menu_v2.html` | BUILD + UI | PARTIAL | `BUILD_OK`, ui-test 193 keys/drift 0; live game press NOT_TESTED — `docs/PLAN_FEATURE_EXPANSION.md` |
 | C-019 | Base scan + observable cargo summary | `rr_game.c`, `rr_draw.c`, `menu_v2.html` | BUILD + UI | PARTIAL | build/UI card verified; item ID/rarity/price path from 2026-12-02 dump; live base scan NOT_TESTED — `docs/QA/GAME_DUMP_2026-12-02.md` |
 | C-020 | Item sell-price resolver | `rr_game.c`, `robrun_sdk_offsets.h` | BUILD | PARTIAL | remote getter RVA from updated dump, cached; live game proof missing — `docs/QA/GAME_DUMP_2026-12-02.md` |
-| C-021 | Ground auto loot + action filter | `rr_game.c`, `rr_esp.c`, `menu_v2.html` | BUILD + UI + LIVE | PARTIAL | one validated loot-flag write per interval, rarity/value filters; live write path fixed with `--writetest` 4/4; container take/buyer sell still pending |
+| C-021 | Ground auto loot + action filter | `rr_game.c`, `rr_esp.c`, `menu_v2.html` | BUILD + UI + LIVE | PARTIAL | one validated loot-flag write per interval, rarity/value filters; live write path fixed with `--writetest` 4/4 |
 
 ## B. Every public setting (161)
 
@@ -301,3 +301,4 @@ a running game.
   All 10 sections: live key set equals the static page, no missing/extra.
 | C-022 | Licence auth recovery | `rr_auth.c`, `rr_esp.c` | BUILD + LIVE | VERIFIED_LIVE | `--key=... --nohide` no longer swallows the next switch; HTTP 200 gate + 3 transient retries + WinHTTP phase timeouts; real key accepted and overlay attached |
 | C-023 | Nexus default ESP preset | `menu_bridge.h`, `menu_webview.cpp`, `rr_plates.c` | BUILD + UI + LIVE | PARTIAL | cfg v18 defaults: boxed names, skeleton, health, head, distance, weapon, armor, OOF; palette rebuilt; live menu/config read |
+| C-024 | Serialized container/buyer action queue | `rr_game.c`, `rr_esp.c`, `menu_v2.html` | BUILD + UI | PARTIAL | managed `TakeItems` / `OnDeal` remote calls wired; build/ui pass; live dialog proof blocked by EAC world snapshot |

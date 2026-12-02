@@ -4261,6 +4261,168 @@ int rr_loot_take_best(int min_rarity, int min_value, int* out_id) {
     return 1;
 }
 
+/* ---- serialized inventory action queue -------------------------------
+ *
+ * Container "Take all" and buyer "Deal" are managed methods. The queue finds
+ * the live updater instance that the game creates only while the corresponding
+ * dialog is open, then calls the method on one remote thread. The updater list
+ * is populated by the game; the overlay does not invent slots or item ids.
+ * One action per interval, so the two paths can never overlap.
+ */
+#define RR_RVA_ITEM_MOVE_TAKE_ITEMS 0xA44710u
+#define RR_RVA_BUYER_ON_DEAL        0xD19DF0u
+
+static uint64_t g_action_take_class, g_action_buyer_class;
+static DWORD g_action_class_at, g_action_last;
+static int g_action_busy;
+
+static uint64_t action_class(const char* name, const char* field, uint64_t* cache, DWORD* at) {
+    if (*cache) return *cache;
+    DWORD now = GetTickCount();
+    if (*at && now - *at < 5000) return 0;
+    *at = now;
+    *cache = resolve_named_class(name, field);
+    return *cache;
+}
+
+/* Find any live object whose first word is the class pointer. This is the
+ * updater instance itself; field offsets come from the 2026-12-02 dump. */
+static uint64_t action_instance(uint64_t klass, const char* name) {
+    if (!PL(klass)) return 0;
+    build_region_order();
+    static uint8_t buf[0x10000];
+    for (int oi = 0; oi < g_scan_order_n; ++oi) {
+        const RR_HEAP* r = &g_regions[g_scan_order[oi]];
+        if (r->size < 0x1000) continue;
+        for (uint64_t off = 0; off + 8 <= r->size; off += sizeof(buf)) {
+            size_t n = (size_t)((r->size - off) < sizeof(buf) ? (r->size - off) : sizeof(buf));
+            if (!rr_read(r->base + off, buf, n)) continue;
+            for (size_t i = 0; i + 8 <= n; i += 8) {
+                uint64_t v;
+                memcpy(&v, buf + i, 8);
+                if (v != klass) continue;
+                uint64_t obj = r->base + off + i;
+                uint64_t cls = rr_u64(obj);
+                if (PL(cls) && class_named(cls, name)) return obj;
+            }
+        }
+    }
+    return 0;
+}
+
+/* x64 stub: sub rsp,0x28; rcx/rdx/r8/r9 = args; call rax; [result] = al. */
+static int action_remote_call(uint64_t fn, uint64_t a1, uint64_t a2,
+                              uint64_t a3, uint64_t a4, int need_out,
+                              uint64_t* result) {
+    if (!fn || !g_rr_pid) return 0;
+    HANDLE hp = OpenProcess(PROCESS_ALL_ACCESS, FALSE, (DWORD)g_rr_pid);
+    if (!hp) return 0;
+    SIZE_T mem_size = 0x1000;
+    BYTE* mem = (BYTE*)VirtualAllocEx(hp, NULL, mem_size, MEM_COMMIT | MEM_RESERVE,
+                                      PAGE_EXECUTE_READWRITE);
+    if (!mem) { CloseHandle(hp); return 0; }
+
+    uint64_t out_action = (uint64_t)(uintptr_t)(mem + 0x100);
+    uint64_t out_error = (uint64_t)(uintptr_t)(mem + 0x300);
+    uint64_t out_result = (uint64_t)(uintptr_t)(mem + 0x308);
+    if (need_out) { a3 = out_action; a4 = out_error; }
+
+    BYTE code[64];
+    int n = 0;
+    code[n++] = 0x48; code[n++] = 0x83; code[n++] = 0xEC; code[n++] = 0x28;
+#define MOV_IMM(prefix, opcode, val) do { \
+        code[n++] = (BYTE)(prefix); \
+        code[n++] = (BYTE)(opcode); \
+        uint64_t v_ = (uint64_t)(val); \
+        for (int bi = 0; bi < 8; ++bi) code[n++] = (BYTE)(v_ >> (bi * 8)); \
+    } while (0)
+    MOV_IMM(0x48, 0xB9, a1); /* rcx */
+    MOV_IMM(0x48, 0xBA, a2); /* rdx */
+    MOV_IMM(0x49, 0xB8, a3); /* r8  */
+    MOV_IMM(0x49, 0xB9, a4); /* r9  */
+#undef MOV_IMM
+    code[n++] = 0x48; code[n++] = 0xB8; /* mov rax, fn */
+    for (int i = 0; i < 8; ++i) code[n++] = (BYTE)(fn >> (i * 8));
+    code[n++] = 0xFF; code[n++] = 0xD0; /* call rax */
+    code[n++] = 0x48; code[n++] = 0xBA; /* mov rdx, out_result */
+    for (int i = 0; i < 8; ++i) code[n++] = (BYTE)(out_result >> (i * 8));
+    code[n++] = 0x88; code[n++] = 0x02; /* mov [rdx], al */
+    code[n++] = 0x48; code[n++] = 0x83; code[n++] = 0xC4; code[n++] = 0x28;
+    code[n++] = 0x31; code[n++] = 0xC0; /* xor eax,eax */
+    code[n++] = 0xC3;
+
+    SIZE_T wrote = 0;
+    int ok = WriteProcessMemory(hp, mem, code, (SIZE_T)n, &wrote) && wrote == (SIZE_T)n;
+    if (!ok) { VirtualFreeEx(hp, mem, 0, MEM_RELEASE); CloseHandle(hp); return 0; }
+
+    DWORD tid = 0;
+    HANDLE th = CreateRemoteThread(hp, NULL, 0, (LPTHREAD_START_ROUTINE)mem, NULL, 0, &tid);
+    if (!th) { VirtualFreeEx(hp, mem, 0, MEM_RELEASE); CloseHandle(hp); return 0; }
+    DWORD wait = WaitForSingleObject(th, 1500);
+    if (wait == WAIT_OBJECT_0 && result) {
+        BYTE r = 0;
+        if (ReadProcessMemory(hp, (LPCVOID)(uintptr_t)out_result, &r, 1, &wrote) && wrote == 1)
+            *result = r;
+    }
+    CloseHandle(th);
+    if (wait == WAIT_OBJECT_0) VirtualFreeEx(hp, mem, 0, MEM_RELEASE);
+    CloseHandle(hp);
+    return wait == WAIT_OBJECT_0 ? 1 : -1;
+}
+
+int game_inventory_action_tick(void) {
+    const BR_Config* b = br_get();
+    if (!b || (!b->auto_container_take && !b->auto_buyer_sell)) return 0;
+    DWORD now = GetTickCount();
+    int interval = b->action_interval_ms > 0 ? b->action_interval_ms : 750;
+    if (g_action_last && now - g_action_last < (DWORD)interval) return 0;
+    if (g_action_busy) return 0;
+    g_action_busy = 1;
+
+    uint64_t base = 0; uint32_t size = 0;
+    if (!rr_module("GameAssembly.dll", &base, &size) || !base) {
+        g_action_busy = 0; return 0;
+    }
+
+    if (b->auto_container_take) {
+        uint64_t k = action_class("TakeAllInputUpdater", "_takeItems",
+                                  &g_action_take_class, &g_action_class_at);
+        uint64_t inst = action_instance(k, "TakeAllInputUpdater");
+        if (inst) {
+            uint64_t model = rr_u64(inst + 0x38);
+            uint64_t list = rr_u64(inst + 0x70);
+            int count = PL(list) ? rr_i32(list + 0x18) : 0;
+            if (PL(model) && class_named(rr_u64(model), "ItemMoveModel") &&
+                PL(list) && count > 0) {
+                uint64_t result = 0;
+                int called = action_remote_call(base + RR_RVA_ITEM_MOVE_TAKE_ITEMS,
+                                                 model, list, 0, 0, 1, &result);
+                if (called == 1 && result) {
+                    g_action_last = now; g_action_busy = 0; return 1;
+                }
+            }
+        }
+    }
+
+    if (b->auto_buyer_sell) {
+        uint64_t k = action_class("BuyerMessageSenderUpdater", "_battleConnection",
+                                  &g_action_buyer_class, &g_action_class_at);
+        uint64_t inst = action_instance(k, "BuyerMessageSenderUpdater");
+        if (inst) {
+            uint64_t result = 0;
+            int called = action_remote_call(base + RR_RVA_BUYER_ON_DEAL,
+                                             inst, 0, 0, 0, 0, &result);
+            if (called == 1) {
+                g_action_last = now; g_action_busy = 0; return 2;
+            }
+        }
+    }
+
+    g_action_last = now;
+    g_action_busy = 0;
+    return 0;
+}
+
 /* Clear addresses and caches tied to the previous process before discovery
  * in a new attachment. Heap addresses from the old process are not reusable
  * even if its replacement has the same executable name.
