@@ -227,6 +227,14 @@ const prefHelp={accent:"Emerald, ice, violet or amber accent.",density:"Compact 
 
 let state={prefs:{...C.defaults},profiles:[],favorites:[],history:[],events:[],notifications:[],undo:[],redo:[],recent:[]};
 let active="overview", toastTimer=null, host=null, hostStatus=null, paletteIndex=0, paletteItems=[], textResolve=null, pendingClipLabel="";
+let lastRealPressAt=0, lastSyntheticHitAt=0;
+/* The host forwards the press as a fraction of its client area because the
+ * WebView2 child can swallow native button-down. If the child does deliver its
+ * own trusted click right after a synthetic one, eat exactly that click. */
+document.addEventListener("pointerdown",()=>{lastRealPressAt=performance.now()},true);
+document.addEventListener("click",ev=>{
+  if(ev.isTrusted && performance.now()-lastSyntheticHitAt<400){ev.stopPropagation();ev.preventDefault();lastSyntheticHitAt=0}
+},true);
 
 function now(){return Date.now()}
 function iso(t){return new Date(t).toLocaleTimeString()}
@@ -644,6 +652,17 @@ function HostBridge(){
     else if(raw==="v4:clip:ok"){toast((pendingClipLabel||"Text")+" copied","SUCCESS");log("SUCCESS","Copied "+(pendingClipLabel||"text")+" through the native host");pendingClipLabel=""}
     else if(raw==="v4:clip:err"){toast("Clipboard unavailable. Select the text and copy manually.","WARNING");log("WARNING","Native clipboard write failed");pendingClipLabel=""}
     else if(raw.startsWith("v4:export:ok:")){const p=raw.slice(13);toast("Diagnostics exported","SUCCESS");log("SUCCESS","Exported diagnostics to "+p)}
+    else if(raw.startsWith("hitf:")){
+      if(performance.now()-lastRealPressAt<150)return;
+      const parts=raw.slice(5).split(",").map(Number),fx=parts[0],fy=parts[1];
+      if(!(fx>=0&&fx<=1&&fy>=0&&fy<=1))return;
+      const el=document.elementFromPoint(fx*innerWidth,fy*innerHeight);
+      const target=el&&el.closest('button,select,summary,label,input,a,[role="button"],[role="tab"]');
+      if(!target)return;
+      lastSyntheticHitAt=performance.now();
+      if(target.tagName==="SELECT"){target.focus();try{target.showPicker&&target.showPicker()}catch{}}
+      else target.click();
+    }
     else if(raw==="v4:export:err"){notify("ERROR","Native diagnostics export failed.")}
   })}catch{}
   b.post("v4:hello");

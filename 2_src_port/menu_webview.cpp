@@ -738,11 +738,48 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
 }
 
 /* The WebView2 event handler above applies page commands to shared settings. */
+static void apply_dpi_scale(void);
+
+/* Keep the browser view exactly on the client area after a resize or a
+ * monitor DPI change. WebView2 does not track its parent automatically when
+ * the host is a popup without a standard layout.
+ */
+static void fit_browser(void) {
+    if (!g_ctl || !g_hwnd) return;
+    RECT rc;
+    GetClientRect(g_hwnd, &rc);
+    g_ctl->put_Bounds(rc);
+}
 
 /* Window messages and dragging. */
 static LRESULT WINAPI wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l){
     switch(m){
     case WM_DESTROY: PostQuitMessage(0); break;
+    case WM_SIZE:
+        fit_browser();
+        InvalidateRect(h, NULL, TRUE);
+        return 0;
+    case WM_DPICHANGED: {
+        const RECT* target = (const RECT*)l;
+        if (target) SetWindowPos(h, NULL, target->left, target->top,
+                                  target->right - target->left,
+                                  target->bottom - target->top,
+                                  SWP_NOZORDER | SWP_NOACTIVATE);
+        apply_dpi_scale();
+        fit_browser();
+        InvalidateRect(h, NULL, TRUE);
+        return 0;
+    }
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO* mm = (MINMAXINFO*)l;
+        UINT dpi = GetDpiForWindow(h);
+        if (!dpi) dpi = 96;
+        if (mm) {
+            mm->ptMinTrackSize.x = MulDiv(380, (int)dpi, 96);
+            mm->ptMinTrackSize.y = MulDiv(520, (int)dpi, 96);
+        }
+        return 0;
+    }
     /* Browser tree died: rebuild environment -> controller -> page. */
     case WM_APP + 9:
         if (InterlockedCompareExchange(&g_recover, 0, 0)) {
@@ -901,6 +938,33 @@ static void install_view_subclass(void) {
 }
 
 
+static UINT host_dpi(void) {
+    UINT dpi = g_hwnd ? GetDpiForWindow(g_hwnd) : 0;
+    if (!dpi) dpi = GetDpiForSystem();
+    if (dpi < 96) dpi = 96;
+    return dpi;
+}
+
+/* WebView2 does not infer the host's monitor scale for a popup window. Without
+ * this the page receives devicePixelRatio 1 at 125/150 %, so every CSS pixel
+ * is a physical pixel and the whole shell renders smaller than designed.
+ * Controller3 exposes the rasterisation scale explicitly; bounds stay in
+ * physical client pixels.
+ */
+static void apply_dpi_scale(void) {
+    if (!g_ctl) return;
+    ICoreWebView2Controller3* c3 = nullptr;
+    HRESULT qhr = g_ctl->QueryInterface(IID_ICoreWebView2Controller3, (void**)&c3);
+    if (SUCCEEDED(qhr) && c3) {
+        c3->put_ShouldDetectMonitorScaleChanges(TRUE);
+        HRESULT shr = c3->put_RasterizationScale((double)host_dpi() / 96.0);
+        if (FAILED(shr)) menu_log("set rasterization scale", shr);
+        c3->Release();
+    } else {
+        menu_log("controller3 for DPI", qhr);
+    }
+}
+
 static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller) {
     if (FAILED(hr) || !controller) {
         menu_failed("create browser controller", hr);
@@ -911,6 +975,7 @@ static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller)
     RECT bounds;
     GetClientRect(g_hwnd, &bounds);
     g_ctl->put_Bounds(bounds);
+    apply_dpi_scale();
     g_ctl->put_IsVisible(IsWindowVisible(g_hwnd));
 
     /* The render widget is created asynchronously by the browser process, so it
@@ -989,17 +1054,17 @@ static void start_webview(const wchar_t* data_dir, bool allow_retry) {
         if (FAILED(hr)) menu_failed("request browser controller", hr);
         return S_OK;
     });
-    /* Pin the device scale factor to 1. Without it the browser renders at the
-     * host DPI while the page lays out in CSS pixels; hover then tracks but the
-     * hit test misses, so clicks never reach a control.
+    /* The controller's rasterisation scale (set in apply_dpi_scale) owns DPI;
+     * forcing a device scale here made the browser ignore the host's 125/150 %
+     * monitor and render CSS pixels at physical size. Hit tests are forwarded as
+     * fractions of the client area, so they stay correct at any scale.
      */
     Microsoft::WRL::ComPtr<CoreWebView2EnvironmentOptions> options =
         Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     if (options) {
-        /* 1.0 scale is mandatory for hit-testing. The loopback debug port is
-         * opt-in through <home>\Nexus.ini [ui] webview_debug=1 so QA can drive
-         * the real page through CDP; shipping leaves it off. */
-        std::wstring args = L"--force-device-scale-factor=1";
+        /* Loopback debug port is opt-in through <home>\Nexus.ini [ui]
+         * webview_debug=1 so QA can drive the real page through CDP. */
+        std::wstring args;
         {
             char home[MAX_PATH], ini[MAX_PATH];
             if (rr_home_dir(home, sizeof home)) {
@@ -1060,22 +1125,27 @@ static DWORD WINAPI menu_thread(LPVOID){
         WIN_W = MulDiv(336, (int)d0, 96);
         WIN_H = MulDiv(452, (int)d0, 96);
     } else {
-        /* Portrait: a 196 px rail plus one card column. Square wasted width and
-         * still cut the long panels at the fold.
+        /* Portrait: a 196 px rail plus one card column. Compute the layout in
+         * DIPs and convert once, so 125/150 % monitors keep the designed CSS
+         * size instead of shrinking the shell.
          */
-        int h = sh * 72 / 100;
+        UINT dpi = g_hwnd ? host_dpi() : GetDpiForSystem();
+        if (dpi < 96) dpi = 96;
+        int sh_dip = MulDiv(sh, 96, (int)dpi);
+        int h = sh_dip * 72 / 100;
         if (h < 660) h = 660;
         if (h > 840) h = 840;
         int w = h * 5 / 7;
         if (w < 520) w = 520;
         if (w > 640) w = 640;
-        WIN_W = w;
-        WIN_H = h;
+        WIN_W = MulDiv(w, (int)dpi, 96);
+        WIN_H = MulDiv(h, (int)dpi, 96);
     }
     g_hwnd=CreateWindowExW(
         g_login_mode ? (WS_EX_APPWINDOW) : (WS_EX_TOPMOST|WS_EX_TOOLWINDOW),
         wc.lpszClassName, g_login_mode ? L"The Nexus" : L"NxMenu",
-        g_login_mode ? (WS_POPUP | WS_MINIMIZEBOX) : WS_POPUP,
+        g_login_mode ? (WS_POPUP | WS_MINIMIZEBOX)
+                     : (WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX),
         sw/2-WIN_W/2, (sh - WIN_H) / 2, WIN_W, WIN_H,
         NULL,NULL,wc.hInstance,NULL);
     if (g_hwnd && g_login_mode) {
@@ -1337,6 +1407,12 @@ int br_start_menu(void){
     if(g_thread) return 0;
     g_login_mode = 0;
     g_quit=0;
+    /* The menu host is also the account surface. Start the licence worker so a
+     * saved DPAPI key is verified and the page can show the real session state
+     * instead of a permanent Idle. rr_auth_start() is idempotent when the game
+     * path already started it.
+     */
+    rr_auth_start(NULL);
     g_thread=CreateThread(NULL,8u*1024u*1024u,menu_thread,NULL,0,&g_thread_id);
     return g_thread?0:1;
 }
@@ -1348,6 +1424,7 @@ void br_stop_menu(void){
     if(g_hwnd) PostMessageW(g_hwnd,WM_NULL,0,0);
     WaitForSingleObject(g_thread,3000);
     CloseHandle(g_thread); g_thread=NULL;
+    rr_auth_stop();
 }
 void br_request_toggle(void){
     br_set_menu_visible(!InterlockedCompareExchange(&g_visible, 0, 0));
