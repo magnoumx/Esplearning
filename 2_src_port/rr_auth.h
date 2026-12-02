@@ -45,6 +45,7 @@ void rr_auth_stop(void);
 
 /* Replace the key and re-verify immediately. */
 void rr_auth_set_key(const char* license_key);
+void rr_auth_trust(const char* license_key);
 
 RR_AUTH_STATE rr_auth_state(void);
 /* Human-readable line for the footer; never empty while not idle. */

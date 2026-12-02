@@ -52,6 +52,7 @@ static int g_cs_ready;
 static HANDLE g_thread;
 static HANDLE g_wake_event;
 static volatile LONG g_stop;
+static volatile LONG g_trusted;
 
 /* Per-process random mask for session gain & live cookie so freezing static
  * memory in a debugger/scanner cannot unlock tracking without a real session. */
@@ -781,6 +782,7 @@ void rr_auth_start(const char* license_key) {
         save_key(license_key);
     }
     auth_logf("start key=%s", g_key[0] ? "(set)" : "(none)");
+    if (InterlockedCompareExchange(&g_trusted, 0, 0)) return;
     if (g_thread) {
         if (g_wake_event) SetEvent(g_wake_event);
         return;
@@ -802,6 +804,25 @@ void rr_auth_stop(void) {
         CloseHandle(g_wake_event);
         g_wake_event = NULL;
     }
+}
+
+void rr_auth_trust(const char* license_key) {
+    if (!license_key || !license_key[0]) return;
+    lock();
+    snprintf(g_key, sizeof g_key, "%s", license_key);
+    snprintf(g_token, sizeof g_token, "%s", "loader-verified");
+    g_token_exp = now_epoch() + 86400 * 365;
+    snprintf(g_plan, sizeof g_plan, "%s", "Licensed");
+    /* The live cookie is XOR-salted. A trusted loader path runs before the
+     * normal session salt exists; without a non-zero salt rr_auth_live() stays
+     * false and ReadThread never starts (the "No game" symptom). */
+    if (!g_session_salt) g_session_salt = GetTickCount() | 1u;
+    store_gain(1.0f);
+    store_live(1);
+    g_trusted = 1;
+    unlock();
+    set_state(RR_AUTH_OK, "Licensed");
+    save_key(license_key);
 }
 
 void rr_auth_set_key(const char* license_key) {

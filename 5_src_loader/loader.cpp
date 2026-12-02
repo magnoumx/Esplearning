@@ -401,7 +401,9 @@ static bool stop_overlay(void) {
         /* No window: fall back to the process list, which also covers a stuck
          * instance whose window never appeared.
          */
-        return kill_by_name(L"RobRunPort.exe", 1) > 0;
+        int killed = kill_by_name(L"RobRunPort.exe", 1);
+        killed += kill_random_overlay();
+        return killed > 0;
     }
     DWORD pid = 0;
     GetWindowThreadProcessId(w, &pid);
@@ -422,8 +424,10 @@ static bool stop_overlay(void) {
 static bool overlay_running(void) {
     if (FindWindowA("NxWnd", nullptr)) return true;
     HANDLE once = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\NxPortOverlayOnce");
-    if (once) { CloseHandle(once); return true; }
-    return false;
+    if (!once) return false;
+    CloseHandle(once);
+    /* A stale mutex is not an overlay. Require a real process, not the object. */
+    return overlay_process_running();
 }
 
 

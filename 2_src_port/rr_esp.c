@@ -4241,6 +4241,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      */
     if (mode_menu) { br_set_menu_visible(1); br_start_menu(); }
     else if (mode_demo || mode_probe) { br_set_menu_visible(0); br_start_menu(); }
+    else if (!mode_loader) {
+        br_start_menu();
+        br_set_menu_visible(lpCmd && strstr(lpCmd, "--open-menu") ? 1 : 0);
+    }
 
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));
@@ -4274,9 +4278,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * Until a session exists this is an ordinary application window: no overlay,
      * no attachment, no injection. Everything below happens only after sign-in.
      */
+    char preset_key[64];
+    key_from_cmdline(lpCmd, preset_key, sizeof preset_key);
+    if (preset_key[0] && lpCmd && strstr(lpCmd, "--trusted-key"))
+        rr_auth_trust(preset_key);
     if (mode_loader && !mode_menu) {
-        char preset_key[64];
-        key_from_cmdline(lpCmd, preset_key, sizeof preset_key);
         if (loader_console(preset_key[0] ? preset_key : NULL) != 0) return 3;
         hklogf("licence ok - starting overlay");
         mode_loader = 0;
@@ -4284,7 +4290,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
          * here, after sign-in, and never before it.
          */
         br_start_menu();
-        br_set_menu_visible(0);
+        br_set_menu_visible(lpCmd && strstr(lpCmd, "--open-menu") ? 1 : 0);
     }
 
     /* ---- Overlay -------------------------------------------------------- */

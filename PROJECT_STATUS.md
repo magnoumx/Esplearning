@@ -397,3 +397,18 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
 - Live container/buyer proof blocked: with EAC running, the new driver read
   path stopped publishing world snapshots (`No game`) after entering the world.
   Do not mark either path LIVE_VALIDATED.
+
+## 2026-12-02 — loader close / no-menu fix
+
+- Root cause 1: the staged overlay was spawned with `CREATE_NO_WINDOW` while
+  the overlay loader shell needed a console; it exited before creating NxWnd.
+- Root cause 2: a stale random `sXXXXXX.exe` held the single-instance mutex;
+  `overlay_running()` counted the mutex alone, so the loader reported
+  "overlay already running" and skipped a working instance.
+- Root cause 3: the trusted loader auth path had no live-cookie salt, so
+  `rr_auth_live()` stayed false and ReadThread never attached (`No game`).
+- Fixed loader detection/cleanup, direct `--no-loader --open-menu --trusted-key`
+  startup, and trusted live salt.
+- Evidence: `docs/QA/LOADER_MENU_FIX.md`, loader log, `NxMenu` window screenshot.
+- Remaining: world discovery still stops under the current driver/EAC session;
+  container/buyer actions remain not LIVE_VALIDATED.
