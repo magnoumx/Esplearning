@@ -1,0 +1,23 @@
+{
+ "title": "V2 · Nexus — Overlay",
+ "keys": 151,
+ "htmlLen": 915032,
+ "v3mark": false,
+ "checked": true,
+ "nav": [
+  "Players",
+  "Labels",
+  "Loot",
+  "World",
+  "Aim",
+  "Radar",
+  "Colors",
+  "Environment",
+  "RCS",
+  "Risky"
+ ],
+ "after_checked": false,
+ "ack": [
+  "ack:show_box:1:0:1"
+ ]
+}

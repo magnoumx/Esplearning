@@ -1,0 +1,43 @@
+{
+ "before": {
+  "mt": 1796116513580.4155,
+  "master_look": "1",
+  "max_distance": "15000"
+ },
+ "after_toggle": {
+  "mt": 1796116513580.4155,
+  "master_look": "1",
+  "max_distance": "15000"
+ },
+ "clickedSave": true,
+ "after_save": {
+  "mt": 1796168709187.0425,
+  "master_look": "0",
+  "max_distance": "15000"
+ },
+ "ui_before_load": true,
+ "clickedLoad": true,
+ "ui_after_load": true,
+ "after_load_cfg": {
+  "mt": 1796168709187.0425,
+  "master_look": "0",
+  "max_distance": "15000"
+ },
+ "log": [
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "toast:ok|Settings loaded",
+  "toast:ok|Settings loaded",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ]
+}

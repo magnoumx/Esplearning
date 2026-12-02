@@ -1,0 +1,130 @@
+{
+ "master_look_initial": {
+  "checked": true,
+  "rowClass": "row on",
+  "sec": "players",
+  "text": "Look & chamsSkeleton, chams, self status"
+ },
+ "after_toggle_on": false,
+ "master_look_after": {
+  "checked": false,
+  "rowClass": "row",
+  "sec": "players",
+  "text": "Look & chamsSkeleton, chams, self status"
+ },
+ "log_toggle": [
+  "ack:master_look:1:0:1",
+  "ack:master_look:1:0:1",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ],
+ "master_look_restored": {
+  "checked": true,
+  "rowClass": "row on",
+  "sec": "players",
+  "text": "Look & chamsSkeleton, chams, self status"
+ },
+ "dup_before": [
+  {
+   "checked": true,
+   "rowClass": "row on",
+   "sec": "aim",
+   "text": "Target clan members"
+  },
+  {
+   "checked": true,
+   "rowClass": "row on",
+   "sec": "aim",
+   "text": "Clan mates"
+  }
+ ],
+ "dup_after": [
+  {
+   "checked": false,
+   "rowClass": "row",
+   "sec": "aim",
+   "text": "Target clan members"
+  },
+  {
+   "checked": false,
+   "rowClass": "row",
+   "sec": "aim",
+   "text": "Clan mates"
+  }
+ ],
+ "log_dup": [
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "ack:aa_target_clan:1:0:3",
+  "ack:aa_target_clan:1:0:3",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ],
+ "range_before": {
+  "val": "150",
+  "text": "ESP range\n150 m"
+ },
+ "range_after": {
+  "val": "200",
+  "text": "ESP range\n200 m"
+ },
+ "log_range": [
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "ack:max_distance:1:20000:5",
+  "ack:max_distance:1:20000:5",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ],
+ "btn_before": "Frame only",
+ "btn_after": "Side brackets",
+ "log_btn": [
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "ack:box_style:1:3:7",
+  "ack:box_style:1:3:7",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ],
+ "rapid": {
+  "start": true,
+  "expected": false,
+  "final": false
+ },
+ "rapid_acks": 54,
+ "rapid_errors": [],
+ "log_tail": [
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "ack:master_look:1:0:33",
+  "ack:master_look:1:0:33",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "state!:{\"enabled\":1,\"show_box\":1,\"show_skeleton\":1,\"show_name\":0,\"show_armor\":1,\"show_distance\":1,\"show_weapon\":1,\"show_head\":1,\"show_corpse_mark\":0,\"show_knock",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ]
+}

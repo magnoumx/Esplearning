@@ -1,0 +1,9 @@
+{
+ "ui_before": true,
+ "cfg_before": "1",
+ "cfg_flipped": "0",
+ "ui_after_load": false,
+ "expected": false,
+ "restored_ui": true,
+ "restored_cfg": "1"
+}

@@ -1,0 +1,14 @@
+
+  [38;2;92;232;106m[1mN E X U S[0m  [38;2;238;245;239mCONTROL CENTER[0m
+  [38;2;127;144;132mROB RUN desktop client   /   Build Dec  2 2026[0m
+  [38;2;0;99;0m──────────────────────────────────────────────────────────[0m
+
+  [38;2;127;144;132m03:24:53 [38;2;92;232;106m[1m[ OK ][0m  [38;2;238;245;239mkey loaded from command line[0m
+  [38;2;127;144;132m03:24:53 [38;2;31;204;44m[1m[ .. ][0m  [38;2;238;245;239mchecking the kernel transport[0m
+  [38;2;127;144;132m03:24:53 [38;2;92;232;106m[1m[ OK ][0m  [38;2;238;245;239mtransport already loaded[0m
+  [38;2;127;144;132m03:24:53 [38;2;31;204;44m[1m[ .. ][0m  [38;2;238;245;239msigning in[0m
+  [38;2;127;144;132m03:24:55 [38;2;255;90;82m[1m[FAIL][0m  [38;2;238;245;239mHWID Mismatch: this key is already used on 1 of 1 allowed PC(s).[0m
+  [38;2;127;144;132m03:24:55 [38;2;255;178;36m[1m[ !! ][0m  [38;2;238;245;239msaved key cleared - the next launch asks for one[0m
+[38;2;127;144;132m    this key is locked to another PC - reset its HWID on the dashboard, or use a key that has not been activated yet[0m
+
+  press any key to close (5 s)

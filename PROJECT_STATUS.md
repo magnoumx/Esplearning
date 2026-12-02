@@ -270,3 +270,31 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   `qa/phase00-baseline` and `main`; all three refs pushed at `7abf0ce`.
 - Live on the PC: driver mapped for this boot, overlay running, V2 menu open
   over the desktop (`host-final-ui02c.png`). Game was closed at capture time.
+
+## 2026-12-02 — V3 Windows validation (worktree `v3-wt`)
+
+- **SHA before:** `3ba15e8e26` (PR #2 head); **code fixes:** `1765717570`
+  (thread-level hotkeys in `--menu`, Ctrl+F1 labels); evidence commit follows.
+- **Build:** `2_src_port\build_port.bat` exit 0, `BUILD_OK`, 10/10 digests,
+  goldens 0 mismatches, 0 C4013, three known warnings.
+- **Static:** `tools/verify_nexus_v3.py` PASS, 151 keyed controls / 148 unique.
+- **Runtime:** real WebView2 host at 100 %; all 10 sections walked, 151
+  controls accounted, 0 clipped rows, 0 overflow; ack/state tested for
+  checkbox, range, cycle and 21 colour inputs; Save/Load and restart
+  persistence verified against `C:\Nexus\CoreRR.cfg`; V2 fallback loads with
+  the same 151 controls; Ctrl+F1 toggles closed/open after the fix.
+- **Blocked/limitations:** real 125/150 % DPI needs a session DPI change
+  (both monitors 96 DPI); host window fixed 600x840 with no `WM_SIZE`.
+- **Auth (no production change):** A-01 signatures fail open (SPKI prefix only,
+  no `sig_payload` in replies), A-02 self-update unsigned; A-03 bootstrap
+  disables blocklist/HVCI. Details in `docs/QA/V3_WINDOWS_QA.md`.
+- **Motion:** frame/pose/motion suites PASS; real UE ground truth BLOCKED.
+- Full report: `docs/QA/V3_WINDOWS_QA.md`; raw evidence
+  `docs/QA/V3_EVIDENCE/`, screenshots `docs/QA/V3_SCREENSHOTS/`.
+
+### Two next tasks
+
+1. Add `WM_SIZE` handling and re-run 420/980/1440 in the real WebView2 at
+   100/125/150 %.
+2. Fix auth gates A-01/A-02 with a pinned full SPKI + `sig_payload` and
+   signed update artefacts, verified in staging.

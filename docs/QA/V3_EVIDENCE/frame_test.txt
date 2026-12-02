@@ -1,0 +1,7 @@
+generation_mismatch=1 want=1 OK
+repeated=1 want=1 OK
+missing=1 want=1 OK
+reordered=1 want=1 OK
+camera_skew=1 want=1 OK
+camera_skew_after_match=1 want=1 OK
+RESULT OK
