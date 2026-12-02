@@ -91,18 +91,20 @@ static void menu_failed(const char* stage, HRESULT hr) {
 
 static HRESULT navigate_menu(ICoreWebView2* webview) {
     HMODULE module = GetModuleHandleW(NULL);
-    /* UI-02 stage 1: the V2 skin is the default page. The original page stays
-     * compiled in and can be selected with [ui] menu_v2=0 in <home>\Nexus.ini,
-     * so a rollback needs no rebuild. */
-    int use_v2 = 1;
+    /* V2 is the default. V3 is opt-in using [ui] menu_v3=1. V1 remains
+     * selectable with [ui] menu_v3=0 and menu_v2=0. Login is unaffected. */
+    int use_v2 = 1, use_v3 = 0;
     {
         char home[MAX_PATH], ini[MAX_PATH];
         if (rr_home_dir(home, sizeof home)) {
             _snprintf_s(ini, sizeof ini, _TRUNCATE, "%s\\Nexus.ini", home);
             use_v2 = GetPrivateProfileIntA("ui", "menu_v2", 1, ini) != 0;
+            use_v3 = GetPrivateProfileIntA("ui", "menu_v3", 0, ini) != 0;
         }
     }
-    int page_id = g_login_mode ? IDR_LOGIN_HTML : (use_v2 ? IDR_MENU_V2 : IDR_MENU_HTML);
+    /* V3 is opt-in; V2 remains default; V1 remains available as fallback. */
+    int page_id = g_login_mode ? IDR_LOGIN_HTML
+                : (use_v3 ? IDR_MENU_V3 : (use_v2 ? IDR_MENU_V2 : IDR_MENU_HTML));
     HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(page_id), MAKEINTRESOURCEW(10));
     if (!resource) return E_FAIL;
     HGLOBAL data = LoadResource(module, resource);

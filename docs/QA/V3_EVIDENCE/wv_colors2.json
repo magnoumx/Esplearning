@@ -1,0 +1,59 @@
+{
+ "audit": {
+  "count": 21,
+  "vis": 21,
+  "sample": [
+   {
+    "c": "0",
+    "val": "#336699",
+    "vis": true,
+    "w": 0
+   },
+   {
+    "c": "1",
+    "val": "#ff5656",
+    "vis": true,
+    "w": 0
+   },
+   {
+    "c": "2",
+    "val": "#78ff8c",
+    "vis": true,
+    "w": 0
+   },
+   {
+    "c": "3",
+    "val": "#56fff6",
+    "vis": true,
+    "w": 0
+   },
+   {
+    "c": "4",
+    "val": "#9e9e9e",
+    "vis": true,
+    "w": 0
+   },
+   {
+    "c": "5",
+    "val": "#ffffff",
+    "vis": true,
+    "w": 0
+   }
+  ],
+  "sec": "colors",
+  "overflow": false
+ },
+ "changed": {
+  "color": "0",
+  "prev": "#336699",
+  "now": "#112233"
+ },
+ "log": [
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ]
+}

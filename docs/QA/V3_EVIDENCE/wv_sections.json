@@ -1,0 +1,212 @@
+{
+ "nav": [
+  {
+   "i": 0,
+   "txt": "Players"
+  },
+  {
+   "i": 1,
+   "txt": "Labels"
+  },
+  {
+   "i": 2,
+   "txt": "Loot"
+  },
+  {
+   "i": 3,
+   "txt": "World"
+  },
+  {
+   "i": 4,
+   "txt": "Aim"
+  },
+  {
+   "i": 5,
+   "txt": "Radar"
+  },
+  {
+   "i": 6,
+   "txt": "Colors"
+  },
+  {
+   "i": 7,
+   "txt": "Environment"
+  },
+  {
+   "i": 8,
+   "txt": "RCS"
+  },
+  {
+   "i": 9,
+   "txt": "Risky"
+  }
+ ],
+ "sections": [
+  {
+   "active": "Players",
+   "heading": "Players",
+   "keys": 37,
+   "vis": 11,
+   "sample": [
+    "cham_alpha",
+    "freecam_speed",
+    "vehicle_shape",
+    "vehicle_label",
+    "max_distance",
+    "skel_distance"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Players"
+  },
+  {
+   "active": "Labels",
+   "heading": "Labels",
+   "keys": 30,
+   "vis": 9,
+   "sample": [
+    "oof_range",
+    "arrow_size",
+    "arrow_inset",
+    "box_style",
+    "snapline_radius",
+    "fade_start"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Labels"
+  },
+  {
+   "active": "Loot",
+   "heading": "Loot",
+   "keys": 19,
+   "vis": 2,
+   "sample": [
+    "loot_label",
+    "loot_min_value"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Loot"
+  },
+  {
+   "active": "World",
+   "heading": "World",
+   "keys": 14,
+   "vis": 1,
+   "sample": [
+    "world_range"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "World"
+  },
+  {
+   "active": "Aim",
+   "heading": "Aim",
+   "keys": 38,
+   "vis": 15,
+   "sample": [
+    "fov_change",
+    "aa_humanize",
+    "aa_multipoint_scale",
+    "aa_bone",
+    "aa_fov_px",
+    "aa_smooth"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Aim"
+  },
+  {
+   "active": "Radar",
+   "heading": "Radar",
+   "keys": 6,
+   "vis": 2,
+   "sample": [
+    "radar_range",
+    "radar_marker_size"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Radar"
+  },
+  {
+   "active": "Colors",
+   "heading": "Colors",
+   "keys": 0,
+   "vis": 0,
+   "sample": [],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Colors"
+  },
+  {
+   "active": "Environment",
+   "heading": "Environment",
+   "keys": 0,
+   "vis": 0,
+   "sample": [],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Environment"
+  },
+  {
+   "active": "RCS",
+   "heading": "Recoil control",
+   "keys": 2,
+   "vis": 1,
+   "sample": [
+    "rcs_strength"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "RCS"
+  },
+  {
+   "active": "Risky",
+   "heading": "Risky",
+   "keys": 5,
+   "vis": 1,
+   "sample": [
+    "radar_blips"
+   ],
+   "scroll": [
+    396,
+    396
+   ],
+   "nav": "Risky"
+  }
+ ],
+ "log": [
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}",
+  "telem:{\"pid\":0,\"targets\":0,\"los\":0,\"roster\":[]}"
+ ]
+}

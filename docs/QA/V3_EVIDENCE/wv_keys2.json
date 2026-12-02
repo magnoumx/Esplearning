@@ -1,0 +1,141 @@
+{
+ "seq": [
+  {
+   "tag": "INPUT",
+   "key": "master_player",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "master_look",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "fight_mode",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "enabled",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_self",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_clan",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_police",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_party",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_box",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_skeleton",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_head",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "cham_on",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "cham_alpha",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "vehicle_chams",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_vehicle_markers",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "show_vehicle_occupants",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "car_owner",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  },
+  {
+   "tag": "INPUT",
+   "key": "hide_local_vehicle",
+   "aria": null,
+   "outline": "solid 2px rgb(159, 245, 189)"
+  }
+ ],
+ "focusKeys": [
+  "master_player",
+  "master_look",
+  "fight_mode",
+  "enabled",
+  "show_self",
+  "show_clan",
+  "show_police",
+  "show_party",
+  "show_box",
+  "show_skeleton",
+  "show_head",
+  "cham_on",
+  "cham_alpha",
+  "vehicle_chams",
+  "show_vehicle_markers",
+  "show_vehicle_occupants",
+  "car_owner",
+  "hide_local_vehicle"
+ ],
+ "space": {
+  "key": "hide_local_vehicle",
+  "before": false,
+  "after": true,
+  "ack": [
+   "ack:hide_local_vehicle:1:1:41",
+   "ack:hide_local_vehicle:1:1:41"
+  ]
+ }
+}

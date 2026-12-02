@@ -4253,6 +4253,19 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {
+        /* --menu has no overlay window, so RegisterHotKey(NULL, ...) and the
+         * low-level hook post WM_HOTKEY / WM_APP+N with hwnd == NULL. Those
+         * are thread messages: DispatchMessage drops them, which made F1 (and
+         * the overlay hotkeys) dead in the offline menu host. Deliver them
+         * directly instead. */
+        if (!msg.hwnd && (msg.message == WM_HOTKEY || msg.message == WM_APP + 2)) {
+            hk_deliver((int)msg.wParam, msg.message == WM_HOTKEY ? "hotkey" : "hook");
+            continue;
+        }
+        if (!msg.hwnd && msg.message == WM_APP + 3) {
+            hk_release((int)msg.wParam);
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessage(&msg);
     }

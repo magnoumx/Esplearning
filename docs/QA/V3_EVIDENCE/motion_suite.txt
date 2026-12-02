@@ -1,0 +1,10 @@
+scene        nan   max_bone   max_body    jumps  verdict
+stand          0     0.0000     0.0000        0       OK
+walk           0     0.0533     0.0000        0       OK
+run            0     0.3600     0.0000        0       OK
+jump           0     0.1205     0.0000        0       OK
+crouch         0     0.4500     0.0000        0       OK
+rotate         0     0.1667     0.0000        0       OK
+teleport       0    30.0000     0.0000        1       OK
+pose_gap       0     3.9000     0.0000        1       OK
+RESULT OK

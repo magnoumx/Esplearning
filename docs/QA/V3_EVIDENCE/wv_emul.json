@@ -1,0 +1,67 @@
+[
+ {
+  "iw": 420,
+  "ih": 840,
+  "dpr": 1,
+  "navW": 164,
+  "navDisp": "flex",
+  "columns": "380px",
+  "overflow": false,
+  "secOverflow": false,
+  "rows": 37,
+  "clip": 0,
+  "tag": "420"
+ },
+ {
+  "iw": 980,
+  "ih": 900,
+  "dpr": 1,
+  "navW": 206,
+  "navDisp": "flex",
+  "columns": "706px",
+  "overflow": false,
+  "secOverflow": false,
+  "rows": 37,
+  "clip": 0,
+  "tag": "980"
+ },
+ {
+  "iw": 1440,
+  "ih": 900,
+  "dpr": 1,
+  "navW": 206,
+  "navDisp": "flex",
+  "columns": "575.5px 575.5px",
+  "overflow": false,
+  "secOverflow": false,
+  "rows": 37,
+  "clip": 0,
+  "tag": "1440"
+ },
+ {
+  "iw": 600,
+  "ih": 840,
+  "dpr": 1.25,
+  "navW": 164,
+  "navDisp": "flex",
+  "columns": "396px",
+  "overflow": false,
+  "secOverflow": false,
+  "rows": 37,
+  "clip": 0,
+  "tag": "600_125"
+ },
+ {
+  "iw": 600,
+  "ih": 840,
+  "dpr": 1.5,
+  "navW": 164,
+  "navDisp": "flex",
+  "columns": "396px",
+  "overflow": false,
+  "secOverflow": false,
+  "rows": 37,
+  "clip": 0,
+  "tag": "600_150"
+ }
+]
