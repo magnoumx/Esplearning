@@ -32,6 +32,7 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |
 | C-016 | Classic menu appearance + layout | `2_src_port/menu_v2.html` | INTEGRATION | VERIFIED_INTEGRATION | real host 600×840, 125/150 DPI temporary builds, 420/980 layouts, Save/Load, persistence, V1 fallback — `docs/QA/CLASSIC_MENU_REFINEMENT.md` |
 | C-017 | Owned HUD layout editor | `ui/hud-editor/index.html` | OFFLINE UI | VERIFIED_OFFLINE | headless Chrome 600/420/980, drag/snap, presets, undo, filter; not embedded in overlay — `docs/ui/HUD_EDITOR_DESIGN.md` |
+| C-018 | Auto harvest + Automation tab | `rr_esp.c`, `menu_bridge.h`, `menu_v2.html` | BUILD + UI | PARTIAL | `BUILD_OK`, ui-test 183 keys/drift 0; live game press NOT_TESTED — `docs/PLAN_FEATURE_EXPANSION.md` |
 
 ## B. Every public setting (161)
 

@@ -96,6 +96,8 @@ extern "C" {
     X(freecam_on, 0, 0, 1) \
     X(freecam_key, 0x46, 1, 254) \
     X(freecam_speed, 40, 5, 400) \
+    X(auto_harvest, 0, 0, 1) \
+    X(harvest_interval_ms, 10000, 1000, 60000) \
     X(rcs_on, 0, 0, 1) \
     X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \

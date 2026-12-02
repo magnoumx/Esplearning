@@ -314,3 +314,16 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   HUD editor is not embedded in the overlay.
 - **Next:** consolidate the three duplicate controls after review; wire the HUD editor to
   the owned fixture's real preview.
+
+## 2026-12-02 — feature roadmap + first automation slice
+
+- Merged PR #6 to `main` (`9b3a647`) and created `feat/feature-roadmap`.
+- Added `docs/PLAN_FEATURE_EXPANSION.md`: deduplicated catalogue, six-workspace IA,
+  existing/partial/new status, per-feature implementation path and F0–F6 gates.
+- Removed the three duplicate DOM controls (`radar_on`, `aa_target_clan`,
+  `aa_target_police`); settings/defaults unchanged; `--ui-test` 183 keys, 0 drift.
+- Started automation with an opt-in **Auto harvest** setting (one E tap per interval,
+  only game-focused, menu-closed, freecam-off) under a new Automation tab.
+- Build `BUILD_OK`, gate 10/10, selftest exit 0. Live E press is NOT_TESTED (no game in
+  this pass); see C-018.
+- Next: build the inventory action queue and auto-loot/sell filters; then routes/base scan.

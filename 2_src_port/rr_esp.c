@@ -668,6 +668,18 @@ static void aa_move_mouse(int dx, int dy) {
     SendInput(1, &in, sizeof(in));
 }
 
+/* One physical key tap through the normal input path. Used by automation that
+ * must look like a user action to the game (auto harvest). */
+static void send_key_tap(WORD vk) {
+    INPUT in[2];
+    ZeroMemory(in, sizeof in);
+    in[0].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = vk;
+    in[1] = in[0];
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof(INPUT));
+}
+
 /* ---- input calibration -------------------------------------------------
  *
  * Every aim/RCS path needs one number: how many mouse counts turn the view by
@@ -1554,6 +1566,18 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             if (KeyPressed(kb->plot_key, &k_plot)) {
                 BR_Config* pb = br_get();
                 br_config_set(pb, "plot_panel", pb->plot_panel ? 0 : 1);
+            }
+
+            /* Auto harvest: one E tap per interval, only at the game. The menu
+             * and freecam pause it so the key never lands in the UI or camera.
+             */
+            static DWORD last_harvest_tick;
+            DWORD now_h = GetTickCount();
+            if (kb->auto_harvest && kb->enabled && !kb->menu_open && !kb->freecam_on &&
+                game_focused() &&
+                (DWORD)(now_h - last_harvest_tick) >= (DWORD)kb->harvest_interval_ms) {
+                last_harvest_tick = now_h;
+                send_key_tap('E');
             }
         }
 
