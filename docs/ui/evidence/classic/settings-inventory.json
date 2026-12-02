@@ -1261,6 +1261,54 @@
       "label": "Interval10000 ms"
     },
     {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "checkbox",
+      "checked": false,
+      "value": "on",
+      "label": "Auto loot groundRandom loot objects and loot nodes"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot_interval_ms",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "750",
+      "label": "Action interval750 ms"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot_min_rarity",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "0",
+      "label": "Minimum rarity0"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot_min_value",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "0",
+      "label": "Minimum value0"
+    },
+    {
       "tab": "aim",
       "tag": "INPUT",
       "key": "master_aim",

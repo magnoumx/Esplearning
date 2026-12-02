@@ -1579,6 +1579,20 @@ static DWORD WINAPI RenderThread(LPVOID p) {
                 last_harvest_tick = now_h;
                 send_key_tap('E');
             }
+
+            /* Ground auto loot: one validated loot flag per interval. Container
+             * inventories and buyer sales use a later action-queue layer.
+             */
+            static DWORD last_loot_tick;
+            if (kb->auto_loot && kb->enabled && !kb->menu_open && !kb->freecam_on &&
+                game_focused() &&
+                (DWORD)(now_h - last_loot_tick) >= (DWORD)kb->auto_loot_interval_ms) {
+                int loot_id = 0;
+                if (rr_loot_take_best(kb->auto_loot_min_rarity, kb->auto_loot_min_value, &loot_id)) {
+                    last_loot_tick = now_h;
+                    (void)loot_id;
+                }
+            }
         }
 
         /* publish a render snapshot */

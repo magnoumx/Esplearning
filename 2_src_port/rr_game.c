@@ -2589,10 +2589,10 @@ static DWORD WINAPI scan_worker(LPVOID p) {
         scan_vehicles |= br_get()->show_vehicles;
 #endif
         if (scan_vehicles) cache_vehicles();
-        if ((br_get()->show_loot || br_get()->show_loot_nodes || br_get()->base_scan) && now - last_loot_scan >= 2000) {
+        if ((br_get()->show_loot || br_get()->show_loot_nodes || br_get()->base_scan || br_get()->auto_loot) && now - last_loot_scan >= 2000) {
             last_loot_scan = now;
-            if (br_get()->show_loot || br_get()->base_scan) cache_loot(1);
-            if (br_get()->show_loot_nodes || br_get()->base_scan) cache_loot(2);
+            if (br_get()->show_loot || br_get()->base_scan || br_get()->auto_loot) cache_loot(1);
+            if (br_get()->show_loot_nodes || br_get()->base_scan || br_get()->auto_loot) cache_loot(2);
         }
 
         if ((br_get()->show_containers || br_get()->show_doors || br_get()->show_dropped_loot || br_get()->show_vehicle_loot || br_get()->base_scan) && now - last_markers_scan >= 2000) {
@@ -4130,7 +4130,7 @@ static void cache_loot(int kind) {
         LOOT_CACHE *l=&staged[total]; memset(l,0,sizeof(*l));
         if (!u_string(rr_u64(inventory+0x10),l->name,sizeof(l->name))) { st[LST_NAME]++; continue; }
         l->id=key; l->kind=kind; l->rarity=rarity; l->pos=pos;
-        if (br_get()->base_scan) l->value = game_item_sell_price(inventory);
+        if (br_get()->base_scan || br_get()->auto_loot) l->value = game_item_sell_price(inventory);
         l->obj=obj; l->pos_addr=pos_addr; l->flag_addr=flag_addr;
         l->desc=desc; l->loot=lootobj; l->inv=inventory;
         ++total;
@@ -4223,6 +4223,42 @@ int rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
     if (out_ok) *out_ok = ok;
     if (out_skipped) *out_skipped = skipped;
     return ok + skipped;
+}
+
+/* Take one ground item: highest known value, then rarity. Ground/nodes only;
+ * container inventories need the game's take message and are a later layer.
+ * The flag write is the same validated field rr_loot_vacuum uses; the next
+ * scan observes it and will not schedule the same item again.
+ */
+int rr_loot_take_best(int min_rarity, int min_value, int* out_id) {
+    if (out_id) *out_id = 0;
+    if (!g_cs_ready) return 0;
+    LOOT_CACHE items[RR_MAX_LOOT];
+    int n = 0;
+    EnterCriticalSection(&g_cache_cs);
+    for (int k = 0; k < 2; ++k) {
+        int take = g_nloot[k];
+        if (take > RR_MAX_LOOT) take = RR_MAX_LOOT;
+        if (n + take > RR_MAX_LOOT) take = RR_MAX_LOOT - n;
+        if (take > 0) { memcpy(items + n, g_loot[k], sizeof(LOOT_CACHE) * (size_t)take); n += take; }
+    }
+    LeaveCriticalSection(&g_cache_cs);
+    int best = -1;
+    for (int i = 0; i < n; ++i) {
+        const LOOT_CACHE* e = &items[i];
+        if (!PL(e->obj) || !PL(e->flag_addr)) continue;
+        if (e->rarity < min_rarity || e->value < min_value) continue;
+        if (!u_is(e->obj, e->kind == 1 ? "RandomLootObjectModel" : "LootNodeModel")) continue;
+        if (best < 0 || e->value > items[best].value ||
+            (e->value == items[best].value && e->rarity > items[best].rarity)) best = i;
+    }
+    if (best < 0) return 0;
+    uint8_t flag = 1;
+    if (!rr_read(items[best].flag_addr, &flag, 1) || flag != 0) return 0;
+    uint8_t one = 1;
+    if (!rr_write(items[best].flag_addr, &one, 1)) return 0;
+    if (out_id) *out_id = items[best].id;
+    return 1;
 }
 
 /* Clear addresses and caches tied to the previous process before discovery
@@ -7444,7 +7480,7 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     int hide_slots_known=hide_fresh&&g_hide_snapshot.slots_known;
     int nhide_slots=hide_slots_known?g_hide_snapshot.nslots:0;
     if(nhide_slots>0)memcpy(hide_slots,g_hide_snapshot.slots,sizeof(hide_slots[0])*(size_t)nhide_slots);
-    const int loot_enabled[] = { cfg->show_loot || cfg->base_scan, cfg->show_loot_nodes || cfg->base_scan };
+    const int loot_enabled[] = { cfg->show_loot || cfg->base_scan || cfg->auto_loot, cfg->show_loot_nodes || cfg->base_scan || cfg->auto_loot };
     for (int slot = 0; slot < 2; ++slot) {
         if (!loot_enabled[slot] || g_loot_world[slot] != loot_world || now - g_loot_stamp[slot] >= 5000) continue;
         int count = g_nloot[slot];

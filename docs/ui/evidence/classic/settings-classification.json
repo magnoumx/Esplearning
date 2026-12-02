@@ -1,10 +1,10 @@
 {
   "source": "2_src_port/menu_v2.html @ feat/feature-roadmap",
-  "count": 190,
+  "count": 194,
   "notes": {
     "essential": "Save/Load and cleanup stay functional without appearance/automation switches.",
     "dedupe": "radar_on and duplicate aim target controls removed; settings unchanged.",
-    "verification": "Gameplay controls remain NOT_TESTED live; appearance, automation config and base-scan UI are integration-tested."
+    "verification": "Gameplay and live automation actions remain NOT_TESTED; UI/config integration tested."
   },
   "controls": [
     {
@@ -1051,6 +1051,46 @@
       "tab": "automation",
       "id": "harvest_interval_ms",
       "label": "Interval10000 ms",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot",
+      "label": "Auto loot groundRandom loot objects and loot nodes",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot_interval_ms",
+      "label": "Action interval750 ms",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot_min_rarity",
+      "label": "Minimum rarity0",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot_min_value",
+      "label": "Minimum value0",
       "tag": "INPUT",
       "type": "range",
       "class": "Advanced preference",

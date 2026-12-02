@@ -101,6 +101,10 @@ extern "C" {
     X(base_scan, 0, 0, 1) \
     X(base_scan_range, 250, 50, 500) \
     X(base_cargo_range, 80, 10, 150) \
+    X(auto_loot, 0, 0, 1) \
+    X(auto_loot_interval_ms, 750, 250, 10000) \
+    X(auto_loot_min_rarity, 0, 0, 6) \
+    X(auto_loot_min_value, 0, 0, 1000000) \
     X(rcs_on, 0, 0, 1) \
     X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \

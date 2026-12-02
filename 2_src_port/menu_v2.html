@@ -1001,6 +1001,16 @@ footer .keys{gap:8px}
             </div>
             <p>Off by default. The menu and freecam pause the timer; no press is sent to an unfocused window.</p>
           </article>
+          <article class="card">
+            <h2>Ground auto loot</h2>
+            <div class="rows">
+              <label class="row"><span>Auto loot ground<small>Random loot objects and loot nodes</small></span><input type="checkbox" data-key="auto_loot"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Action interval</span><output></output></span><input type="range" min="250" max="10000" step="250" value="750" data-key="auto_loot_interval_ms" data-unit=" ms"></label>
+              <label class="srow"><span class="top"><span>Minimum rarity</span><output></output></span><input type="range" min="0" max="6" step="1" value="0" data-key="auto_loot_min_rarity"></label>
+              <label class="srow"><span class="top"><span>Minimum value</span><output></output></span><input type="range" min="0" max="100000" step="500" value="0" data-key="auto_loot_min_value"></label>
+            </div>
+            <p>One validated flag write per interval, highest known value first. Container inventories and buyer sales are the next action-queue layer.</p>
+          </article>
         </div>
       </section>
       <section id="aim" role="tabpanel" aria-label="Aim" hidden>

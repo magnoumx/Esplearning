@@ -350,3 +350,14 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   automation/inventory/routes/cosmetics systems, restructure the menu with preview
   and top tabs, remove only true always-on toggles, add stream proof, and require
   live/owned-game evidence. No feature claims were made by adding the prompt.
+
+## 2026-12-02 — F0/F1 live-read attempt and ground auto loot
+
+- Dump/offset provenance: updated build dumped, fields revalidated, sell-price RVA added.
+- Base scan + sell-price resolver built; base card verified in host.
+- Ground auto loot added: one validated loot-flag write per interval, highest known value first,
+  rarity/value filters; container inventories and buyer sales are the next layer.
+- Build `BUILD_OK`, gate 10/10, selftest 0, `--ui-test` 190 keys/0 drift; host card verified.
+- Live game attempt: ROB RUN launched, overlay synced pid 51108, but the licence backend
+  returned HTTP 503 / auth state 3, so ReadThread stayed unlicensed and no live read started.
+  This is the current live blocker, not a feature PASS.

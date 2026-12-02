@@ -81,7 +81,7 @@ sub-feature; **NEW** = no implementation found; **BLOCKED** = data/offset unavai
 
 | ID | Feature | Status | Best implementation path |
 |---|---|---|---|
-| A1 | Auto loot/sell: category/item filters, min price, interval, priority by highest known sell value, skip own/party base and own/party vehicle | NEW | Single action queue against the game’s validation path; item scoring uses known sell value; base skips default on, vehicle skips optional; one action at a time with acknowledgement/timeout. |
+| A1 | Auto loot/sell: category/item filters, min price, interval, priority by highest known sell value, skip own/party base and own/party vehicle | IN PROGRESS | Ground loot/node slice implemented: one validated flag write per interval, highest value first, rarity/value filters. Container inventories, buyers, skip zones and acknowledgement queue remain.  |
 | A2 | Inventory manager: equip higher-rarity weapons/healing/plates, organise useful before sale, replace cheaper eligible loot | NEW | Same queue; rarity/value comparator; only act on validated slots; default off; never write directly around game validation. |
 | A3 | Auto harvest: one E press / 10 s when game focused, menu closed, freecam off | **DONE** (host build; live NOT_TESTED) | Added `auto_harvest`/`harvest_interval_ms`, Automation tab and gated `SendInput` tap in the render thread. |
 | A4 | Routes: record movement/interactions, save multiple routes, select/play, optional repeat, wait-for-ready on growing tables in selected route | NEW | Record timestamped pose/input intents; serialise versioned JSON; replay with focus/abort guards; readiness checks only tables observed in that route. |

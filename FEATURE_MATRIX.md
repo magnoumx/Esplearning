@@ -32,9 +32,10 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |
 | C-016 | Classic menu appearance + layout | `2_src_port/menu_v2.html` | INTEGRATION | VERIFIED_INTEGRATION | real host 600×840, 125/150 DPI temporary builds, 420/980 layouts, Save/Load, persistence, V1 fallback — `docs/QA/CLASSIC_MENU_REFINEMENT.md` |
 | C-017 | Owned HUD layout editor | `ui/hud-editor/index.html` | OFFLINE UI | VERIFIED_OFFLINE | headless Chrome 600/420/980, drag/snap, presets, undo, filter; not embedded in overlay — `docs/ui/HUD_EDITOR_DESIGN.md` |
-| C-018 | Auto harvest + Automation tab | `rr_esp.c`, `menu_bridge.h`, `menu_v2.html` | BUILD + UI | PARTIAL | `BUILD_OK`, ui-test 186 keys/drift 0; live game press NOT_TESTED — `docs/PLAN_FEATURE_EXPANSION.md` |
+| C-018 | Auto harvest + Automation tab | `rr_esp.c`, `menu_bridge.h`, `menu_v2.html` | BUILD + UI | PARTIAL | `BUILD_OK`, ui-test 190 keys/drift 0; live game press NOT_TESTED — `docs/PLAN_FEATURE_EXPANSION.md` |
 | C-019 | Base scan + observable cargo summary | `rr_game.c`, `rr_draw.c`, `menu_v2.html` | BUILD + UI | PARTIAL | build/UI card verified; item ID/rarity/price path from 2026-12-02 dump; live base scan NOT_TESTED — `docs/QA/GAME_DUMP_2026-12-02.md` |
 | C-020 | Item sell-price resolver | `rr_game.c`, `robrun_sdk_offsets.h` | BUILD | PARTIAL | remote getter RVA from updated dump, cached; live game proof missing — `docs/QA/GAME_DUMP_2026-12-02.md` |
+| C-021 | Ground auto loot + action filter | `rr_game.c`, `rr_esp.c`, `menu_v2.html` | BUILD + UI | PARTIAL | one validated loot-flag write per interval, rarity/value filters; containers/sell and live proof pending |
 
 ## B. Every public setting (161)
 

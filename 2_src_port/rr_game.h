@@ -267,6 +267,10 @@ int game_dump_static(const char* name, FILE* out);
 int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
                     int* out_ok, int* out_skipped);
 
+/* Take the highest-value cached ground loot/node matching the filters. Writes
+ * the validated taken flag only; returns 1 when one item was taken. */
+int  rr_loot_take_best(int min_rarity, int min_value, int* out_id);
+
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */
 /* Advances rendered positions by their velocity since the last sample (draw-time copy only).
