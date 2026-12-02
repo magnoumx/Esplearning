@@ -73,7 +73,7 @@ sub-feature; **NEW** = no implementation found; **BLOCKED** = data/offset unavai
 | V3 | Vehicle markers/occupants/police filters/full map/local suppression | PARTIAL | Reuse radar/world snapshot; add model filter list and a full-map layer; keep local vehicle suppression. |
 | V4 | Loot/cargo/world/money: loose items, nodes, containers, doors, dropped, vehicle cargo, rarity, cargo icons/size, money tables/buyers | EXISTING + PARTIAL | Reuse `rr_loot`/world data; add selective cargo rarity/icon size and money-table state; keep hidden-container exclusion. |
 | V5 | Radar/off-screen indicators/styles/colors | EXISTING | Keep current radar; add style presets and off-screen color mapping through existing palette. |
-| V6 | Base scan ≤250 m + summary above base | NEW | Nearest plot by distance; observable cargo only; show exact item ID/variant, rarity, known exchange reward, owner public ID; sum explicitly labelled “observable cargo”. Hidden inventories excluded. |
+| V6 | Base scan ≤250 m + summary above base | IN PROGRESS | Implemented: nearest plot + observable snapshot cargo, exact ID/rarity, owner, known sell-price sum via the game getter (dump RVA), World tab controls. Live base/price proof pending. Hidden inventories excluded. |
 | V7 | FOV changer + freecam WASD/mouse/speed/toggle | PARTIAL | Freecam exists; add FOV key/mode preserving ADS zoom, bindable toggle, focus gating. |
 | V8 | Police slot HUD roster | NEW | Read active + non-spawned rosters, show occupied/available only when data is complete. |
 
@@ -134,4 +134,6 @@ Evidence and limits:
 - Build `BUILD_OK`, render gate 10/10; selftest exit 0.
 - Auto harvest has no live game proof yet (no ROB RUN session in this pass); mark it
   `NOT_TESTED` live until an owned-fixture run proves the E press and all three gates.
+- Base scan + sell-price resolver are implemented against the 2026-12-02 dump; live
+  game proof is still required for the remote getter and plot/cargo output.
 - No game setting defaults changed; no renderer/driver/loader changes.

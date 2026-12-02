@@ -121,6 +121,56 @@ static void draw_plot_panel(int vw, int vh) {
         r_text(x, y + (float)i * 16.0f, lines[i], style_slot(6), RT_LEFT | RT_OUTLINE);
 }
 
+/* Nearest owned base, drawn above its plot. Only observable loot entries in
+ * the snapshot are counted; hidden container inventories are not in the array.
+ * Values come from the game's sell-price getter and stay 0 when unavailable.
+ */
+static void draw_base_scan(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh) {
+    const RR_PLOT_INFO* p = rr_plot_current();
+    BR_Config* b = br_get();
+    if (!b->base_scan || !p || !p->found || !cam || !cam->valid) return;
+    if (p->dist > (float)b->base_scan_range) return;
+    float radius = (float)(b->base_cargo_range > 0 ? b->base_cargo_range : 80);
+    float r2 = radius * radius;
+    typedef struct { char id[40]; int rarity; int value; } CARGO;
+    CARGO top[4]; int count = 0; long long sum = 0;
+    memset(top, 0, sizeof top);
+    for (int i = 0; i < n; ++i) {
+        const RR_PLAYER* c = &arr[i];
+        if (!c->valid || !c->is_loot) continue;
+        float dx = c->pos.x - p->pos.x, dy = c->pos.y - p->pos.y, dz = c->pos.z - p->pos.z;
+        if (dx * dx + dy * dy + dz * dz > r2) continue;
+        ++count;
+        if (c->loot_value > 0) sum += c->loot_value;
+        for (int k = 0; k < 4; ++k) {
+            if (c->loot_value > top[k].value ||
+                (c->loot_value == top[k].value && c->loot_rarity > top[k].rarity)) {
+                for (int j = 3; j > k; --j) top[j] = top[j - 1];
+                snprintf(top[k].id, sizeof top[k].id, "%s", c->name);
+                top[k].rarity = c->loot_rarity;
+                top[k].value = c->loot_value;
+                break;
+            }
+        }
+    }
+    RR_V3 anchor = p->pos; anchor.y += 3.0f;
+    float sx = 0, sy = 0;
+    if (!game_w2s(cam, &anchor, vw, vh, &sx, &sy)) return;
+    if (sx < 0 || sy < 0 || sx > vw || sy > vh) return;
+    char lines[6][96]; int ln = 0;
+    snprintf(lines[ln++], sizeof lines[0], "BASE %d  %.0f m", p->owner_id, p->dist);
+    snprintf(lines[ln++], sizeof lines[0], "observable %d  known %lld coins", count, sum);
+    for (int k = 0; k < 4 && top[k].id[0]; ++k)
+        snprintf(lines[ln++], sizeof lines[0], "%s  R%d  %d", top[k].id, top[k].rarity, top[k].value);
+    float x = sx + 10.0f, y = sy - 18.0f * (float)ln - 8.0f;
+    if (x > vw - 230.0f) x = sx - 230.0f;
+    if (x < 8.0f) x = 8.0f;
+    if (y < 8.0f) y = sy + 12.0f;
+    gpu_font(12.0f);
+    for (int i = 0; i < ln; ++i)
+        r_text(x, y + (float)i * 16.0f, lines[i], style_slot(i == 0 ? 6 : 3), RT_LEFT | RT_OUTLINE);
+}
+
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh) {
     BR_Config* b = br_get();
     b->telem_cham_n=0;
@@ -381,6 +431,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         }
     }
     draw_plot_panel(vw, vh);
+    draw_base_scan(arr, n, cam, vw, vh);
     if (m_player) draw_oof(arr, n, cam, vw, vh, b);
     if (m_radar && b->radar_on && n > 0) draw_radar(arr, n, cam, vw, vh, b);
 

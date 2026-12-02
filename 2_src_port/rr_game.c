@@ -2589,13 +2589,13 @@ static DWORD WINAPI scan_worker(LPVOID p) {
         scan_vehicles |= br_get()->show_vehicles;
 #endif
         if (scan_vehicles) cache_vehicles();
-        if ((br_get()->show_loot || br_get()->show_loot_nodes) && now - last_loot_scan >= 2000) {
+        if ((br_get()->show_loot || br_get()->show_loot_nodes || br_get()->base_scan) && now - last_loot_scan >= 2000) {
             last_loot_scan = now;
-            if (br_get()->show_loot) cache_loot(1);
-            if (br_get()->show_loot_nodes) cache_loot(2);
+            if (br_get()->show_loot || br_get()->base_scan) cache_loot(1);
+            if (br_get()->show_loot_nodes || br_get()->base_scan) cache_loot(2);
         }
 
-        if ((br_get()->show_containers || br_get()->show_doors || br_get()->show_dropped_loot || br_get()->show_vehicle_loot) && now - last_markers_scan >= 2000) {
+        if ((br_get()->show_containers || br_get()->show_doors || br_get()->show_dropped_loot || br_get()->show_vehicle_loot || br_get()->base_scan) && now - last_markers_scan >= 2000) {
             last_markers_scan = now;
             cache_world_markers();
         }
@@ -4023,6 +4023,39 @@ static uint64_t loot_delegate_value(uint64_t func, int direct_offset, const char
     return rr_u64(array+0x20+(uint64_t)index*8);
 }
 
+/* Ask the game what an item is worth. The getter is a managed no-argument
+ * method on InventoryItemDescription; x64 passes the object in RCX, so a remote
+ * thread with the object as its argument returns the value as its exit code.
+ * Results are cached per description pointer, and a failed call falls back to
+ * -1 rather than guessing a price.
+ */
+int game_item_sell_price(uint64_t inventory) {
+    static struct { uint64_t inv; int price; } cache[128];
+    static int cache_used;
+    if (!PL(inventory)) return -1;
+    for (int i = 0; i < cache_used && i < 128; ++i)
+        if (cache[i].inv == inventory) return cache[i].price;
+    uint64_t base = 0; uint32_t size = 0;
+    if (!rr_module("GameAssembly.dll", &base, &size) || !base || !g_rr_pid) return -1;
+    HANDLE hp = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
+                            PROCESS_VM_OPERATION | PROCESS_VM_WRITE, FALSE, g_rr_pid);
+    if (!hp) return -1;
+    HANDLE th = CreateRemoteThread(hp, NULL, 0,
+                                   (LPTHREAD_START_ROUTINE)(base + RR_RVA_ITEM_SELL_PRICE),
+                                   (LPVOID)inventory, 0, NULL);
+    if (!th) { CloseHandle(hp); return -1; }
+    DWORD wait = WaitForSingleObject(th, 700);
+    DWORD code = 0;
+    if (wait == WAIT_OBJECT_0) GetExitCodeThread(th, &code);
+    CloseHandle(th); CloseHandle(hp);
+    if (wait != WAIT_OBJECT_0) return -2;
+    int price = (int)code;
+    if (price < 0 || price > 100000000) return -1;
+    int slot = cache_used < 128 ? cache_used++ : (cache_used++ & 127);
+    cache[slot].inv = inventory; cache[slot].price = price;
+    return price;
+}
+
 /* Runs on the discovery worker. A slot is published only after its world,
  * state, description, position and item have all been validated. */
 /* Track rejection reasons per loot kind. An invalid chain must remain
@@ -4097,6 +4130,7 @@ static void cache_loot(int kind) {
         LOOT_CACHE *l=&staged[total]; memset(l,0,sizeof(*l));
         if (!u_string(rr_u64(inventory+0x10),l->name,sizeof(l->name))) { st[LST_NAME]++; continue; }
         l->id=key; l->kind=kind; l->rarity=rarity; l->pos=pos;
+        if (br_get()->base_scan) l->value = game_item_sell_price(inventory);
         l->obj=obj; l->pos_addr=pos_addr; l->flag_addr=flag_addr;
         l->desc=desc; l->loot=lootobj; l->inv=inventory;
         ++total;
@@ -7410,7 +7444,7 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     int hide_slots_known=hide_fresh&&g_hide_snapshot.slots_known;
     int nhide_slots=hide_slots_known?g_hide_snapshot.nslots:0;
     if(nhide_slots>0)memcpy(hide_slots,g_hide_snapshot.slots,sizeof(hide_slots[0])*(size_t)nhide_slots);
-    const int loot_enabled[] = { cfg->show_loot, cfg->show_loot_nodes };
+    const int loot_enabled[] = { cfg->show_loot || cfg->base_scan, cfg->show_loot_nodes || cfg->base_scan };
     for (int slot = 0; slot < 2; ++slot) {
         if (!loot_enabled[slot] || g_loot_world[slot] != loot_world || now - g_loot_stamp[slot] >= 5000) continue;
         int count = g_nloot[slot];

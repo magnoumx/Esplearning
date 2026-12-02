@@ -1,10 +1,10 @@
 {
   "source": "2_src_port/menu_v2.html @ feat/feature-roadmap",
-  "count": 187,
+  "count": 190,
   "notes": {
     "essential": "Save/Load and cleanup stay functional without appearance/automation switches.",
-    "dedupe": "radar_on and the duplicate aa target controls were removed; settings unchanged.",
-    "verification": "Gameplay controls remain NOT_TESTED live; appearance and auto-harvest config are integration-tested."
+    "dedupe": "radar_on and duplicate aim target controls removed; settings unchanged.",
+    "verification": "Gameplay controls remain NOT_TESTED live; appearance, automation config and base-scan UI are integration-tested."
   },
   "controls": [
     {
@@ -1001,6 +1001,36 @@
       "tab": "world",
       "id": "world_range",
       "label": "World range1005 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "base_scan",
+      "label": "Base summaryNearest base within range",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "base_scan_range",
+      "label": "Base range250 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "base_cargo_range",
+      "label": "Cargo radius80 m",
       "tag": "INPUT",
       "type": "range",
       "class": "Advanced preference",

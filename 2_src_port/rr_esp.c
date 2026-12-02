@@ -1598,7 +1598,7 @@ static DWORD WINAPI RenderThread(LPVOID p) {
              */
             {
                 BR_Config* pb = br_get();
-                if (pb->plot_panel) {
+                if (pb->plot_panel || pb->base_scan) {
                     RR_V3 local = { 0,0,0 };
                     int have_local = 0;
                     for (int i = 0; i < g_nrender; ++i)

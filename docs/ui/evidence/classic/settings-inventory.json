@@ -1201,6 +1201,42 @@
       "label": "World range1005 m"
     },
     {
+      "tab": "world",
+      "tag": "INPUT",
+      "key": "base_scan",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "checkbox",
+      "checked": false,
+      "value": "on",
+      "label": "Base summaryNearest base within range"
+    },
+    {
+      "tab": "world",
+      "tag": "INPUT",
+      "key": "base_scan_range",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "250",
+      "label": "Base range250 m"
+    },
+    {
+      "tab": "world",
+      "tag": "INPUT",
+      "key": "base_cargo_range",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "80",
+      "label": "Cargo radius80 m"
+    },
+    {
       "tab": "automation",
       "tag": "INPUT",
       "key": "auto_harvest",

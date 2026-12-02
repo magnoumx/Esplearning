@@ -974,6 +974,16 @@ footer .keys{gap:8px}
                not spawn it nearby.</p>
           </article>
 
+          <article class="card">
+            <h2>Base scan</h2>
+            <div class="rows">
+              <label class="row"><span>Base summary<small>Nearest base within range</small></span><input type="checkbox" data-key="base_scan"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Base range</span><output></output></span><input type="range" min="50" max="500" step="10" value="250" data-key="base_scan_range" data-unit=" m"></label>
+              <label class="srow"><span class="top"><span>Cargo radius</span><output></output></span><input type="range" min="10" max="150" step="5" value="80" data-key="base_cargo_range" data-unit=" m"></label>
+            </div>
+            <p>Shows observable plants, cargo and their known exchange value above the plot. Hidden container inventories are excluded.</p>
+          </article>
+
         </div>
       </section>
 

@@ -98,6 +98,9 @@ extern "C" {
     X(freecam_speed, 40, 5, 400) \
     X(auto_harvest, 0, 0, 1) \
     X(harvest_interval_ms, 10000, 1000, 60000) \
+    X(base_scan, 0, 0, 1) \
+    X(base_scan_range, 250, 50, 500) \
+    X(base_cargo_range, 80, 10, 150) \
     X(rcs_on, 0, 0, 1) \
     X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \

@@ -327,3 +327,18 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
 - Build `BUILD_OK`, gate 10/10, selftest exit 0. Live E press is NOT_TESTED (no game in
   this pass); see C-018.
 - Next: build the inventory action queue and auto-loot/sell filters; then routes/base scan.
+
+## 2026-12-02 — updated dump, sell-price resolver, base scan (feat/feature-roadmap)
+
+- Dumped the 2026-12-01 game build with the v39 metadata tool (hashes and exact
+  command in `docs/QA/GAME_DUMP_2026-12-02.md`); revalidated plot/container/buyer
+  and inventory fields, added the `get_SellPrice` RVA.
+- Added the base-scan settings/UI and overlay summary: nearest plot within range,
+  observable cargo count, known sell-value sum, owner id and item ID/rarity/value
+  lines. Hidden container inventories are excluded.
+- Added `game_item_sell_price()` via a cached remote getter call; only used while
+  base scan is enabled. Live game proof is still missing.
+- Build `BUILD_OK`, gate 10/10, selftest 0, `--ui-test` 186 keys/0 drift; base
+  card verified in the real host at 125%.
+- Next: serialized inventory action queue + auto-loot/sell filters; live base/price
+  verification in an owned game session.

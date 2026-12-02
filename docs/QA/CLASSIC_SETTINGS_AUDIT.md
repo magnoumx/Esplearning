@@ -2,7 +2,7 @@
 
 **Source:** `2_src_port/menu_v2.html` at `b152cab` (PR #6), real host DOM.
 **Machine-readable inventory:** `docs/ui/evidence/classic/settings-inventory.json`
-(187 controls, 183 settings keys, 21 colour wells, 9 Settings-tab + 2 Automation controls).
+(190 controls, 186 settings keys, 21 colour wells, 9 Settings-tab + 2 Automation + 3 Base-scan controls).
 **Classified list:** `docs/ui/evidence/classic/settings-classification.json`.
 **Rule:** no setting was removed or defaulted differently. The three duplicate DOM controls
 were removed; every setting key and default was retained. C02's footer cleanup remains.
@@ -16,7 +16,7 @@ were removed; every setting key and default was retained. C02's footer cleanup r
 - **Unsupported control** — visible control whose feature cannot work in this build.
 - **Requires verification** — behaviour depends on live/partial data and has no live proof.
 
-Counts after the dedupe: 145 user preferences, 37 advanced, **0 duplicate controls**,
+Counts after the dedupe: 146 user preferences, 39 advanced, **0 duplicate controls**,
 3 essential mechanisms, 1 unsupported control, 1 requires verification. Gameplay controls are additionally
 `NOT_TESTED` live in `FEATURE_MATRIX.md`; that does not make them removable.
 
@@ -43,7 +43,7 @@ Counts after the dedupe: 145 user preferences, 37 advanced, **0 duplicate contro
 | `aa_target_clan` | Aim → Target clan members; Aim → Clan mates | **Done:** kept the class filter in "Who to target"; setting unchanged |
 | `aa_target_police` | Aim → Target police coworkers; Aim → Police coworkers | **Done:** kept the class filter in "Who to target"; setting unchanged |
 
-The settings stay; only the redundant DOM controls were removed. `scene_test --ui-test` now reports 183 keys, 0 drift.
+The settings stay; only the redundant DOM controls were removed. `scene_test --ui-test` now reports 186 keys, 0 drift.
 
 ## Unsupported / partial controls (proposed, NOT implemented)
 
