@@ -270,3 +270,23 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   `qa/phase00-baseline` and `main`; all three refs pushed at `7abf0ce`.
 - Live on the PC: driver mapped for this boot, overlay running, V2 menu open
   over the desktop (`host-final-ui02c.png`). Game was closed at capture time.
+
+## 2026-12-02 — Nexus Classic refinement QA (branch `design/nexus-classic-refinement`)
+
+- Classic menu now covers the requested appearance surface under Settings:
+  background animation, panel opacity, compact UI scale (85–100 %), reduced
+  motion, reset, and a four-key appearance code with import/export. Existing
+  Configuration Save/Load still uses the native `act:save` / `act:load` path.
+- Real host QA at 600×840 (`BUILD_OK`, render gate 10/10): no horizontal page
+  overflow at 600, 420, 980 or 150 % (400×560 CSS); icon rail fits all eleven
+  tabs at 400 px; tooltips open beside the rail; persistence survives a host
+  restart; Save/Load was tested against a backed-up `CoreRR.cfg` and restored.
+- 125 % and 150 % screenshots use temporary `--force-device-scale-factor`
+  builds because the shipped host still pins scale 1; host source restored.
+  A real 125 % session therefore keeps 600 CSS px unless host DPI work is
+  approved. Menu-only F1 reopen and full-overlay-without-game remain BLOCKED.
+- Evidence: `docs/QA/CLASSIC_MENU_REFINEMENT.md`,
+  `docs/ui/evidence/classic/` (14 screenshots).
+- Rollback: `menu_v2=0` loads V1 (`Nexus — Overlay`); V4 remains off.
+- Next: decide whether to ship host DPI rasterisation; verify F1 hide/reopen
+  with a live game session.
