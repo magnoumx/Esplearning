@@ -97,9 +97,17 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
              * room; the plate and weapon never overlap. */
             float lx = fx;
             float ty = label_place(fx, by - th - (b->show_weapon ? 17.0f : 4.0f), tw, th, &lx);
-            /* Role bar only, no slab behind the text: an outline keeps the
-             * glyphs readable and the scene stays visible through them. */
-            if (b->name_plate) r_fill(lx - tw * 0.5f - 4.0f, ty, 2.0f, th, col);
+            /* Boxed name plate: a translucent dark backing plus the role bar.
+             * The outline alone lost contrast against bright neon and sky; the
+             * slab is deliberately shallow so it reads as a label, not a card.
+             */
+            if (b->name_plate) {
+                float pad = 4.0f;
+                r_fill(lx - tw * 0.5f - pad, ty - 1.0f,
+                       tw + pad * 2.0f, th + 2.0f, NX_RGBA(142, NX_INK));
+                r_fill(lx - tw * 0.5f - pad, ty - 1.0f,
+                       2.0f, th + 2.0f, col);
+            }
             r_text(lx - tw * 0.5f, ty, who, style_slot(6), RT_LEFT | RT_OUTLINE);
             /* If the plate was pushed sideways off the box centre, a short
              * tick ties it back to the owner. */

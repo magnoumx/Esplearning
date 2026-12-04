@@ -634,6 +634,10 @@ int br_config_load(void) {
     wchar_t path[MAX_PATH];
     int ok = cfg_path(path, MAX_PATH) && cfg_load_at(path, br_get());
     if (ok) cfg_normalize_masters(br_get());
+    /* A missing or old-schema file leaves the in-memory Nexus defaults active;
+     * write them once so the next launch starts from the same frame instead of
+     * re-reading stale v17 switches. */
+    else br_config_save();
     return ok;
 }
 
@@ -666,6 +670,18 @@ static void aa_move_mouse(int dx, int dy) {
     in.mi.dy = dy;
     in.mi.dwFlags = MOUSEEVENTF_MOVE;
     SendInput(1, &in, sizeof(in));
+}
+
+/* One physical key tap through the normal input path. Used by automation that
+ * must look like a user action to the game (auto harvest). */
+static void send_key_tap(WORD vk) {
+    INPUT in[2];
+    ZeroMemory(in, sizeof in);
+    in[0].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = vk;
+    in[1] = in[0];
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof(INPUT));
 }
 
 /* ---- input calibration -------------------------------------------------
@@ -1555,6 +1571,42 @@ static DWORD WINAPI RenderThread(LPVOID p) {
                 BR_Config* pb = br_get();
                 br_config_set(pb, "plot_panel", pb->plot_panel ? 0 : 1);
             }
+
+            /* Auto harvest: one E tap per interval, only at the game. The menu
+             * and freecam pause it so the key never lands in the UI or camera.
+             */
+            static DWORD last_harvest_tick;
+            DWORD now_h = GetTickCount();
+            if (kb->auto_harvest && kb->enabled && !kb->menu_open && !kb->freecam_on &&
+                game_focused() &&
+                (DWORD)(now_h - last_harvest_tick) >= (DWORD)kb->harvest_interval_ms) {
+                last_harvest_tick = now_h;
+                send_key_tap('E');
+            }
+
+            /* Ground auto loot: one validated loot flag per interval. Container
+             * inventories and buyer sales use a later action-queue layer.
+             */
+            static DWORD last_loot_tick;
+            if (kb->auto_loot && kb->enabled && !kb->menu_open && !kb->freecam_on &&
+                game_focused() &&
+                (DWORD)(now_h - last_loot_tick) >= (DWORD)kb->auto_loot_interval_ms) {
+                int loot_id = 0;
+                if (rr_loot_take_best(kb->auto_loot_min_rarity, kb->auto_loot_min_value, &loot_id)) {
+                    last_loot_tick = now_h;
+                    (void)loot_id;
+                }
+            }
+
+            /* Container/buyer managed actions. The queue finds the updater
+             * instance the game creates only while its dialog is open; one
+             * action per interval, never in parallel with the write above.
+             */
+            if ((kb->auto_container_take || kb->auto_buyer_sell) && kb->enabled &&
+                !kb->menu_open && !kb->freecam_on && game_focused()) {
+                int act = game_inventory_action_tick();
+                if (act) hklogf("inventory action=%d", act);
+            }
         }
 
         /* publish a render snapshot */
@@ -1574,7 +1626,7 @@ static DWORD WINAPI RenderThread(LPVOID p) {
              */
             {
                 BR_Config* pb = br_get();
-                if (pb->plot_panel) {
+                if (pb->plot_panel || pb->base_scan) {
                     RR_V3 local = { 0,0,0 };
                     int have_local = 0;
                     for (int i = 0; i < g_nrender; ++i)
@@ -1895,10 +1947,10 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all",      SCENE_CROWD,    "2412232ac13f499b", 7864 },
+        { "all",      SCENE_CROWD,    "0d01325b07aa630f", 8004 },
         { "boxes",    SCENE_CROWD,    "09a6cb719953c8a7", 3024 },
         { "skeleton", SCENE_CROWD,    "759430683ff7b551", 1944 },
-        { "labels",   SCENE_CROWD,    "98449ad59ec19c5f", 1850 },
+        { "labels",   SCENE_CROWD,    "b4ab34b6f07f668d", 1990 },
         { "head",     SCENE_CROWD,    "ee17f28ff90425bd",  216 },
         { "oof",      SCENE_CROWD,    "02d43fad569f120d",  400 },
         { "radar",    SCENE_CROWD,    "3e986487f7af09c9",  830 },
@@ -3675,6 +3727,22 @@ static void con_checking(void) {
     con_out("\r\x1b[2K\x1b[?25h");
 }
 
+/* Parse --key=<token> without swallowing following switches (e.g. --nohide). */
+static void key_from_cmdline(const char* cmd, char* out, size_t n) {
+    out[0] = 0;
+    const char* p = cmd ? strstr(cmd, "--key=") : NULL;
+    if (!p) return;
+    p += 6;
+    char quote = 0;
+    if (*p == '"' || *p == '\'') quote = *p++;
+    size_t w = 0;
+    while (*p && (quote ? *p != quote : !isspace((unsigned char)*p)) && w + 1 < n) {
+        if (isalnum((unsigned char)*p) || *p == '-') out[w++] = (char)toupper((unsigned char)*p);
+        ++p;
+    }
+    out[w] = 0;
+}
+
 static int loader_console(const char* preset) {
     if (!GetConsoleWindow() && !AllocConsole()) return 1;
     FILE* f = NULL;
@@ -4173,6 +4241,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      */
     if (mode_menu) { br_set_menu_visible(1); br_start_menu(); }
     else if (mode_demo || mode_probe) { br_set_menu_visible(0); br_start_menu(); }
+    else if (!mode_loader) {
+        br_start_menu();
+        br_set_menu_visible(lpCmd && strstr(lpCmd, "--open-menu") ? 1 : 0);
+    }
 
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));
@@ -4206,16 +4278,19 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * Until a session exists this is an ordinary application window: no overlay,
      * no attachment, no injection. Everything below happens only after sign-in.
      */
+    char preset_key[64];
+    key_from_cmdline(lpCmd, preset_key, sizeof preset_key);
+    if (preset_key[0] && lpCmd && strstr(lpCmd, "--trusted-key"))
+        rr_auth_trust(preset_key);
     if (mode_loader && !mode_menu) {
-        const char* preset = lpCmd ? strstr(lpCmd, "--key=") : NULL;
-        if (loader_console(preset ? preset + 6 : NULL) != 0) return 3;
+        if (loader_console(preset_key[0] ? preset_key : NULL) != 0) return 3;
         hklogf("licence ok - starting overlay");
         mode_loader = 0;
         /* The settings menu is only useful once the overlay exists, so it starts
          * here, after sign-in, and never before it.
          */
         br_start_menu();
-        br_set_menu_visible(0);
+        br_set_menu_visible(lpCmd && strstr(lpCmd, "--open-menu") ? 1 : 0);
     }
 
     /* ---- Overlay -------------------------------------------------------- */

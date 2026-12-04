@@ -571,7 +571,7 @@ footer .keys{gap:8px}
 @media(max-width:440px){
  .body{flex-direction:column}
  #rail{width:100%;min-width:0;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px;gap:2px;box-shadow:inset 0 -1px 0 var(--line)}
- #rail button[data-tab]{width:32px;height:32px;min-height:32px}
+ #rail button[data-tab]{width:30px;height:30px;min-height:30px}
  #rail button[data-tab][aria-selected="true"]::before{left:7px;right:7px;bottom:0;top:auto;width:auto;height:2px;transform:skewX(-24deg)}
  #rail button[data-tab="nx-preferences"]{margin:0;border-top:0}
  #pages{padding:12px 10px 15px}
@@ -685,6 +685,10 @@ footer .keys{gap:8px}
       <button type="button" role="tab" data-tab="world" aria-selected="false" aria-controls="world" tabindex="-1" aria-label="World" data-tip="World">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 4 5.3 4 8.5s-1.5 6.1-4 8.5c-2.5-2.4-4-5.3-4-8.5s1.5-6.1 4-8.5z"/></svg>
         World
+      </button>
+      <button type="button" role="tab" data-tab="automation" aria-selected="false" aria-controls="automation" tabindex="-1" aria-label="Automation" data-tip="Automation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13.5H11l-1.5 8 9-11.5H12l1-7.5z"/></svg>
+        Automation
       </button>
       <button type="button" role="tab" data-tab="aim" aria-selected="false" aria-controls="aim" tabindex="-1" aria-label="Aim" data-tip="Aim">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21"/></svg>
@@ -813,7 +817,7 @@ footer .keys{gap:8px}
               <label class="row"><span>Distance</span><input type="checkbox" data-key="show_distance" checked><i class="sw"></i></label>
               <label class="row"><span>Armor<small>Shows an A badge when armoured</small></span><input type="checkbox" data-key="show_armor" checked><i class="sw"></i></label>
               <label class="row"><span>Crouching</span><input type="checkbox" data-key="show_crouch"><i class="sw"></i></label>
-              <label class="row"><span>Health<small>Local player only; remote health is not replicated</small></span><input type="checkbox" data-key="show_health"><i class="sw"></i></label>
+              <label class="row"><span>Health<small>Local player only; remote health is not replicated</small></span><input type="checkbox" data-key="show_health" checked><i class="sw"></i></label>
             </div>
           </article>
           <article class="card">
@@ -840,7 +844,7 @@ footer .keys{gap:8px}
           <article class="card">
             <h2>Off-screen arrows</h2>
             <div class="rows">
-              <label class="row"><span>Out-of-view arrows<small>Chevrons on the frame edge</small></span><input type="checkbox" data-key="show_oof"><i class="sw"></i></label>
+              <label class="row"><span>Out-of-view arrows<small>Chevrons on the frame edge</small></span><input type="checkbox" data-key="show_oof" checked><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Arrow range</span><output></output></span><input type="range" min="5" max="2000" step="5" value="400" data-key="oof_range" data-scale="100" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Arrow size</span><output></output></span><input type="range" min="8" max="64" step="2" value="22" data-key="arrow_size" data-unit=" px"></label>
               <label class="srow"><span class="top"><span>Edge inset</span><output></output></span><input type="range" min="0" max="200" step="5" value="40" data-key="arrow_inset" data-unit=" px"></label>
@@ -970,9 +974,48 @@ footer .keys{gap:8px}
                not spawn it nearby.</p>
           </article>
 
+          <article class="card">
+            <h2>Base scan</h2>
+            <div class="rows">
+              <label class="row"><span>Base summary<small>Nearest base within range</small></span><input type="checkbox" data-key="base_scan"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Base range</span><output></output></span><input type="range" min="50" max="500" step="10" value="250" data-key="base_scan_range" data-unit=" m"></label>
+              <label class="srow"><span class="top"><span>Cargo radius</span><output></output></span><input type="range" min="10" max="150" step="5" value="80" data-key="base_cargo_range" data-unit=" m"></label>
+            </div>
+            <p>Shows observable plants, cargo and their known exchange value above the plot. Hidden container inventories are excluded.</p>
+          </article>
+
         </div>
       </section>
 
+      <section id="automation" role="tabpanel" aria-label="Automation" hidden>
+        <div class="phead">
+          <h1>Automation</h1>
+          <p>Optional input helpers that run only while the game is focused, the menu is closed and freecam is off.</p>
+        </div>
+        <div class="grid one">
+          <article class="card">
+            <h2>Harvest</h2>
+            <div class="rows">
+              <label class="row"><span>Auto harvest<small>Send one E press while the game is focused</small></span><input type="checkbox" data-key="auto_harvest"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Interval</span><output></output></span><input type="range" min="1000" max="60000" step="500" value="10000" data-key="harvest_interval_ms" data-unit=" ms"></label>
+            </div>
+            <p>Off by default. The menu and freecam pause the timer; no press is sent to an unfocused window.</p>
+          </article>
+          <article class="card">
+            <h2>Ground auto loot</h2>
+            <div class="rows">
+              <label class="row"><span>Auto loot ground<small>Random loot objects and loot nodes</small></span><input type="checkbox" data-key="auto_loot"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Action interval</span><output></output></span><input type="range" min="250" max="10000" step="250" value="750" data-key="auto_loot_interval_ms" data-unit=" ms"></label>
+              <label class="srow"><span class="top"><span>Minimum rarity</span><output></output></span><input type="range" min="0" max="6" step="1" value="0" data-key="auto_loot_min_rarity"></label>
+              <label class="srow"><span class="top"><span>Minimum value</span><output></output></span><input type="range" min="0" max="100000" step="500" value="0" data-key="auto_loot_min_value"></label>
+              <label class="row"><span>Container take<small>Take all items while a container is open</small></span><input type="checkbox" data-key="auto_container_take"><i class="sw"></i></label>
+              <label class="row"><span>Buyer sell<small>Finalise the buyer deal while the buyer dialog is open</small></span><input type="checkbox" data-key="auto_buyer_sell"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Inventory action interval</span><output></output></span><input type="range" min="250" max="10000" step="250" value="750" data-key="action_interval_ms" data-unit=" ms"></label>
+            </div>
+            <p>One validated flag write per interval, highest known value first. Container inventories and buyer sales are the next action-queue layer.</p>
+          </article>
+        </div>
+      </section>
       <section id="aim" role="tabpanel" aria-label="Aim" hidden>
         <div class="phead">
           <h1>Aim</h1>
@@ -997,8 +1040,6 @@ footer .keys{gap:8px}
               <label class="srow"><span class="top"><span>Humanization</span><output></output></span><input type="range" min="0" max="100" step="5" value="0" data-key="aa_humanize" data-unit=" %"></label>
               <label class="row"><span>Target line<small>Crosshair to the current aim point</small></span><input type="checkbox" data-key="show_target_line"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Multipoint size</span><output></output></span><input type="range" min="20" max="300" step="10" value="100" data-key="aa_multipoint_scale" data-unit=" %"></label>
-              <label class="row"><span>Target clan members</span><input type="checkbox" data-key="aa_target_clan"><i class="sw"></i></label>
-              <label class="row"><span>Target police coworkers</span><input type="checkbox" data-key="aa_target_police"><i class="sw"></i></label>
               <label class="row"><span>Target party<small>Aim at squad mates</small></span><input type="checkbox" data-key="aa_target_party"><i class="sw"></i></label>
             </div>
             <div class="status"><span>Collision data</span><output id="los">Off</output></div>
@@ -1082,7 +1123,6 @@ footer .keys{gap:8px}
           <article class="card">
             <h2>Settings</h2>
             <div class="rows">
-              <label class="row"><span>Show radar</span><input type="checkbox" data-key="radar_on" checked><i class="sw"></i></label>
               <label class="row"><span>Include world markers<small>Loot, containers, doors and vehicles</small></span><input type="checkbox" data-key="radar_world"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Radar range</span><output></output></span><input type="range" min="25" max="500" step="5" value="150" data-key="radar_range" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Marker size</span><output></output></span><input type="range" min="1" max="8" step="1" value="3" data-key="radar_marker_size" data-unit=" px"></label>

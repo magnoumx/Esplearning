@@ -1,9 +1,10 @@
 {
-  "source": "2_src_port/menu_v2.html @ b152cab",
-  "count": 188,
+  "source": "2_src_port/menu_v2.html @ feat/feature-roadmap",
+  "count": 194,
   "notes": {
-    "essential": "Save/Load and cleanup are mechanisms; they must stay functional without appearance switches.",
-    "verification": "Gameplay controls remain NOT_TESTED live; appearance/settings tested in the Classic QA pass."
+    "essential": "Save/Load and cleanup stay functional without appearance/automation switches.",
+    "dedupe": "radar_on and duplicate aim target controls removed; settings unchanged.",
+    "verification": "Gameplay and live automation actions remain NOT_TESTED; UI/config integration tested."
   },
   "controls": [
     {
@@ -1007,6 +1008,96 @@
       "occurrence": 1
     },
     {
+      "tab": "world",
+      "id": "base_scan",
+      "label": "Base summaryNearest base within range",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "base_scan_range",
+      "label": "Base range250 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "world",
+      "id": "base_cargo_range",
+      "label": "Cargo radius80 m",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "NOT_TESTED",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_harvest",
+      "label": "Auto harvestSend one E press while the game is focused",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "harvest_interval_ms",
+      "label": "Interval10000 ms",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot",
+      "label": "Auto loot groundRandom loot objects and loot nodes",
+      "tag": "INPUT",
+      "type": "checkbox",
+      "class": "User preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot_interval_ms",
+      "label": "Action interval750 ms",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot_min_rarity",
+      "label": "Minimum rarity0",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
+      "tab": "automation",
+      "id": "auto_loot_min_value",
+      "label": "Minimum value0",
+      "tag": "INPUT",
+      "type": "range",
+      "class": "Advanced preference",
+      "verification": "VERIFIED_INTEGRATION",
+      "occurrence": 1
+    },
+    {
       "tab": "aim",
       "id": "master_aim",
       "label": "Aim assistWhole subsystem",
@@ -1103,26 +1194,6 @@
       "tag": "INPUT",
       "type": "range",
       "class": "Advanced preference",
-      "verification": "NOT_TESTED",
-      "occurrence": 1
-    },
-    {
-      "tab": "aim",
-      "id": "aa_target_clan",
-      "label": "Target clan members",
-      "tag": "INPUT",
-      "type": "checkbox",
-      "class": "User preference",
-      "verification": "NOT_TESTED",
-      "occurrence": 1
-    },
-    {
-      "tab": "aim",
-      "id": "aa_target_police",
-      "label": "Target police coworkers",
-      "tag": "INPUT",
-      "type": "checkbox",
-      "class": "User preference",
       "verification": "NOT_TESTED",
       "occurrence": 1
     },
@@ -1402,9 +1473,9 @@
       "label": "Clan mates",
       "tag": "INPUT",
       "type": "checkbox",
-      "class": "Duplicate control",
+      "class": "User preference",
       "verification": "NOT_TESTED",
-      "occurrence": 2
+      "occurrence": 1
     },
     {
       "tab": "aim",
@@ -1412,9 +1483,9 @@
       "label": "Police coworkers",
       "tag": "INPUT",
       "type": "checkbox",
-      "class": "Duplicate control",
+      "class": "User preference",
       "verification": "NOT_TESTED",
-      "occurrence": 2
+      "occurrence": 1
     },
     {
       "tab": "aim",
@@ -1465,16 +1536,6 @@
       "class": "User preference",
       "verification": "NOT_TESTED",
       "occurrence": 1
-    },
-    {
-      "tab": "radar",
-      "id": "radar_on",
-      "label": "Show radar",
-      "tag": "INPUT",
-      "type": "checkbox",
-      "class": "Duplicate control",
-      "verification": "NOT_TESTED",
-      "occurrence": 2
     },
     {
       "tab": "radar",

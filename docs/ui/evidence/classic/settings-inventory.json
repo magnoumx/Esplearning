@@ -1201,6 +1201,114 @@
       "label": "World range1005 m"
     },
     {
+      "tab": "world",
+      "tag": "INPUT",
+      "key": "base_scan",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "checkbox",
+      "checked": false,
+      "value": "on",
+      "label": "Base summaryNearest base within range"
+    },
+    {
+      "tab": "world",
+      "tag": "INPUT",
+      "key": "base_scan_range",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "250",
+      "label": "Base range250 m"
+    },
+    {
+      "tab": "world",
+      "tag": "INPUT",
+      "key": "base_cargo_range",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "80",
+      "label": "Cargo radius80 m"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_harvest",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "checkbox",
+      "checked": false,
+      "value": "on",
+      "label": "Auto harvestSend one E press while the game is focused"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "harvest_interval_ms",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "10000",
+      "label": "Interval10000 ms"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "checkbox",
+      "checked": false,
+      "value": "on",
+      "label": "Auto loot groundRandom loot objects and loot nodes"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot_interval_ms",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "750",
+      "label": "Action interval750 ms"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot_min_rarity",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "0",
+      "label": "Minimum rarity0"
+    },
+    {
+      "tab": "automation",
+      "tag": "INPUT",
+      "key": "auto_loot_min_value",
+      "bind": null,
+      "color": null,
+      "id": null,
+      "type": "range",
+      "checked": false,
+      "value": "0",
+      "label": "Minimum value0"
+    },
+    {
       "tab": "aim",
       "tag": "INPUT",
       "key": "master_aim",
@@ -1319,30 +1427,6 @@
       "checked": false,
       "value": "100",
       "label": "Multipoint size100 %"
-    },
-    {
-      "tab": "aim",
-      "tag": "INPUT",
-      "key": "aa_target_clan",
-      "bind": null,
-      "color": null,
-      "id": null,
-      "type": "checkbox",
-      "checked": true,
-      "value": "on",
-      "label": "Target clan members"
-    },
-    {
-      "tab": "aim",
-      "tag": "INPUT",
-      "key": "aa_target_police",
-      "bind": null,
-      "color": null,
-      "id": null,
-      "type": "checkbox",
-      "checked": true,
-      "value": "on",
-      "label": "Target police coworkers"
     },
     {
       "tab": "aim",
@@ -1755,18 +1839,6 @@
     {
       "tab": "radar",
       "tag": "INPUT",
-      "key": "radar_on",
-      "bind": null,
-      "color": null,
-      "id": null,
-      "type": "checkbox",
-      "checked": false,
-      "value": "on",
-      "label": "Show radar"
-    },
-    {
-      "tab": "radar",
-      "tag": "INPUT",
       "key": "radar_world",
       "bind": null,
       "color": null,
@@ -2156,7 +2228,7 @@
       "color": null,
       "id": "prefBg",
       "type": "checkbox",
-      "checked": false,
+      "checked": true,
       "value": "on",
       "label": "Background animationSlow ambient green drift behind the panels"
     },
@@ -2192,7 +2264,7 @@
       "color": null,
       "id": "prefMotion",
       "type": "checkbox",
-      "checked": true,
+      "checked": false,
       "value": "on",
       "label": "Reduced motionDisable panel and background animation"
     },
@@ -2257,9 +2329,5 @@
       "label": ""
     }
   ],
-  "dupes": {
-    "aa_target_clan": 2,
-    "aa_target_police": 2,
-    "radar_on": 2
-  }
+  "dupes": {}
 }

@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 #define BR_MAGIC 0x57444D31u
-#define BR_VERSION 17u
+#define BR_VERSION 18u
 /* 0 default, 1 hostile, 2 police, 3 civilian, 4 self, 5 downed,
  * 6 name, 7 weapon, 8 distance, 9 armor, 10 vehicle, 11 loot,
  * 12 container/door, 13 skeleton, 14 reticle, 15 hp ok, 16 hp warn,
@@ -21,7 +21,7 @@ extern "C" {
 #define BR_SETTINGS(X) \
     X(enabled, 1, 0, 1) \
     X(show_box, 1, 0, 1) \
-    X(show_skeleton, 0, 0, 1) \
+    X(show_skeleton, 1, 0, 1) \
     X(show_name, 1, 0, 1) \
     X(show_armor, 1, 0, 1) \
     X(show_distance, 1, 0, 1) \
@@ -83,7 +83,7 @@ extern "C" {
     X(show_vehicle_loot, 0, 0, 1) \
     X(radar_world, 0, 0, 1) \
     X(show_crouch, 0, 0, 1) \
-    X(show_health, 0, 0, 1) \
+    X(show_health, 1, 0, 1) \
     X(show_vehicle_markers, 0, 0, 1) \
     X(show_vehicle_occupants, 0, 0, 1) \
     /* 0 = text, 1 = icon, 2 = both. Applies to vehicles and ground loot, which
@@ -96,6 +96,18 @@ extern "C" {
     X(freecam_on, 0, 0, 1) \
     X(freecam_key, 0x46, 1, 254) \
     X(freecam_speed, 40, 5, 400) \
+    X(auto_harvest, 0, 0, 1) \
+    X(harvest_interval_ms, 10000, 1000, 60000) \
+    X(base_scan, 0, 0, 1) \
+    X(base_scan_range, 250, 50, 500) \
+    X(base_cargo_range, 80, 10, 150) \
+    X(auto_loot, 0, 0, 1) \
+    X(auto_loot_interval_ms, 750, 250, 10000) \
+    X(auto_loot_min_rarity, 0, 0, 6) \
+    X(auto_loot_min_value, 0, 0, 1000000) \
+    X(auto_container_take, 0, 0, 1) \
+    X(auto_buyer_sell, 0, 0, 1) \
+    X(action_interval_ms, 750, 250, 10000) \
     X(rcs_on, 0, 0, 1) \
     X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \
@@ -148,7 +160,7 @@ extern "C" {
     /* Out-of-view arrows, aimed at the nearest off-screen contacts. */ \
     X(arrow_size, 22, 8, 64) \
     X(arrow_inset, 40, 0, 200) \
-    X(show_oof, 0, 0, 1) \
+    X(show_oof, 1, 0, 1) \
     X(oof_range, 40000, 500, 200000) \
     X(oof_size, 14, 6, 40) \
     /* Role filter: who may be drawn at all. */ \

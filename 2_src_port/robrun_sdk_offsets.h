@@ -178,6 +178,11 @@
 #define RR_OFF_VEHICLE_CHAR_OWNER       0x40u   /* VehicleModel.CharacterOwner */
 #define RR_OFF_VEHICLE_TRUNK_OWNER      0x40u   /* VehicleTrunkModel.OwnerNickname */
 #define RR_OFF_WEM_PLOTS                0x150u  /* WorldEntitiesModel._plots */
+/* InventoryItemDescription.get_SellPrice (RVA in GameAssembly.dll).
+ * Source: Il2CppDumper v39 on the 2026-12-01 build; method returns the
+ * exchange-coin sell price for the item description object.
+ */
+#define RR_RVA_ITEM_SELL_PRICE          0x440CE50u
 
 /* WorldEntitiesModel._openCloseRequests (dump 0x78), and the request model. */
 #define RR_OFF_WEM_OPEN_CLOSE           0x78u

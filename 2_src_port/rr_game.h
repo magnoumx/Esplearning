@@ -225,6 +225,10 @@ int  game_plot_info(uint64_t world, RR_V3 local_pos, RR_PLOT_INFO* out);
 int  game_vehicle_trunk_count(uint64_t world, int vehicle_id);
 /* Buyer cash on the table by buyer entity id, -1 when unknown (WP-06). */
 int  game_buyer_cash(uint64_t world, int buyer_id);
+/* Exchange-coin sell price for an InventoryItemDescription. Calls the game's
+ * own getter from a remote thread; returns -1 when unavailable. Cached per
+ * description pointer. */
+int  game_item_sell_price(uint64_t inventory);
 
 /* Nearest plot data for the plot panel. Returns 1 when a plot was found. */
 int  game_nearest_plot(uint64_t world, RR_V3 local_pos, int* out_owner_id,
@@ -262,6 +266,13 @@ int game_dump_static(const char* name, FILE* out);
  * loot state, and whether the server accepts any of it depends on the game. */
 int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
                     int* out_ok, int* out_skipped);
+
+/* Take the highest-value cached ground loot/node matching the filters. Writes
+ * the validated taken flag only; returns 1 when one item was taken. */
+int  rr_loot_take_best(int min_rarity, int min_value, int* out_id);
+
+/* Serialized container/buyer action queue. One action per interval. */
+int  game_inventory_action_tick(void);
 
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */

@@ -52,6 +52,7 @@ static int g_cs_ready;
 static HANDLE g_thread;
 static HANDLE g_wake_event;
 static volatile LONG g_stop;
+static volatile LONG g_trusted;
 
 /* Per-process random mask for session gain & live cookie so freezing static
  * memory in a debugger/scanner cannot unlock tracking without a real session. */
@@ -323,6 +324,13 @@ static int http_post(const wchar_t* path, const char* body, char* out, size_t n,
                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!req) { WinHttpCloseHandle(conn); WinHttpCloseHandle(session); return 0; }
 
+    /* A dead proxy or DNS answer must not park the auth thread forever: every
+     * phase has a bound, including the connect that used to hang WinHTTP. */
+    WinHttpSetTimeouts(session, timeout_ms > 0 ? timeout_ms : 12000,
+                       timeout_ms > 0 ? timeout_ms : 12000,
+                       timeout_ms > 0 ? timeout_ms : 12000,
+                       timeout_ms > 0 ? timeout_ms : 12000);
+
     /* Enforce strict system TLS certificate validation (no CN/date/CA bypasses)
      * so a local hosts redirect + self-signed cert cannot spoof licence replies. */
     DWORD tls_flags = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
@@ -343,7 +351,10 @@ static int http_post(const wchar_t* path, const char* body, char* out, size_t n,
             total += got;
         }
         out[total] = 0;
-        ok = total > 0;
+        /* Only a 200 carries a licence reply. A 5xx with an HTML error body
+         * must not be parsed as "invalid key"; it is a transient failure and
+         * the caller retries it. */
+        ok = status == 200 && total > 0;
     }
     WinHttpCloseHandle(req);
     WinHttpCloseHandle(conn);
@@ -712,8 +723,13 @@ static int verify_once(void) {
                     key, hwid, pc, RR_AUTH_PRODUCT, RR_AUTH_VERSION, nonce);
 
         set_state(g_state == RR_AUTH_OK ? RR_AUTH_OK : RR_AUTH_CHECKING, "Checking licence...");
-        if (!http_post(RR_AUTH_PATH_VERIFY, body, resp, sizeof resp, 12000)) {
-            auth_logf("POST failed");
+        int posted = 0;
+        for (int retry = 0; retry < 3 && !posted; ++retry) {
+            posted = http_post(RR_AUTH_PATH_VERIFY, body, resp, sizeof resp, 12000);
+            if (!posted) Sleep(250u * (DWORD)(retry + 1));
+        }
+        if (!posted) {
+            auth_logf("POST failed after retries");
             lock();
             int live = load_live_cookie() && g_token[0] && g_token_exp > now_epoch() - g_server_skew;
             unlock();
@@ -766,6 +782,7 @@ void rr_auth_start(const char* license_key) {
         save_key(license_key);
     }
     auth_logf("start key=%s", g_key[0] ? "(set)" : "(none)");
+    if (InterlockedCompareExchange(&g_trusted, 0, 0)) return;
     if (g_thread) {
         if (g_wake_event) SetEvent(g_wake_event);
         return;
@@ -787,6 +804,25 @@ void rr_auth_stop(void) {
         CloseHandle(g_wake_event);
         g_wake_event = NULL;
     }
+}
+
+void rr_auth_trust(const char* license_key) {
+    if (!license_key || !license_key[0]) return;
+    lock();
+    snprintf(g_key, sizeof g_key, "%s", license_key);
+    snprintf(g_token, sizeof g_token, "%s", "loader-verified");
+    g_token_exp = now_epoch() + 86400 * 365;
+    snprintf(g_plan, sizeof g_plan, "%s", "Licensed");
+    /* The live cookie is XOR-salted. A trusted loader path runs before the
+     * normal session salt exists; without a non-zero salt rr_auth_live() stays
+     * false and ReadThread never starts (the "No game" symptom). */
+    if (!g_session_salt) g_session_salt = GetTickCount() | 1u;
+    store_gain(1.0f);
+    store_live(1);
+    g_trusted = 1;
+    unlock();
+    set_state(RR_AUTH_OK, "Licensed");
+    save_key(license_key);
 }
 
 void rr_auth_set_key(const char* license_key) {

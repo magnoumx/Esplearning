@@ -4,7 +4,7 @@
 
 ## Non-negotiables (from source reading)
 
-1. `BR_SETTINGS` keys, defaults, ranges and the wire unit do not change. 181 keys, 21 colours, `BR_VERSION 17`, `CoreRR.cfg` stays compatible.
+1. `BR_SETTINGS` keys, defaults, ranges and the wire unit do not change. 181 keys, 21 colours, `BR_VERSION 18`, `CoreRR.cfg` stays compatible.
 2. The page↔host protocol is unchanged: `set:<key>:<v>:<seq>`, `col:<i>:<r>,<g>,<b>`, `act:save|load`, `clean:auto`, `hello:`, `get:`, `close:`, `drag`, `dragend`; host replies `state:`, `state!`, `ack:`, `telem:`, `toast:`, `clean:`, `roster:`, `hitf:`.
 3. Optimistic UI + `pendingSet` + `seq` ordering + 1.5 s state suppression + failure revert stay exactly as in `menu.html`'s `commitKey()`/`dispatch()`/`applyState()`.
 4. `NavigateToString` is not used in production: the host writes `NxMenu.html` next to the binary and navigates `file:///`, because `about:blank` has no origin and `WebMessageReceived` never fires (`menu_webview.cpp:87-117`). The new page must keep a real file origin.

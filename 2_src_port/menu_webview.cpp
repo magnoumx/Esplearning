@@ -1181,13 +1181,16 @@ BR_Config* br_get(void){
         BR_SETTINGS(BR_DEFAULT)
 #undef BR_DEFAULT
         g_br_inst.menu_open = 1;
+        /* Nexus default palette: warm hostile, clear police blue, amber
+         * civilians, cool greens for friendly/health, and a muted hierarchy for
+         * labels. Every slot is role-based, not a single flat colour. */
         static const unsigned char pal[BR_COLOR_COUNT][3] = {
-            { 86,168,255},{255, 86, 86},{120,255,140},{ 86,255,246},
-            {158,158,158},{255,255,255},{255,255,255},{255,255,255},
-            {255,255,255},{255,255,255},{255,255,255},{120,255,140},
-            {255,176, 66},{139, 92,246},{220,220,220},
-            {110,230,140},{255,196, 84},{255, 96, 96},
-            {255, 86, 86},{120,255,140},{150,150,150},
+            {235,240,245},{255, 92, 92},{ 77,163,255},{255,196, 84},
+            {170,255,210},{160,170,184},{235,240,245},{210,220,230},
+            {160,172,188},{112,183,255},{255,179, 71},{182,255,122},
+            {255,196,107},{125,211,252},{235,240,245},
+            { 74,222,128},{245,158, 11},{239, 68, 68},
+            {255,107,107},{ 74,222,128},{148,163,184},
         };
         for(int i=0;i<BR_COLOR_COUNT;i++){
             g_br_inst.color[i].rgb[0]=pal[i][0];

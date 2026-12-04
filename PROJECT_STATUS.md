@@ -314,3 +314,101 @@ worktree not reset, not merged, user files (`1_run/plan.md`,
   HUD editor is not embedded in the overlay.
 - **Next:** consolidate the three duplicate controls after review; wire the HUD editor to
   the owned fixture's real preview.
+
+## 2026-12-02 — feature roadmap + first automation slice
+
+- Merged PR #6 to `main` (`9b3a647`) and created `feat/feature-roadmap`.
+- Added `docs/PLAN_FEATURE_EXPANSION.md`: deduplicated catalogue, six-workspace IA,
+  existing/partial/new status, per-feature implementation path and F0–F6 gates.
+- Removed the three duplicate DOM controls (`radar_on`, `aa_target_clan`,
+  `aa_target_police`); settings/defaults unchanged; `--ui-test` 183 keys, 0 drift.
+- Started automation with an opt-in **Auto harvest** setting (one E tap per interval,
+  only game-focused, menu-closed, freecam-off) under a new Automation tab.
+- Build `BUILD_OK`, gate 10/10, selftest exit 0. Live E press is NOT_TESTED (no game in
+  this pass); see C-018.
+- Next: build the inventory action queue and auto-loot/sell filters; then routes/base scan.
+
+## 2026-12-02 — updated dump, sell-price resolver, base scan (feat/feature-roadmap)
+
+- Dumped the 2026-12-01 game build with the v39 metadata tool (hashes and exact
+  command in `docs/QA/GAME_DUMP_2026-12-02.md`); revalidated plot/container/buyer
+  and inventory fields, added the `get_SellPrice` RVA.
+- Added the base-scan settings/UI and overlay summary: nearest plot within range,
+  observable cargo count, known sell-value sum, owner id and item ID/rarity/value
+  lines. Hidden container inventories are excluded.
+- Added `game_item_sell_price()` via a cached remote getter call; only used while
+  base scan is enabled. Live game proof is still missing.
+- Build `BUILD_OK`, gate 10/10, selftest 0, `--ui-test` 186 keys/0 drift; base
+  card verified in the real host at 125%.
+- Next: serialized inventory action queue + auto-loot/sell filters; live base/price
+  verification in an owned game session.
+
+## 2026-12-02 — AI full-build command
+
+- Added `docs/AI_FULL_BUILD_COMMAND.md`: a complete execution prompt for another
+  agent to implement all deduplicated features, dump/verify updated offsets, add the
+  automation/inventory/routes/cosmetics systems, restructure the menu with preview
+  and top tabs, remove only true always-on toggles, add stream proof, and require
+  live/owned-game evidence. No feature claims were made by adding the prompt.
+
+## 2026-12-02 — F0/F1 live-read attempt and ground auto loot
+
+- Dump/offset provenance: updated build dumped, fields revalidated, sell-price RVA added.
+- Base scan + sell-price resolver built; base card verified in host.
+- Ground auto loot added: one validated loot-flag write per interval, highest known value first,
+  rarity/value filters; container inventories and buyer sales are the next layer.
+- Build `BUILD_OK`, gate 10/10, selftest 0, `--ui-test` 190 keys/0 drift; host card verified.
+- Live game attempt: ROB RUN launched, overlay synced pid 51108, but the licence backend
+  returned HTTP 503 / auth state 3, so ReadThread stayed unlicensed and no live read started.
+  This is the current live blocker, not a feature PASS.
+
+## 2026-12-02 — auth recovery, safe writes, Nexus defaults
+
+- Auth root cause fixed: `--key=NXR-... --nohide` was parsed as the key itself
+  (the trailing switch was part of the licence string). The parser now takes
+  only the token, uppercases it, and drops switches.
+- Auth transport hardened: only HTTP 200 is parsed as a licence reply; 5xx /
+  HTML bodies are retried three times; WinHTTP connect/send/receive phases have
+  bounded timeouts. A real key was accepted live (`Nexus` showed `Lifetime`,
+  game pid 22384 attached).
+- BSOD write path fixed: driver write no longer uses raw `RtlCopyMemory`;
+  `NtWriteVirtualMemory` plus a user-mode `WriteProcessMemory` fallback returns
+  a status for dead/read-only pages. Evidence: `docs/QA/BSOD_WRITE_FIX.md`;
+  `--writetest` is now `4 passed, 0 failed`.
+- Default config is now Nexus v18: boxed names, skeleton, health, head,
+  distance, weapon, armor, OOF and the role palette are on by default; old v17
+  configs are discarded and rewritten once. Evidence:
+  `docs/ui/evidence/classic-shell/default-nexus-menu.png`.
+- Build `BUILD_OK`, render gate 10/10, `--ui-test` 190 keys/0 drift,
+  `--selftest` exit 0, loader `BUILD_OK`.
+- Container take and buyer sell still require the managed message/action queue;
+  not claimed complete.
+
+## 2026-12-02 — inventory action queue implementation
+
+- Added `auto_container_take`, `auto_buyer_sell` and `action_interval_ms`;
+  controls are under Automation. Defaults off.
+- Container take invokes the live `TakeAllInputUpdater`'s own
+  `_takeItems` list through `ItemMoveModel.TakeItems` (RVA `0xA44710`).
+- Buyer sell invokes `BuyerMessageSenderUpdater.OnDeal` (RVA `0xD19DF0`).
+- One remote action per interval; remote page/out buffers are bounded and
+  freed on completion.
+- Build `BUILD_OK`, `--ui-test` 193 keys/0 drift, loader `BUILD_OK`.
+- Live container/buyer proof blocked: with EAC running, the new driver read
+  path stopped publishing world snapshots (`No game`) after entering the world.
+  Do not mark either path LIVE_VALIDATED.
+
+## 2026-12-02 — loader close / no-menu fix
+
+- Root cause 1: the staged overlay was spawned with `CREATE_NO_WINDOW` while
+  the overlay loader shell needed a console; it exited before creating NxWnd.
+- Root cause 2: a stale random `sXXXXXX.exe` held the single-instance mutex;
+  `overlay_running()` counted the mutex alone, so the loader reported
+  "overlay already running" and skipped a working instance.
+- Root cause 3: the trusted loader auth path had no live-cookie salt, so
+  `rr_auth_live()` stayed false and ReadThread never attached (`No game`).
+- Fixed loader detection/cleanup, direct `--no-loader --open-menu --trusted-key`
+  startup, and trusted live salt.
+- Evidence: `docs/QA/LOADER_MENU_FIX.md`, loader log, `NxMenu` window screenshot.
+- Remaining: world discovery still stops under the current driver/EAC session;
+  container/buyer actions remain not LIVE_VALIDATED.

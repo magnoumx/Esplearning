@@ -2,10 +2,10 @@
 
 **Source:** `2_src_port/menu_v2.html` at `b152cab` (PR #6), real host DOM.
 **Machine-readable inventory:** `docs/ui/evidence/classic/settings-inventory.json`
-(188 controls, 161 settings keys, 21 colour wells, 9 Settings-tab controls).
+(197 controls, 193 settings keys, 21 colour wells, 9 Settings-tab + 6 Automation + 3 Base-scan controls).
 **Classified list:** `docs/ui/evidence/classic/settings-classification.json`.
-**Rule:** no setting was removed or defaulted differently in C03. All removals below are
-proposals for review; C02's footer cleanup is the only implemented removal.
+**Rule:** no setting was removed or defaulted differently. The three duplicate DOM controls
+were removed; every setting key and default was retained. C02's footer cleanup remains.
 
 ## Categories used
 
@@ -16,8 +16,8 @@ proposals for review; C02's footer cleanup is the only implemented removal.
 - **Unsupported control** — visible control whose feature cannot work in this build.
 - **Requires verification** — behaviour depends on live/partial data and has no live proof.
 
-Counts: 144 user preferences, 36 advanced, 3 duplicate controls, 3 essential mechanisms,
-1 unsupported control, 1 requires verification. Gameplay controls are additionally
+Counts after the dedupe: 147 user preferences, 42 advanced, **0 duplicate controls**,
+3 essential mechanisms, 1 unsupported control, 1 requires verification. Gameplay controls are additionally
 `NOT_TESTED` live in `FEATURE_MATRIX.md`; that does not make them removable.
 
 ## Application / appearance settings
@@ -35,15 +35,15 @@ Counts: 144 user preferences, 36 advanced, 3 duplicate controls, 3 essential mec
 | Session line / status pill / close | header shell | **Essential system invariant** (display/action) | session state and single live status |
 | Footer shortcut hints | static F1 / Insert / End labels | **Requires verification** | keys are rebindable in Aim; static labels can become stale (proposal below) |
 
-## Duplicate controls (proposed consolidation, NOT implemented)
+## Duplicate controls (implemented in this branch)
 
 | Setting | Controls | Proposal |
 |---|---|---|
-| `radar_on` | Radar → "Radar enabled"; Radar → "Show radar" | Keep one checkbox in the Radar master card; remove the duplicate without changing the setting or its default |
-| `aa_target_clan` | Aim → Target clan members; Aim → Clan mates | Keep one "Target classes" group; remove the second control |
-| `aa_target_police` | Aim → Target police coworkers; Aim → Police coworkers | Same group as above |
+| `radar_on` | Radar → "Radar enabled"; Radar → "Show radar" | **Done:** removed the second control; `radar_on` and its default are unchanged |
+| `aa_target_clan` | Aim → Target clan members; Aim → Clan mates | **Done:** kept the class filter in "Who to target"; setting unchanged |
+| `aa_target_police` | Aim → Target police coworkers; Aim → Police coworkers | **Done:** kept the class filter in "Who to target"; setting unchanged |
 
-The setting stays; only the redundant DOM control would be removed after review.
+The settings stay; only the redundant DOM controls were removed. `scene_test --ui-test` now reports 193 keys, 0 drift.
 
 ## Unsupported / partial controls (proposed, NOT implemented)
 

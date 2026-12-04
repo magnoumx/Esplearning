@@ -2589,13 +2589,13 @@ static DWORD WINAPI scan_worker(LPVOID p) {
         scan_vehicles |= br_get()->show_vehicles;
 #endif
         if (scan_vehicles) cache_vehicles();
-        if ((br_get()->show_loot || br_get()->show_loot_nodes) && now - last_loot_scan >= 2000) {
+        if ((br_get()->show_loot || br_get()->show_loot_nodes || br_get()->base_scan || br_get()->auto_loot) && now - last_loot_scan >= 2000) {
             last_loot_scan = now;
-            if (br_get()->show_loot) cache_loot(1);
-            if (br_get()->show_loot_nodes) cache_loot(2);
+            if (br_get()->show_loot || br_get()->base_scan || br_get()->auto_loot) cache_loot(1);
+            if (br_get()->show_loot_nodes || br_get()->base_scan || br_get()->auto_loot) cache_loot(2);
         }
 
-        if ((br_get()->show_containers || br_get()->show_doors || br_get()->show_dropped_loot || br_get()->show_vehicle_loot) && now - last_markers_scan >= 2000) {
+        if ((br_get()->show_containers || br_get()->show_doors || br_get()->show_dropped_loot || br_get()->show_vehicle_loot || br_get()->base_scan) && now - last_markers_scan >= 2000) {
             last_markers_scan = now;
             cache_world_markers();
         }
@@ -4023,6 +4023,39 @@ static uint64_t loot_delegate_value(uint64_t func, int direct_offset, const char
     return rr_u64(array+0x20+(uint64_t)index*8);
 }
 
+/* Ask the game what an item is worth. The getter is a managed no-argument
+ * method on InventoryItemDescription; x64 passes the object in RCX, so a remote
+ * thread with the object as its argument returns the value as its exit code.
+ * Results are cached per description pointer, and a failed call falls back to
+ * -1 rather than guessing a price.
+ */
+int game_item_sell_price(uint64_t inventory) {
+    static struct { uint64_t inv; int price; } cache[128];
+    static int cache_used;
+    if (!PL(inventory)) return -1;
+    for (int i = 0; i < cache_used && i < 128; ++i)
+        if (cache[i].inv == inventory) return cache[i].price;
+    uint64_t base = 0; uint32_t size = 0;
+    if (!rr_module("GameAssembly.dll", &base, &size) || !base || !g_rr_pid) return -1;
+    HANDLE hp = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
+                            PROCESS_VM_OPERATION | PROCESS_VM_WRITE, FALSE, g_rr_pid);
+    if (!hp) return -1;
+    HANDLE th = CreateRemoteThread(hp, NULL, 0,
+                                   (LPTHREAD_START_ROUTINE)(base + RR_RVA_ITEM_SELL_PRICE),
+                                   (LPVOID)inventory, 0, NULL);
+    if (!th) { CloseHandle(hp); return -1; }
+    DWORD wait = WaitForSingleObject(th, 700);
+    DWORD code = 0;
+    if (wait == WAIT_OBJECT_0) GetExitCodeThread(th, &code);
+    CloseHandle(th); CloseHandle(hp);
+    if (wait != WAIT_OBJECT_0) return -2;
+    int price = (int)code;
+    if (price < 0 || price > 100000000) return -1;
+    int slot = cache_used < 128 ? cache_used++ : (cache_used++ & 127);
+    cache[slot].inv = inventory; cache[slot].price = price;
+    return price;
+}
+
 /* Runs on the discovery worker. A slot is published only after its world,
  * state, description, position and item have all been validated. */
 /* Track rejection reasons per loot kind. An invalid chain must remain
@@ -4097,6 +4130,7 @@ static void cache_loot(int kind) {
         LOOT_CACHE *l=&staged[total]; memset(l,0,sizeof(*l));
         if (!u_string(rr_u64(inventory+0x10),l->name,sizeof(l->name))) { st[LST_NAME]++; continue; }
         l->id=key; l->kind=kind; l->rarity=rarity; l->pos=pos;
+        if (br_get()->base_scan || br_get()->auto_loot) l->value = game_item_sell_price(inventory);
         l->obj=obj; l->pos_addr=pos_addr; l->flag_addr=flag_addr;
         l->desc=desc; l->loot=lootobj; l->inv=inventory;
         ++total;
@@ -4189,6 +4223,204 @@ int rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
     if (out_ok) *out_ok = ok;
     if (out_skipped) *out_skipped = skipped;
     return ok + skipped;
+}
+
+/* Take one ground item: highest known value, then rarity. Ground/nodes only;
+ * container inventories need the game's take message and are a later layer.
+ * The flag write is the same validated field rr_loot_vacuum uses; the next
+ * scan observes it and will not schedule the same item again.
+ */
+int rr_loot_take_best(int min_rarity, int min_value, int* out_id) {
+    if (out_id) *out_id = 0;
+    if (!g_cs_ready) return 0;
+    LOOT_CACHE items[RR_MAX_LOOT];
+    int n = 0;
+    EnterCriticalSection(&g_cache_cs);
+    for (int k = 0; k < 2; ++k) {
+        int take = g_nloot[k];
+        if (take > RR_MAX_LOOT) take = RR_MAX_LOOT;
+        if (n + take > RR_MAX_LOOT) take = RR_MAX_LOOT - n;
+        if (take > 0) { memcpy(items + n, g_loot[k], sizeof(LOOT_CACHE) * (size_t)take); n += take; }
+    }
+    LeaveCriticalSection(&g_cache_cs);
+    int best = -1;
+    for (int i = 0; i < n; ++i) {
+        const LOOT_CACHE* e = &items[i];
+        if (!PL(e->obj) || !PL(e->flag_addr)) continue;
+        if (e->rarity < min_rarity || e->value < min_value) continue;
+        if (!u_is(e->obj, e->kind == 1 ? "RandomLootObjectModel" : "LootNodeModel")) continue;
+        if (best < 0 || e->value > items[best].value ||
+            (e->value == items[best].value && e->rarity > items[best].rarity)) best = i;
+    }
+    if (best < 0) return 0;
+    uint8_t flag = 1;
+    if (!rr_read(items[best].flag_addr, &flag, 1) || flag != 0) return 0;
+    uint8_t one = 1;
+    if (!rr_write(items[best].flag_addr, &one, 1)) return 0;
+    if (out_id) *out_id = items[best].id;
+    return 1;
+}
+
+/* ---- serialized inventory action queue -------------------------------
+ *
+ * Container "Take all" and buyer "Deal" are managed methods. The queue finds
+ * the live updater instance that the game creates only while the corresponding
+ * dialog is open, then calls the method on one remote thread. The updater list
+ * is populated by the game; the overlay does not invent slots or item ids.
+ * One action per interval, so the two paths can never overlap.
+ */
+#define RR_RVA_ITEM_MOVE_TAKE_ITEMS 0xA44710u
+#define RR_RVA_BUYER_ON_DEAL        0xD19DF0u
+
+static uint64_t g_action_take_class, g_action_buyer_class;
+static DWORD g_action_class_at, g_action_last;
+static int g_action_busy;
+
+static uint64_t action_class(const char* name, const char* field, uint64_t* cache, DWORD* at) {
+    if (*cache) return *cache;
+    DWORD now = GetTickCount();
+    if (*at && now - *at < 5000) return 0;
+    *at = now;
+    *cache = resolve_named_class(name, field);
+    return *cache;
+}
+
+/* Find any live object whose first word is the class pointer. This is the
+ * updater instance itself; field offsets come from the 2026-12-02 dump. */
+static uint64_t action_instance(uint64_t klass, const char* name) {
+    if (!PL(klass)) return 0;
+    build_region_order();
+    static uint8_t buf[0x10000];
+    for (int oi = 0; oi < g_scan_order_n; ++oi) {
+        const RR_HEAP* r = &g_regions[g_scan_order[oi]];
+        if (r->size < 0x1000) continue;
+        for (uint64_t off = 0; off + 8 <= r->size; off += sizeof(buf)) {
+            size_t n = (size_t)((r->size - off) < sizeof(buf) ? (r->size - off) : sizeof(buf));
+            if (!rr_read(r->base + off, buf, n)) continue;
+            for (size_t i = 0; i + 8 <= n; i += 8) {
+                uint64_t v;
+                memcpy(&v, buf + i, 8);
+                if (v != klass) continue;
+                uint64_t obj = r->base + off + i;
+                uint64_t cls = rr_u64(obj);
+                if (PL(cls) && class_named(cls, name)) return obj;
+            }
+        }
+    }
+    return 0;
+}
+
+/* x64 stub: sub rsp,0x28; rcx/rdx/r8/r9 = args; call rax; [result] = al. */
+static int action_remote_call(uint64_t fn, uint64_t a1, uint64_t a2,
+                              uint64_t a3, uint64_t a4, int need_out,
+                              uint64_t* result) {
+    if (!fn || !g_rr_pid) return 0;
+    HANDLE hp = OpenProcess(PROCESS_ALL_ACCESS, FALSE, (DWORD)g_rr_pid);
+    if (!hp) return 0;
+    SIZE_T mem_size = 0x1000;
+    BYTE* mem = (BYTE*)VirtualAllocEx(hp, NULL, mem_size, MEM_COMMIT | MEM_RESERVE,
+                                      PAGE_EXECUTE_READWRITE);
+    if (!mem) { CloseHandle(hp); return 0; }
+
+    uint64_t out_action = (uint64_t)(uintptr_t)(mem + 0x100);
+    uint64_t out_error = (uint64_t)(uintptr_t)(mem + 0x300);
+    uint64_t out_result = (uint64_t)(uintptr_t)(mem + 0x308);
+    if (need_out) { a3 = out_action; a4 = out_error; }
+
+    BYTE code[64];
+    int n = 0;
+    code[n++] = 0x48; code[n++] = 0x83; code[n++] = 0xEC; code[n++] = 0x28;
+#define MOV_IMM(prefix, opcode, val) do { \
+        code[n++] = (BYTE)(prefix); \
+        code[n++] = (BYTE)(opcode); \
+        uint64_t v_ = (uint64_t)(val); \
+        for (int bi = 0; bi < 8; ++bi) code[n++] = (BYTE)(v_ >> (bi * 8)); \
+    } while (0)
+    MOV_IMM(0x48, 0xB9, a1); /* rcx */
+    MOV_IMM(0x48, 0xBA, a2); /* rdx */
+    MOV_IMM(0x49, 0xB8, a3); /* r8  */
+    MOV_IMM(0x49, 0xB9, a4); /* r9  */
+#undef MOV_IMM
+    code[n++] = 0x48; code[n++] = 0xB8; /* mov rax, fn */
+    for (int i = 0; i < 8; ++i) code[n++] = (BYTE)(fn >> (i * 8));
+    code[n++] = 0xFF; code[n++] = 0xD0; /* call rax */
+    code[n++] = 0x48; code[n++] = 0xBA; /* mov rdx, out_result */
+    for (int i = 0; i < 8; ++i) code[n++] = (BYTE)(out_result >> (i * 8));
+    code[n++] = 0x88; code[n++] = 0x02; /* mov [rdx], al */
+    code[n++] = 0x48; code[n++] = 0x83; code[n++] = 0xC4; code[n++] = 0x28;
+    code[n++] = 0x31; code[n++] = 0xC0; /* xor eax,eax */
+    code[n++] = 0xC3;
+
+    SIZE_T wrote = 0;
+    int ok = WriteProcessMemory(hp, mem, code, (SIZE_T)n, &wrote) && wrote == (SIZE_T)n;
+    if (!ok) { VirtualFreeEx(hp, mem, 0, MEM_RELEASE); CloseHandle(hp); return 0; }
+
+    DWORD tid = 0;
+    HANDLE th = CreateRemoteThread(hp, NULL, 0, (LPTHREAD_START_ROUTINE)mem, NULL, 0, &tid);
+    if (!th) { VirtualFreeEx(hp, mem, 0, MEM_RELEASE); CloseHandle(hp); return 0; }
+    DWORD wait = WaitForSingleObject(th, 1500);
+    if (wait == WAIT_OBJECT_0 && result) {
+        BYTE r = 0;
+        if (ReadProcessMemory(hp, (LPCVOID)(uintptr_t)out_result, &r, 1, &wrote) && wrote == 1)
+            *result = r;
+    }
+    CloseHandle(th);
+    if (wait == WAIT_OBJECT_0) VirtualFreeEx(hp, mem, 0, MEM_RELEASE);
+    CloseHandle(hp);
+    return wait == WAIT_OBJECT_0 ? 1 : -1;
+}
+
+int game_inventory_action_tick(void) {
+    const BR_Config* b = br_get();
+    if (!b || (!b->auto_container_take && !b->auto_buyer_sell)) return 0;
+    DWORD now = GetTickCount();
+    int interval = b->action_interval_ms > 0 ? b->action_interval_ms : 750;
+    if (g_action_last && now - g_action_last < (DWORD)interval) return 0;
+    if (g_action_busy) return 0;
+    g_action_busy = 1;
+
+    uint64_t base = 0; uint32_t size = 0;
+    if (!rr_module("GameAssembly.dll", &base, &size) || !base) {
+        g_action_busy = 0; return 0;
+    }
+
+    if (b->auto_container_take) {
+        uint64_t k = action_class("TakeAllInputUpdater", "_takeItems",
+                                  &g_action_take_class, &g_action_class_at);
+        uint64_t inst = action_instance(k, "TakeAllInputUpdater");
+        if (inst) {
+            uint64_t model = rr_u64(inst + 0x38);
+            uint64_t list = rr_u64(inst + 0x70);
+            int count = PL(list) ? rr_i32(list + 0x18) : 0;
+            if (PL(model) && class_named(rr_u64(model), "ItemMoveModel") &&
+                PL(list) && count > 0) {
+                uint64_t result = 0;
+                int called = action_remote_call(base + RR_RVA_ITEM_MOVE_TAKE_ITEMS,
+                                                 model, list, 0, 0, 1, &result);
+                if (called == 1 && result) {
+                    g_action_last = now; g_action_busy = 0; return 1;
+                }
+            }
+        }
+    }
+
+    if (b->auto_buyer_sell) {
+        uint64_t k = action_class("BuyerMessageSenderUpdater", "_battleConnection",
+                                  &g_action_buyer_class, &g_action_class_at);
+        uint64_t inst = action_instance(k, "BuyerMessageSenderUpdater");
+        if (inst) {
+            uint64_t result = 0;
+            int called = action_remote_call(base + RR_RVA_BUYER_ON_DEAL,
+                                             inst, 0, 0, 0, 0, &result);
+            if (called == 1) {
+                g_action_last = now; g_action_busy = 0; return 2;
+            }
+        }
+    }
+
+    g_action_last = now;
+    g_action_busy = 0;
+    return 0;
 }
 
 /* Clear addresses and caches tied to the previous process before discovery
@@ -7410,7 +7642,7 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     int hide_slots_known=hide_fresh&&g_hide_snapshot.slots_known;
     int nhide_slots=hide_slots_known?g_hide_snapshot.nslots:0;
     if(nhide_slots>0)memcpy(hide_slots,g_hide_snapshot.slots,sizeof(hide_slots[0])*(size_t)nhide_slots);
-    const int loot_enabled[] = { cfg->show_loot, cfg->show_loot_nodes };
+    const int loot_enabled[] = { cfg->show_loot || cfg->base_scan || cfg->auto_loot, cfg->show_loot_nodes || cfg->base_scan || cfg->auto_loot };
     for (int slot = 0; slot < 2; ++slot) {
         if (!loot_enabled[slot] || g_loot_world[slot] != loot_world || now - g_loot_stamp[slot] >= 5000) continue;
         int count = g_nloot[slot];
