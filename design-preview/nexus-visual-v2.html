@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NEXUS — Visual System V2 · Design Preview</title>
+<style>
+:root{
+  --bg:#070b09;--shell:#0b100d;--nav:#0a0e0b;--surface:#101713;--surface-hi:#142019;
+  --line:#263429;--line-quiet:#1d2a20;--text:#edf6ee;--muted:#9aaea0;--dim:#6e8172;
+  --accent:#62e58c;--accent-strong:#32cd69;--danger:#ff766e;--warning:#efbe66;--info:#83bbff;
+  --radius:10px;--shadow:0 30px 90px rgba(0,0,0,.44);
+  font-family:Inter,"Segoe UI",system-ui,sans-serif;color:var(--text);
+  font-size:14px;font-synthesis:none
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 60% 0%,#15231a 0%,#070b09 44%,#050705 100%);min-height:100vh}
+button,input{font:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+svg{display:block;flex-shrink:0}
+.symbols{width:0;height:0;overflow:hidden;position:absolute}
+.icon{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.preview-label{font:600 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.095em;text-transform:uppercase;color:var(--dim)}
+.app{max-width:1500px;min-height:810px;margin:32px auto;border:1px solid #314234;background:var(--shell);box-shadow:var(--shadow);display:grid;grid-template-columns:222px minmax(0,1fr);grid-template-rows:64px 1fr 38px;border-radius:14px;overflow:hidden}
+.top{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);padding:0 25px}
+.brand{display:flex;align-items:center;gap:13px;min-width:235px}
+.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#143621;border:1px solid #3d7a50;color:var(--accent);font-size:21px;font-weight:800;line-height:1}
+.brand-name{font-weight:800;letter-spacing:.2em;font-size:13px}.brand-sub{color:var(--dim);font-size:11px;margin-top:3px}
+.toolbar{display:flex;align-items:center;gap:12px}
+.tag{display:flex;align-items:center;gap:7px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:11px;white-space:nowrap}
+.tag.test{color:var(--warning);border-color:#5b492e;background:#211b10;letter-spacing:.07em}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--warning)}
+.top-btn{border:1px solid #36503c;border-radius:7px;padding:9px 13px;background:#18271c;color:var(--text);font-weight:650;font-size:12px}
+.top-btn:hover{border-color:var(--accent)}
+.sidebar{grid-row:2;background:var(--nav);border-right:1px solid var(--line);padding:25px 12px;display:flex;flex-direction:column}
+.side-caption{font:600 10px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.13em;color:var(--dim);padding:0 14px 11px}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav-btn{background:transparent;border:1px solid transparent;color:#92a398;display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:12px 13px;border-radius:8px;font-size:12.5px;font-weight:620}
+.nav-btn svg{opacity:.76}.nav-btn:hover{background:#131d16;color:var(--text)}.nav-btn.active{background:#183121;border-color:#255234;color:#b1f5c2;box-shadow:inset 3px 0 0 var(--accent)}
+.nav-btn.active svg{opacity:1}
+.nav-sep{height:1px;background:var(--line-quiet);margin:16px 12px}
+.side-footer{margin-top:auto;border:1px solid var(--line);background:#111a13;border-radius:9px;padding:13px}
+.side-footer strong{font-size:12px;display:block;margin:8px 0 4px}.side-footer p{color:var(--dim);line-height:1.65;margin:0;font-size:11px}
+.main{padding:33px 34px 32px;min-width:0}
+.headline{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:25px}
+.eyebrow{font:600 10px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.17em;color:var(--accent);text-transform:uppercase}
+h1{font-size:28px;letter-spacing:-.055em;line-height:1.12;margin:7px 0 9px;font-weight:710}
+.description{font-size:12.5px;color:var(--muted);line-height:1.6;max-width:630px;margin:0}
+.pill{border:1px solid #376044;color:#a6efba;background:#13261a;padding:8px 10px;border-radius:6px;font-size:11px;white-space:nowrap}
+.columns{display:grid;grid-template-columns:minmax(360px,1fr) minmax(300px,.8fr);gap:18px;align-items:start}
+.leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+.panel{border:1px solid var(--line);border-radius:10px;background:linear-gradient(180deg,#111913,#0d140f 100%);overflow:hidden}
+.panel-head{padding:18px 19px 14px;border-bottom:1px solid var(--line-quiet);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.panel-head h2{font-size:13px;margin:3px 0 0;font-weight:720;letter-spacing:-.01em}
+.micro{color:var(--dim);font:500 10px/1.4 ui-monospace,Consolas,monospace}
+.panel-content{padding:6px 18px 13px}
+.setting{display:flex;gap:12px;align-items:center;justify-content:space-between;min-height:62px;padding:12px 0;border-bottom:1px solid var(--line-quiet)}
+.setting:last-child{border-bottom:0}
+.setting-copy{min-width:0}.setting-name{font-size:12.5px;font-weight:650;display:flex;align-items:center;gap:9px}.setting-help{font-size:11px;line-height:1.5;color:var(--dim);margin-top:5px}
+.switch{appearance:none;width:37px;height:21px;border:1px solid #3f4d43;background:#354039;border-radius:20px;position:relative;flex-shrink:0;transition:background .15s}
+.switch::after{content:"";position:absolute;width:15px;height:15px;top:2px;left:2px;background:#a7b6a8;border-radius:50%;transition:transform .15s,background .15s}
+.switch:checked{background:#206c3c;border-color:#319b58}
+.switch:checked::after{transform:translateX(16px);background:#c7ffda}
+.slider-row{padding:15px 0 11px;display:grid;gap:10px}
+.slider-head{display:flex;justify-content:space-between;font-size:12px;font-weight:640}
+.val{font:600 11px ui-monospace,Consolas,monospace;background:#192920;color:#a2edb6;padding:5px 8px;border:1px solid #345240;border-radius:5px}
+input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer}
+.segmented{display:flex;border:1px solid #3a4c3d;border-radius:7px;padding:3px;gap:3px;background:#0b130e}
+.segmented button{border:0;border-radius:5px;background:none;color:#90a696;padding:8px 11px;font-size:11px;font-weight:620;flex:1}
+.segmented button.active{background:#25432e;color:#d3f9db}
+.sample{height:306px;position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(160deg,#18332a,#101e18 50%,#090f0d)}
+.sample:before{content:"";position:absolute;inset:0;background-image:linear-gradient(to right,transparent 95%,rgba(138,255,171,.08) 96%),linear-gradient(to bottom,transparent 95%,rgba(138,255,171,.08) 96%);background-size:42px 42px;opacity:.32}
+.sample:after{content:"";position:absolute;left:9%;right:9%;top:50%;border-top:1px dashed #54735c;opacity:.6}
+.horizon{position:absolute;bottom:-45%;left:10%;width:90%;height:65%;background:#263d2f;transform:perspective(300px) rotateX(65deg);border-top:1px solid #6d9c79;opacity:.37}
+.sample-top{position:absolute;top:18px;left:17px;right:17px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+.sample-chip{padding:5px 7px;background:rgba(3,10,7,.88);border:1px solid #41644c;border-radius:5px;color:#d8ffe0;font:600 10px ui-monospace,Consolas,monospace}
+.mini-target{position:absolute;left:41%;top:30%;width:66px;height:142px;border:1px solid rgba(122,232,164,.7);border-radius:3px;background:rgba(83,217,130,.045)}
+.mini-target:before{content:"";position:absolute;left:50%;top:12%;width:20px;height:20px;border:2px solid #98dca9;border-radius:50%;transform:translateX(-50%)}
+.mini-target:after{content:"";position:absolute;left:50%;top:35%;height:42%;border-left:3px solid #90c8a0;transform:translateX(-50%)}
+.target-caption{position:absolute;top:calc(30% - 25px);left:calc(41% - 16px);font:700 10px ui-monospace,Consolas,monospace;color:#c4f4d1;background:#102016;padding:4px 7px}
+.sample-pin{position:absolute;display:flex;align-items:center;gap:7px;border:1px solid #365042;border-radius:6px;background:rgba(7,16,10,.96);padding:7px 9px;box-shadow:0 5px 18px rgba(0,0,0,.35)}
+.sample-pin svg{width:17px;height:17px}
+.sample-pin b{font:650 11px/1.1 "Segoe UI",system-ui,sans-serif}
+.sample-pin small{display:block;color:#a8bfae;font-size:10px;margin-top:3px}
+.sample-pin.door{top:42%;left:7%;color:#86e8a4;border-color:#3a7651}
+.sample-pin.weapon{top:72%;left:21%;color:#d7e4dd}
+.sample-pin.vehicle{top:52%;right:6%;color:#9fccff;border-color:#345168}
+.sample-pin.closed{top:19%;right:6%;color:#ff9587;border-color:#7e463c}
+.sample-crosshair{position:absolute;left:50%;top:52%;width:22px;height:22px;transform:translate(-50%,-50%);opacity:.8}
+.sample-crosshair:before{content:"";position:absolute;top:10px;left:0;width:22px;border-top:1px solid #e6ffe6}.sample-crosshair:after{content:"";position:absolute;top:0;left:10px;height:22px;border-left:1px solid #e6ffe6}
+.legend{display:flex;flex-wrap:wrap;gap:13px;padding:14px 18px;border-top:1px solid var(--line-quiet)}
+.legend span{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:10px}
+.legend i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.callout{display:flex;align-items:start;gap:12px;padding:15px 18px;background:#0c1811;border-top:1px solid #254330}
+.callout svg{color:var(--accent);margin-top:1px}
+.callout p{margin:0;color:#a4bca9;font-size:11px;line-height:1.6}
+.item-list{padding:5px 18px}
+.item{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--line-quiet)}
+.item:last-child{border:none}
+.item-icon{width:35px;height:35px;border:1px solid #2c4935;display:grid;place-items:center;background:#15251a;border-radius:7px;color:#a2eab6}
+.item-icon svg{width:19px;height:19px}
+.item div:nth-child(2){flex:1}.item b{display:block;font-size:11.5px}.item small{font-size:10px;color:var(--dim)}
+.item strong{font-size:10px;letter-spacing:.04em;font-family:ui-monospace,Consolas,monospace}
+.good{color:#79e59b}.bad{color:#ff978c}.neutral{color:#84baff}
+.foot{grid-column:1/-1;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 25px;color:var(--dim);font-size:10px;letter-spacing:.035em}
+.foot .live{display:flex;gap:7px;align-items:center}
+.nothing{display:none}
+body.compact .setting{min-height:49px;padding:7px 0}body.compact .panel-head{padding-top:13px;padding-bottom:10px}body.compact .panel-content{padding-bottom:7px}
+@media(max-width:1100px){.columns{grid-template-columns:1fr}.sample{height:260px}.app{margin:12px;max-width:none}.rightcol{display:grid;grid-template-columns:1fr 1fr;align-items:start}}
+@media(max-width:760px){.app{display:block;margin:0;border:0;border-radius:0}.top{min-height:64px;padding:10px 18px}.brand{min-width:0}.toolbar .tag{display:none}.sidebar{padding:10px 14px;border-bottom:1px solid var(--line);border-right:0}.side-caption,.side-footer,.nav-sep{display:none}.nav{flex-direction:row;overflow:auto}.nav-btn{width:auto;white-space:nowrap;padding:10px}.main{padding:20px 15px}.headline{display:block}.headline .pill{display:inline-block;margin-top:14px}.columns,.rightcol{display:block}.leftcol,.rightcol{margin-bottom:16px}.rightcol .panel{margin-bottom:16px}.foot{padding:12px 16px;gap:10px}}
+</style>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg">
+<symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="ic-person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.2"/><path d="M5.5 20v-2c0-3.6 2.6-5.5 6.5-5.5s6.5 1.9 6.5 5.5v2"/></symbol>
+<symbol id="ic-car" viewBox="0 0 24 24"><path d="m5 15 2-6h10l2 6M4 16h16v3H4zM4 14l-1.3-2.3M20 14l1.3-2.3M7.5 19v2m9-2v2M8 15h.1m8 0h.1"/></symbol>
+<symbol id="ic-door" viewBox="0 0 24 24"><path d="M6 21V3h12v18M6 21h13M9 4v16M15 12h.1"/></symbol>
+<symbol id="ic-box" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5v9l-9 5-9-5V8Zm0 0 9 5 9-5M12 13v9"/></symbol>
+<symbol id="ic-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="ic-slider" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#0a100c"/><circle cx="16" cy="12" r="2" fill="#0a100c"/><circle cx="11" cy="18" r="2" fill="#0a100c"/></symbol>
+<symbol id="ic-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Z"/><path d="m9 12 2 2 4-5"/></symbol>
+<symbol id="ic-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v7c0 2 4 4 9 4s9-2 9-4V5M3 12v7c0 2 4 4 9 4s9-2 9-4v-7"/></symbol>
+<symbol id="ic-camera" viewBox="0 0 24 24"><path d="M3 6h18v13H3zM8 6l1-3h6l1 3"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
+<symbol id="ic-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+<symbol id="ic-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
+<symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.1"/></symbol>
+<symbol id="ic-tool" viewBox="0 0 24 24"><path d="M20 4a7 7 0 0 1-9 9l-7 7-2-2 7-7a7 7 0 0 1 9-9l-4 4 4 4 2-6Z"/></symbol>
+<symbol id="ic-lines" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></symbol>
+</svg>
+<div class="app">
+<header class="top">
+ <div class="brand"><span class="mark">N</span><div><div class="brand-name">NEXUS <span style="color:#81d999">/ LAB</span></div><div class="brand-sub">VISUAL SYSTEM · DESIGN 02</div></div></div>
+ <div class="toolbar"><span class="tag test"><span class="dot"></span> OFFLINE DESIGN PREVIEW</span><span class="tag"><svg class="icon"><use href="#ic-shield"/></svg> Demo state only</span><button class="top-btn" id="reset" type="button">Reset preview</button></div>
+</header>
+<aside class="sidebar">
+ <div class="side-caption">WORKSPACE</div>
+ <nav class="nav" aria-label="Preview navigation">
+ <button class="nav-btn active" data-page="Overview"><svg class="icon"><use href="#ic-grid"/></svg> Overview</button>
+ <button class="nav-btn" data-page="Characters"><svg class="icon"><use href="#ic-person"/></svg> Characters</button>
+ <button class="nav-btn" data-page="Objects"><svg class="icon"><use href="#ic-box"/></svg> Objects &amp; icons</button>
+ <button class="nav-btn" data-page="Visual style"><svg class="icon"><use href="#ic-eye"/></svg> Visual style</button>
+ <div class="nav-sep"></div>
+ <button class="nav-btn" data-page="Diagnostics"><svg class="icon"><use href="#ic-slider"/></svg> Diagnostics</button>
+ <button class="nav-btn" data-page="System"><svg class="icon"><use href="#ic-shield"/></svg> System &amp; access</button>
+ </nav>
+ <div class="side-footer"><span class="preview-label">DESIGN PRINCIPLE</span><strong>Meaning before decoration.</strong><p>Every symbol, status and color has one documented interpretation.</p></div>
+</aside>
+<main class="main">
+<div class="headline"><div><div class="eyebrow">Workspace / <span id="crumb">Overview</span></div><h1 id="title">Scene clarity, not clutter.</h1><p id="subtitle" class="description">A focused visual language for a development overlay. Less text, stronger hierarchy, readable states and room for meaningful diagnostics.</p></div><span class="pill">V2 · CONCEPT</span></div>
+<div class="columns">
+<div class="leftcol">
+ <section class="panel">
+  <header class="panel-head"><div><span class="preview-label">01 / DISPLAY</span><h2>Annotation preferences</h2></div><svg class="icon" style="color:#80c695"><use href="#ic-eye"/></svg></header>
+  <div class="panel-content">
+   <label class="setting"><div class="setting-copy"><div class="setting-name">Object markers</div><div class="setting-help">Use consistent pictograms instead of repeated labels.</div></div><input class="switch" type="checkbox" checked aria-label="Object markers" data-marker="pins"></label>
+   <label class="setting"><div class="setting-copy"><div class="setting-name">Readable names</div><div class="setting-help">Keep a single text line for the most important attribute.</div></div><input class="switch" type="checkbox" checked aria-label="Readable names"></label>
+   <label class="setting"><div class="setting-copy"><div class="setting-name">Distance labels</div><div class="setting-help">Use one normalized unit and a consistent type scale.</div></div><input class="switch" type="checkbox" checked aria-label="Distance labels" data-marker="distance"></label>
+   <label class="setting"><div class="setting-copy"><div class="setting-name">Expanded annotations</div><div class="setting-help">Reveal secondary context without overwhelming the scene.</div></div><input class="switch" type="checkbox" aria-label="Expanded annotations" data-marker="detail"></label>
+  </div>
+ </section>
+ <section class="panel"><header class="panel-head"><div><span class="preview-label">02 / DENSITY</span><h2>Information hierarchy</h2></div><span class="micro">LOCAL PREVIEW</span></header>
+  <div class="panel-content"><div class="slider-row"><div class="slider-head"><span>Overlay intensity</span><span id="intensity-label" class="val">55%</span></div><input id="intensity" type="range" min="15" max="100" value="55" aria-label="Overlay opacity preview"></div>
+   <div class="slider-row"><div class="slider-head"><span>Panel density</span><span class="micro">PREFERENCE</span></div><div class="segmented" role="group" aria-label="Panel density"><button class="density active" data-density="standard">Comfortable</button><button class="density" data-density="compact">Compact</button></div></div>
+  </div>
+ </section>
+ <section class="panel"><header class="panel-head"><div><span class="preview-label">03 / STANDARD</span><h2>Interaction contracts</h2></div><svg class="icon" style="color:#90e0a4"><use href="#ic-tool"/></svg></header>
+  <div class="panel-content"><div class="setting" style="align-items:flex-start"><div class="setting-copy"><div class="setting-name">No optimistic success</div><div class="setting-help">Real settings require a native acknowledgment before success is displayed. This preview does not connect to a native host.</div></div><span class="val">SPEC</span></div><div class="setting"><div class="setting-copy"><div class="setting-name">Clear unknown states</div><div class="setting-help">Unknown data stays neutral. Never invent an object category or availability.</div></div><span class="val">SPEC</span></div></div>
+ </section>
+</div>
+<div class="rightcol">
+ <section class="panel">
+  <header class="panel-head"><div><span class="preview-label">LIVE VIEW / SIMULATED</span><h2>Marker language</h2></div><span class="micro">100% TEST DATA</span></header>
+  <div class="sample" id="sample">
+   <div class="sample-top"><span class="sample-chip">SCENE PREVIEW</span><span class="sample-chip">SAMPLE 04 / 04</span></div>
+   <div class="horizon"></div>
+   <div class="mini-target" aria-hidden="true"></div><div class="target-caption">ACTOR / 18 m</div>
+   <div class="sample-crosshair" aria-hidden="true"></div>
+   <div class="sample-pin door" data-pin><svg class="icon"><use href="#ic-door"/></svg><div><b>Door · Open</b><small class="secondary">12 m</small></div></div>
+   <div class="sample-pin closed" data-pin><svg class="icon"><use href="#ic-door"/></svg><div><b>Door · Closed</b><small class="secondary">29 m</small></div></div>
+   <div class="sample-pin vehicle" data-pin><svg class="icon"><use href="#ic-car"/></svg><div><b>Sedan</b><small class="secondary">21 m · parked</small></div></div>
+   <div class="sample-pin weapon" data-pin><svg class="icon"><use href="#ic-box"/></svg><div><b>Supply cache</b><small class="secondary">17 m</small></div></div>
+  </div>
+  <div class="legend"><span><i style="background:#70df93"></i> Open / available</span><span><i style="background:#ff8b7d"></i> Closed</span><span><i style="background:#8fbdff"></i> Vehicle</span></div>
+  <div class="callout"><svg class="icon"><use href="#ic-info"/></svg><p>This is a static design simulator—not a connected game overlay. It demonstrates colors, hierarchy and icon semantics only.</p></div>
+ </section>
+ <section class="panel"><header class="panel-head"><div><span class="preview-label">04 / COMPONENT LIBRARY</span><h2>Meaningful statuses</h2></div><span class="micro">SEMANTIC V2</span></header>
+  <div class="item-list">
+   <div class="item"><span class="item-icon"><svg class="icon"><use href="#ic-door"/></svg></span><div><b>Door</b><small>Explicit open / closed / unknown</small></div><strong class="good">OPEN</strong></div>
+   <div class="item"><span class="item-icon"><svg class="icon"><use href="#ic-car"/></svg></span><div><b>Vehicle</b><small>Vehicle type before owner or speed</small></div><strong class="neutral">STATIC</strong></div>
+   <div class="item"><span class="item-icon"><svg class="icon"><use href="#ic-box"/></svg></span><div><b>Item</b><small>Category icon; text fallback if unknown</small></div><strong class="good">KNOWN</strong></div>
+   <div class="item"><span class="item-icon"><svg class="icon"><use href="#ic-camera"/></svg></span><div><b>Camera / sensor</b><small>Status only from verified data</small></div><strong class="bad">OFFLINE</strong></div>
+  </div>
+ </section>
+</div>
+</div>
+</main>
+<footer class="foot"><span>© NEXUS · VISUAL LANGUAGE V2 · EXPERIMENTAL DESIGN</span><span class="live"><span class="dot"></span> No process access · No runtime modification</span></footer>
+</div>
+<script>
+(function(){
+"use strict";
+var names={
+ Overview:["Scene clarity, not clutter.","A focused visual language for a development overlay. Less text, stronger hierarchy, readable states and room for meaningful diagnostics."],
+ Characters:["Characters, without noise.","Clear geometry, readable labels and consistent diagnostic annotations in owned test scenes."],
+ Objects:["Objects that explain themselves.","Recognizable symbols for doors, vehicles, items and cameras; textual fallbacks for unknown objects."],
+ "Visual style":["One deliberate visual system.","Consistent typography, restrained color and meaningful information density."],
+ Diagnostics:["Measure before changing.","Replay-based visual tests, explicit staleness and repeatable quality gates."],
+ System:["Trust is a system property.","Server-authoritative access design and strict state acknowledgment—not fake local status."]
+};
+document.querySelectorAll(".nav-btn").forEach(function(btn){
+btn.addEventListener("click",function(){document.querySelectorAll(".nav-btn").forEach(function(x){x.classList.toggle("active",x===btn)});var key=btn.getAttribute("data-page");document.getElementById("crumb").textContent=key;document.getElementById("title").textContent=names[key][0];document.getElementById("subtitle").textContent=names[key][1]})
+});
+document.querySelectorAll(".density").forEach(function(btn){btn.addEventListener("click",function(){document.body.classList.toggle("compact",btn.getAttribute("data-density")==="compact");document.querySelectorAll(".density").forEach(function(x){x.classList.toggle("active",x===btn)})})});
+document.getElementById("intensity").addEventListener("input",function(){document.getElementById("intensity-label").textContent=this.value+"%";document.querySelectorAll(".sample-pin").forEach(function(x){x.style.opacity=String(Math.max(.35,Number(document.getElementById("intensity").value)/100))})});
+document.querySelector('[data-marker="pins"]').addEventListener("change",function(){document.querySelectorAll(".sample-pin").forEach(function(x){x.hidden=!document.querySelector('[data-marker="pins"]').checked;x.style.display=x.hidden?"none":"flex"})});
+document.querySelector('[data-marker="distance"]').addEventListener("change",function(){document.querySelectorAll(".sample-pin small").forEach(function(x){x.style.display=document.querySelector('[data-marker="distance"]').checked?"block":"none"})});
+document.querySelector('[data-marker="detail"]').addEventListener("change",function(){document.querySelectorAll(".sample-pin").forEach(function(x){x.style.padding=document.querySelector('[data-marker="detail"]').checked?"10px 12px":"7px 9px"})});
+document.getElementById("reset").addEventListener("click",function(){location.reload()});
+})();
+</script>
+</body>
+</html>
