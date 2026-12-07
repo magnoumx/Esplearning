@@ -103,3 +103,6 @@ desktop.ini
 
 # QA evidence logs are part of the record (MASTER_PLAN section 2).
 !docs/QA/TEST_RUNS/**/*.log
+
+/dumps/
+offsets/migrations/*/backup/
