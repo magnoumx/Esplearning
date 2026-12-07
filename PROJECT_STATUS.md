@@ -1,5 +1,15 @@
 # ESPLEARNING — PERSISTENT PROJECT STATUS
 
+## Standalone repair update, 2026-12-07
+
+Added a separate appearance studio at `design-preview/nexus-appearance.html`, with original logo, local fonts, interactive fixed-data specimens, snapping, undo/redo, presets, persistence and strictly appearance-only codes. Browser checks passed at 1440/980/420/360 widths; actual download/import round trip passed. This is not installed in the native menu or connected to game data. Clipboard readback remains unverified. See `docs/QA/TEST_RUNS/2026-12-07_appearance.md`. Overall project and stages 04/05 remain PARTIAL; stage-02 and release gates remain open.
+
+APP-007 now has a defensive current-document boundary, navigation restrictions, guarded outbound transport, and a fixed external-link policy. Actual browser regressions and native rejection/equivalence tests are recorded in docs/QA/TEST_RUNS/2026-12-07_webview_trust.md. Configuration corruption/bounds checks were added, and inaccurate cryptographic comments corrected without changing version-1 storage. APP-011 protection migration, APP-012 authenticity, and APP-023 resource attribution remain open.
+
+Resource follow-up is recorded in docs/QA/TEST_RUNS/2026-12-07_resources.md. Thirty-six standalone open/close cycles and twelve recovery operations passed lifecycle checks. GDI/USER counts remained stable in the measured intervals, but APP-023 records retained handle growth with an unconfirmed cause. A snapshot-only control did not reproduce growth. This adds reproducible measurement tools and evidence; it does not establish a leak-free release or change production source.
+
+Fresh generic application checks are recorded in docs/QA/TEST_RUNS/2026-12-07_stage02_followup.md and the current MASTER_TASKS.md / BUG_TRACKER.md. Public menu posts now use a UI-thread queue; outbound Unicode and reusable signer-buffer ownership are corrected; callback references use shared WRL ownership; superseded browser requests are guarded. Native baselines reproduce the corrected defects. Current login/settings browser regressions, Unicode DOM checks, delayed-environment tests, and inbound text checks pass. Stage 02 remains PARTIAL because later shared-state mutations, broader callback scenarios, resource soak measurements, and release gates remain open. These results do not verify the historical live-game claims below. No shipping executable was installed or released in this work unit.
+
 > **CURRENT MISSION OVERRIDE:** read `AGENTS.md` and `NEXT_AGENT_MISSION.md` first.
 > Full implementation authority is granted: build/run/elevate/map/inject/test live,
 > edit any file, add features, commit and push. Phase gates below are historical.
@@ -8,10 +18,12 @@
 > bounded object-scan fallback (`status.log` n=105/232). Recover that working path
 > first, then continue the mission.
 
-**Last updated:** 2026-12-07 (Phase A audit — live detection stable via world dict; presentation + CPU + linkage fixes; ESP master toggle identified as the "no ESP" cause)
+**Last updated:** 2026-12-08 (P1 security fixes: worker limiter APP-003/004, auth JSON APP-008, APP-012 verdict, render-gate repair; builds green with gate active)
+
 **Repository path:** `C:\Users\hgjk\Downloads\podkladka\podkladka`
-**Git branch / SHA:** `qa/phase00-baseline`, base `ad193621a2`, work commit
+**Git branch / SHA:** `fix/phase-a-audit`, base `ad193621a2`, work commit
 `fa7c5f7` + Phase 00 documentation commit (see `git log -1`)
+
 **Authorized test environments:** `docs/QA/SCOPE.md` — owned repo, offline
 modes, `scene_test`; live ROB RUN game authorized; driver/mapper authorized
 **Active phase:** UI-01 complete (design review inventory); phase 09 live QA paused
@@ -1456,3 +1468,77 @@ loader BUILD_OK 06:10.
   ESP accuracy + batch-read + 30 fps fixes are now in the embedded
   overlay); (2) optionally pin the Worker P-256 key and flip both
   ALLOW_UNSIGNED flags.
+
+## 2026-12-08 (P1 security fixes: worker limiter, auth JSON; APP-012 verdict; render-gate repair; branch fix/phase-a-audit)
+
+- Scope: the three open P1 audit findings (APP-003, APP-004, APP-008), the
+  APP-012 verdict, and the render-gate repair that verifying them surfaced.
+  No game/driver/injection run; worker not deployed.
+- APP-003 fixed: `worker.js` limiter read `env.AUTH_KV` while
+  `wrangler.toml` binds `RATE_LIMIT_KV` — it never ran. New shared
+  `checkRateLimit()` reads the bound name; missing binding logs and fails
+  open; key validation denies independently (APP-002 unchanged).
+- APP-004 fixed: fixed window (window index inside the KV key, TTL 2x window
+  = 7200 s, so writes can neither extend a window nor expire a key
+  mid-window) + synchronous per-isolate pending counter incremented before
+  the first await (kills the same-isolate get/put overwrite race) + KV write
+  through after every request + KV-outage degradation to local-only
+  counting. All five endpoints share the per-IP budget. Cross-isolate counts
+  remain approximate (in-source documented; exact global enforcement needs
+  the Rate Limiting binding/DO).
+- APP-008 fixed: `rr_auth.c` substring scanners replaced by a structural
+  single-pass scanner (`json_find`/`json_skip_string`/`json_skip_value`):
+  real top-level members only, closed strings with valid escapes,
+  overlong values reject (no truncation), bool/int tokens must end on a
+  value boundary, and a malformed token makes every member after it read
+  absent — fail-closed. `"maintenance":truexyz` no longer trips maintenance;
+  a `"success"` token inside a message value no longer authorizes.
+- APP-012 verdict (not a code fix): receiver verification is architecturally
+  unsupported at the WebView layer — the document cannot hold the HMAC key
+  and every inbound message is page-originated (`msg_cb` handles only
+  set/col/friend/act/auth/clean/dbg from the trusted document);
+  `verify_message` has zero callers. Boundary = APP-007 origin enforcement;
+  entitlement authenticity = rr_auth signed-reply layer (I-030). The
+  unsigned fallback in `wv_send` now logs once per process (was silent).
+- Render gate repaired (broken silently since commit 1ba77d2, hidden by
+  SKIP_VERIFY=1): (1) `build_scene_test.bat` LIBS lacked `advapi32.lib`
+  after rr_paths.c gained `apply_dir_acl` (the harness also never links
+  rr_auth_test.obj, so rr_auth's advapi32 pragma never reached it) → LNK2019
+  x3; (2) the "THE NEXUS" branding wave + licence heartbeat read
+  `GetTickCount()` directly, making every digest/golden wall-clock-unique
+  (identical cmds= counts, different hashes per run). Added
+  `draw_pin_anim_ms()` (licence-bypass pattern): harness pins the animation
+  clock, production keeps GetTickCount; digest case calls it. Baselines
+  re-recorded once for the live-verified intended render (1ba77d2/6869b71
+  were never re-baselined).
+- Verification (all exit 0 unless noted):
+  - `node tools/test_worker_ratelimit.mjs` — PASS, 8 groups (binding, 429
+    budget+Retry-After, fixed-window rollover, 5-request concurrency no
+    lost increments, missing-binding fail-open+logged, KV-outage
+    degradation+recovery, downloads share budget, validation deny-all/429).
+  - `node tools/test_security_denials.mjs` — PASS (pre-existing, still
+    green with the new limiter in the denial path).
+  - `tools\build_test_auth_json.bat` — PASS, 51 checks over the real
+    `rr_auth.c` `apply_reply` (compiled with RR_AUTH_ALLOW_UNSIGNED=1 to
+    mirror the live transition build).
+  - Digest determinism: two consecutive `tools/verify_render.ps1` runs
+    produce identical per-case hashes (all=f6b71106b1a27e4a,
+    boxes=81410c2b400a24b7, skeleton=69250f3d3594d27d).
+  - `tools/verify_render.ps1` after re-baseline: 10/10 digest cases match,
+    0 golden mismatches.
+  - Full chain with the gate ACTIVE (no SKIP_VERIFY):
+    `2_src_port\build_port.bat` BUILD_OK → RobRunPort.exe (gate passed
+    in-build); `build_aio.bat` BUILD_OK → RobRunAIO.exe;
+    `5_src_loader\build_loader.bat` BUILD_OK → Nexus.exe. Warnings are the
+    pre-existing set (C4013 rr_clean_run, C4018 rr_game.c, C4267 rr_mem/
+    rr_config_crypt, C4005 gpu.cpp); no new warnings.
+- Docs: BUG_TRACKER.md rows APP-003/004/008/012 updated; MASTER_TASKS.md §2
+  checkboxes + scope paragraph updated; docs/QA/ISSUES.md I-058 → FIXED
+  (source+regression; deployment open); evidence:
+  docs/QA/TEST_RUNS/2026-12-08_p1_security_fixes.md.
+- Live status: NOT RUN this unit — the rebuilt RobRunPort.exe/Nexus.exe
+  carry the fixes, but live login/ESP retest needs the owner to launch
+  ROB RUN (previous entry's checklist).
+- Next: (1) owner live test of the rebuilt chain (login, ESP roster, overlay
+  close-with-game); (2) deploy worker.js with the owner (Cloudflare), then
+  Worker P-256 key pinning to flip ALLOW_UNSIGNED flags (I-030).

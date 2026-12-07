@@ -24,7 +24,7 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 ( echo VCVARS_FAIL & exit /b 1 )
 
 set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc /I."
-set "LIBS=d2d1.lib d3d11.lib dxgi.lib dcomp.lib dwrite.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib shell32.lib"
+set "LIBS=d2d1.lib d3d11.lib dxgi.lib dcomp.lib dwrite.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib shell32.lib advapi32.lib"
 
 echo [1/2] compile
 cl %CFLAGS% /c scene_test.c /Fo:scene_test.obj || goto fail

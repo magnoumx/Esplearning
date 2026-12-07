@@ -23,6 +23,18 @@
 #include "rr_icons.h"
 #include "rr_auth.h"
 
+/* Determinism hook for the render digest (same pattern as the licence
+ * bypass): the branding wave and licence heartbeat are wall-clock animated,
+ * which would make every digest and golden image run-unique. The harness
+ * pins the animation clock; shipping code never calls this and
+ * GetTickCount drives the motion. */
+static DWORD rr_anim_pinned_ms;
+static int  rr_anim_pinned;
+void draw_pin_anim_ms(unsigned ms) { rr_anim_pinned_ms = ms; rr_anim_pinned = 1; }
+static DWORD rr_anim_ms(void) {
+    return rr_anim_pinned ? rr_anim_pinned_ms : GetTickCount();
+}
+
 extern LONG g_aim_cx, g_aim_cy;   /* published by the aim worker */
 extern volatile LONG g_aim_valid;
 
@@ -182,7 +194,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
      * (hue drift, not per-frame full-palette swings). */
     {
         const char* mark = "THE NEXUS";
-        DWORD tnow = GetTickCount();
+        DWORD tnow = rr_anim_ms();
         gpu_font(26.0f);
         float x = 12.0f;
         float mark_w = r_text_width(mark);
@@ -203,7 +215,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         }
         if (rr_auth_live()) {
             /* Licence heartbeat: a small dot beside the mark that breathes. */
-            DWORD t2 = GetTickCount();
+            DWORD t2 = rr_anim_ms();
             int alive = (int)(150.0f + 100.0f * sinf((float)t2 * 0.002f));
             r_text(12.0f + mark_w + 6.0f, 10.0f, ".",
                    NX_RGBA((uint32_t)alive, 0x5CE86A), RT_LEFT);

@@ -1,0 +1,10 @@
+name = "nexus-updater"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+account_id = "67b30d55ae3e3c3424f21c8c2c1178ed"
+
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "6028b79f9aa94ffd831ad95b6d52982d"

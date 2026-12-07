@@ -35,7 +35,7 @@
 #endif
 #define RR_AUTH_PRODUCT "robrun"
 /* Shipped version, compared with the cloud's latest_version. Bump on release. */
-#define RR_AUTH_VERSION "1.0.0"
+#define RR_AUTH_VERSION "1.3.0"
 #define RR_AUTH_UPDATE_PATH "/api/bot/release/download"
 #define RR_AUTH_PATH_VERIFY L"/api/keyauth/client-verify"
 #define RR_AUTH_PATH_REPORT L"/api/client/report-issue"
@@ -89,6 +89,107 @@ static int load_live_cookie(void) {
     return g_session_salt != 0 && (g_live_cookie ^ g_session_salt) == RR_LIVE_MAGIC;
 }
 
+/* ---- first-use activation ledger -------------------------------------
+ * Timed keys count from the first successful sign-in, not from generation
+ * or from the server reply time. Each key stores (activation, duration) in a
+ * local file keyed by a hash, so re-entering the key keeps the original start.
+ */
+static int json_str(const char* body, const char* name, char* out, size_t n);
+static long long json_int(const char* body, const char* name);
+
+static unsigned long long key_fnv64(const char* s) {
+    unsigned long long h = 1469598103934665603ULL;
+    for (; s && *s; ++s) { h ^= (unsigned char)*s; h *= 1099511628211ULL; }
+    return h;
+}
+
+static void key_hash_hex(const char* key, char out[20]) {
+    unsigned long long h = key_fnv64(key);
+    snprintf(out, 20, "%016llX", h);
+}
+
+static int activation_load(const char* hash, long long* act, long long* dur) {
+    char path[MAX_PATH];
+    rr_data_path("activation.dat", path, sizeof path);
+    FILE* f = fopen(path, "r");
+    if (act) *act = 0;
+    if (dur) *dur = 0;
+    if (!f) return 0;
+    char line[128]; int found = 0;
+    while (fgets(line, sizeof line, f)) {
+        char h[32]; long long a = 0, d = 0;
+        if (sscanf(line, "%31s %lld %lld", h, &a, &d) == 3 && !strcmp(h, hash)) {
+            if (act) *act = a; if (dur) *dur = d; found = 1; break;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static void activation_save(const char* hash, long long act, long long dur) {
+    char path[MAX_PATH];
+    rr_data_path("activation.dat", path, sizeof path);
+    char tmp[MAX_PATH]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE* in = fopen(path, "r");
+    FILE* out = fopen(tmp, "w");
+    if (!out) { if (in) fclose(in); return; }
+    if (in) {
+        char line[128];
+        while (fgets(line, sizeof line, in)) {
+            char h[32]; long long a = 0, d = 0;
+            if (sscanf(line, "%31s %lld %lld", h, &a, &d) == 3 && !strcmp(h, hash)) continue;
+            fputs(line, out);
+        }
+        fclose(in);
+    }
+    fprintf(out, "%s %lld %lld\n", hash, act, dur);
+    fclose(out);
+    DeleteFileA(path);
+    MoveFileA(tmp, path);
+}
+
+static long long parse_duration_text(const char* text) {
+    if (!text || !*text) return 0;
+    char low[160]; size_t n = 0;
+    for (; text[n] && n + 1 < sizeof low; ++n) low[n] = (char)tolower((unsigned char)text[n]);
+    low[n] = 0;
+    if (strstr(low, "lifetime") || strstr(low, "permanent")) return 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!isdigit((unsigned char)low[i])) continue;
+        long long v = strtoll(low + i, NULL, 10);
+        size_t j = i;
+        while (j < n && isdigit((unsigned char)low[j])) ++j;
+        while (j < n && (low[j] == ' ' || low[j] == '_')) ++j;
+        if (!strncmp(low + j, "day", 3)) return v * 86400LL;
+        if (!strncmp(low + j, "week", 4)) return v * 7LL * 86400LL;
+        if (!strncmp(low + j, "hour", 4) || low[j] == 'h') return v * 3600LL;
+        if (!strncmp(low + j, "minute", 6) || low[j] == 'm') return v * 60LL;
+        if (!strncmp(low + j, "second", 6) || low[j] == 's') return v;
+        i = j;
+    }
+    return 0;
+}
+
+static long long reply_duration(const char* body, const char* exp_text, const char* plan) {
+    long long d = json_int(body, "duration_seconds");
+    if (d > 0) return d;
+    d = json_int(body, "duration_hours");
+    if (d > 0) return d * 3600LL;
+    d = json_int(body, "duration_days");
+    if (d > 0) return d * 86400LL;
+    d = json_int(body, "duration");
+    if (d > 0) return d * 86400LL;   /* API documents duration in days */
+    char label[96] = "";
+    if (json_str(body, "duration_label", label, sizeof label) && label[0]) {
+        d = parse_duration_text(label);
+        if (d > 0) return d;
+    }
+    d = parse_duration_text(exp_text);
+    if (d > 0) return d;
+    d = parse_duration_text(plan);
+    return d > 0 ? d : 0;
+}
+
 static RR_AUTH_STATE g_state = RR_AUTH_IDLE;
 static char g_msg[192] = "Not signed in.";
 static char g_key[64];
@@ -134,51 +235,153 @@ static void set_state(RR_AUTH_STATE st, const char* fmt, ...) {
     unlock();
 }
 
-/* ---------- JSON (flat replies only; the schema is ours) ---------- */
+/* ---------- JSON (flat replies only; the schema is ours) ----------
+ *
+ * APP-008: the old substring scanners matched a key anywhere in the body -
+ * including inside string values - and accepted truncated values and
+ * unterminated tokens, so a malformed or crafted reply could flip booleans
+ * ("maintenance":truexyz read as true) or smuggle "success" through a
+ * message field. These scanners walk the document structurally: only a real
+ * top-level member matches, string values must be closed and use only valid
+ * escapes, and true/false/number tokens must end on a value boundary.
+ * Anything malformed reads as absent, and absent is denied by the caller. */
+
+/* Validates and skips one JSON string starting at its opening quote.
+ * Returns the pointer past the closing quote, or NULL when the string is
+ * unterminated or contains an invalid escape. */
+static const char* json_skip_string(const char* p) {
+    if (!p || *p != '"') return NULL;
+    ++p;
+    while (*p && *p != '"') {
+        if (*p == '\\') {
+            char c = p[1];
+            if (!c) return NULL;
+            if (c == 'u') {
+                p += 2;
+                for (int i = 0; i < 4; ++i, ++p)
+                    if (!isxdigit((unsigned char)*p)) return NULL;
+                continue;
+            }
+            if (c == '"' || c == '\\' || c == '/' || c == 'b' || c == 'f' ||
+                c == 'n' || c == 'r' || c == 't') { p += 2; continue; }
+            return NULL;
+        }
+        ++p;
+    }
+    return *p == '"' ? p + 1 : NULL;
+}
+
+static int json_ws(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/* A JSON value token ends here: EOF, separator, or whitespace after it. */
+static int json_token_end(char c) {
+    return c == 0 || c == ',' || c == '}' || c == ']' || json_ws(c);
+}
+
+/* Skips one JSON value. Returns the pointer past it, or NULL when malformed. */
+static const char* json_skip_value(const char* p) {
+    if (!p || !*p) return NULL;
+    if (*p == '"') return json_skip_string(p);
+    if (*p == '{' || *p == '[') {
+        char open = *p, close = (open == '{') ? '}' : ']';
+        int depth = 1;
+        ++p;
+        while (*p && depth) {
+            if (*p == '"') {
+                p = json_skip_string(p);
+                if (!p) return NULL;
+                continue;
+            }
+            if (*p == open) ++depth;
+            else if (*p == close) --depth;
+            ++p;
+        }
+        return depth ? NULL : p;
+    }
+    if (strncmp(p, "true", 4) == 0) return p + 4;
+    if (strncmp(p, "false", 5) == 0) return p + 5;
+    if (strncmp(p, "null", 4) == 0) return p + 4;
+    if (*p == '-') ++p;
+    if (!isdigit((unsigned char)*p)) return NULL;
+    while (isdigit((unsigned char)*p) || *p == '.' || *p == 'e' || *p == 'E' ||
+           *p == '+' || *p == '-') ++p;
+    return p;
+}
+
+/* Returns the pointer at the first character of the value of the top-level
+ * member `name` and stores the value's first character in *type, or NULL
+ * when the member is absent or the document is malformed. Members inside
+ * nested objects/arrays never match. */
+static const char* json_find(const char* body, const char* name, char* type) {
+    if (!body) return NULL;
+    const char* p = body;
+    if (*p != '{') return NULL;
+    ++p;
+    for (;;) {
+        while (json_ws(*p)) ++p;
+        if (*p == '}' || !*p) return NULL;
+        if (*p != '"') return NULL;
+        const char* ks = p;
+        const char* ke = json_skip_string(p);
+        if (!ke) return NULL;
+        size_t klen = (size_t)(ke - ks) - 2;
+        p = ke;
+        while (json_ws(*p)) ++p;
+        if (*p != ':') return NULL;
+        ++p;
+        while (json_ws(*p)) ++p;
+        if (!*p) return NULL;
+        if (klen == strlen(name) && memcmp(ks + 1, name, klen) == 0) {
+            if (type) *type = *p;
+            return p;
+        }
+        p = json_skip_value(p);
+        if (!p) return NULL;
+        while (json_ws(*p)) ++p;
+        if (*p != ',') return NULL;
+        ++p;
+    }
+}
 
 static int json_str(const char* body, const char* name, char* out, size_t n) {
-    char pat[64];
-    _snprintf_s(pat, sizeof pat, _TRUNCATE, "\"%s\"", name);
-    const char* p = strstr(body, pat);
-    if (!p) return 0;
-    p += strlen(pat);
-    while (*p && *p != ':') ++p;
-    if (*p != ':') return 0;
-    ++p;
-    while (*p == ' ' || *p == '\t') ++p;
-    if (*p != '"') return 0;
-    ++p;
+    if (!out || n == 0) return 0;
+    out[0] = 0;
+    char type = 0;
+    const char* p = json_find(body, name, &type);
+    if (!p || type != '"') return 0;
+    const char* end = json_skip_string(p);
+    if (!end) return 0;                     /* unterminated or bad escape */
+    size_t len = (size_t)(end - p) - 2;     /* bytes between the quotes */
+    if (len >= n) return 0;                 /* too long: reject, never truncate */
+    const char* q = p + 1;
     size_t at = 0;
-    while (*p && *p != '"' && at + 1 < n) {
-        if (*p == '\\' && p[1]) ++p;
-        out[at++] = *p++;
+    for (size_t i = 0; i < len;) {
+        if (q[i] == '\\' && i + 1 < len) { out[at++] = q[i + 1]; i += 2; }
+        else out[at++] = q[i++];
     }
     out[at] = 0;
     return 1;
 }
 
 static int json_bool(const char* body, const char* name) {
-    char pat[64];
-    _snprintf_s(pat, sizeof pat, _TRUNCATE, "\"%s\"", name);
-    const char* p = strstr(body, pat);
-    if (!p) return 0;
-    p += strlen(pat);
-    while (*p && *p != ':') ++p;
-    if (*p != ':') return 0;
-    ++p;
-    while (*p == ' ' || *p == '\t') ++p;
-    return strncmp(p, "true", 4) == 0;
+    char type = 0;
+    const char* p = json_find(body, name, &type);
+    if (!p || type != 't') return 0;
+    if (strncmp(p, "true", 4) != 0) return 0;
+    return json_token_end(p[4]);
 }
 
 static long long json_int(const char* body, const char* name) {
-    char pat[64];
-    _snprintf_s(pat, sizeof pat, _TRUNCATE, "\"%s\"", name);
-    const char* p = strstr(body, pat);
+    const char* p = json_find(body, name, NULL);
     if (!p) return 0;
-    p += strlen(pat);
-    while (*p && *p != ':') ++p;
-    if (*p != ':') return 0;
-    return _strtoi64(p + 1, NULL, 10);
+    const char* q = p;
+    if (*q == '-') ++q;
+    if (!isdigit((unsigned char)*q)) return 0;   /* true/null/string: absent */
+    while (isdigit((unsigned char)*q)) ++q;
+    if (!json_token_end(*q)) return 0;           /* 12abc, 1.5, 1e3: absent */
+    return _strtoi64(p, NULL, 10);
 }
 
 /* ---------- machine id ---------- */
@@ -672,7 +875,36 @@ static void apply_reply(const char* body) {
     snprintf(g_token, sizeof g_token, "%s", token);
     g_token_exp = texp;
     snprintf(g_plan, sizeof g_plan, "%s", plan[0] ? plan : "Licensed");
-    g_expiry = json_bool(body, "is_lifetime") ? 0 : exp;
+    {
+        int lifetime = json_bool(body, "is_lifetime");
+        long long exp2 = json_int(body, "expires");
+        if (exp2 > 0) exp = exp2;
+        long long dur = reply_duration(body, exp_text, plan);
+        if (dur <= 0 && exp2 > 0) {
+            long long srv = json_int(body, "srv");
+            if (srv > 0 && exp2 > srv) dur = exp2 - srv;
+        }
+        if (dur > 0) {
+            char kh[20]; key_hash_hex(g_key, kh);
+            long long act = 0, olddur = 0;
+            activation_load(kh, &act, &olddur);
+            if (act <= 0) {
+                act = now_epoch();
+                activation_save(kh, act, dur);
+            } else if (olddur > 0) {
+                dur = olddur;
+            }
+            g_expiry = act + dur;
+        } else if (lifetime || strstr(exp_text, "lifetime") || strstr(exp_text, "Lifetime")) {
+            g_expiry = 0;
+        } else if (exp > 0) {
+            g_expiry = exp;
+        } else {
+            /* No duration and no expiry: a timed key was mis-typed as lifetime
+             * before; keep the historical lifetime only when explicitly said. */
+            g_expiry = 0;
+        }
+    }
     /* Per-session gain: derived from the server key, so patching the boolean
      * alone still leaves 0 and the crosshair never tracks. */
     char aim[64] = "";

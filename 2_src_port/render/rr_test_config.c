@@ -119,6 +119,9 @@ int br_render_digest_case(const char* component, SCENE_ID scene, int ticks,
     br_render_test_isolate(b, component);
     memset(players, 0, sizeof players);
     memset(&cam, 0, sizeof cam);
+    /* Pin the wall-clock animations so the digest and the golden image are
+     * properties of the code, not of the minute the test ran. */
+    draw_pin_anim_ms(1000u);
     gpu_digest_reset();
     {
         /* Set RR_DIGEST_DUMP=<file> to write the command stream; used to diff
