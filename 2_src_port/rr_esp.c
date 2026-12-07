@@ -74,6 +74,12 @@ static RR_PLAYER g_buf[2][RR_MAX_PLAYERS];
 static RR_CAMERA g_cam[2];
 static int       g_nbuf[2];
 static int       g_front = 0;
+/* Camera as last refreshed on the paint path (WM_PAINT), not the snapshot
+ * copy. frame_signature hashes this so a pure camera turn between snapshots
+ * still presents a frame; without it the overlay kept a stale image while
+ * the game view moved ("ESP slides when I turn the mouse"). */
+static RR_CAMERA g_pcam;
+static int       g_pcam_ok;
 static unsigned  g_snapshot_seq;
 /* Frame timing: acquisition, publication age, render cost and presentation
  * interval are tracked separately (see rr_frame.h). */
@@ -1525,6 +1531,13 @@ static uint64_t frame_signature(void) {
     MIXB(g_rcam.right.x); MIXB(g_rcam.right.y); MIXB(g_rcam.right.z);
     MIXB(g_rcam.up.x); MIXB(g_rcam.up.y); MIXB(g_rcam.up.z); MIXB(g_rcam.fov);
     MIXB(g_rcam.rot.x); MIXB(g_rcam.rot.y); MIXB(g_rcam.rot.z); MIXB(g_rcam.rot.w);
+    /* Paint-refreshed camera: a turn between snapshots changes the projection
+     * even when every entity and the snapshot camera are unchanged. */
+    if (g_pcam_ok) {
+        MIXB(g_pcam.pos.x); MIXB(g_pcam.pos.y); MIXB(g_pcam.pos.z);
+        MIXB(g_pcam.fwd.x); MIXB(g_pcam.fwd.y); MIXB(g_pcam.fwd.z);
+        MIXB(g_pcam.rot.x); MIXB(g_pcam.rot.y); MIXB(g_pcam.rot.z); MIXB(g_pcam.rot.w);
+    }
     BR_Config* b = br_get();
     MIX(b->enabled); MIX(b->show_box); MIX(b->show_name); MIX(b->show_distance);
     MIX(b->show_head); MIX(b->show_self); MIX(b->show_skeleton); MIX(b->show_weapon); MIX(b->show_armor); MIX(b->show_crouch); MIX(b->show_health); MIX(b->show_vehicle_markers); MIX(b->show_vehicle_occupants); MIX(b->cham_on);
@@ -1855,8 +1868,11 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                  * freshness is a property of this frame rather than of the
                  * snapshot the entities came from.
                  */
-                if (game_refresh_render_camera(&paint_camera))
+                if (game_refresh_render_camera(&paint_camera)) {
                     frame_note_camera(&g_frame, g_snapshot_seq);
+                    g_pcam = paint_camera;
+                    g_pcam_ok = 1;
+                }
             }
             __try {
                 gpu_begin();

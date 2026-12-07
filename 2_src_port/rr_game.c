@@ -260,9 +260,15 @@ static RR_V3 track_velocity(uint64_t key, RR_V3 pos, DWORD now) {
             float dz = (pos.z - slot->pos.z) / dt;
             float speed = sqrtf(dx * dx + dy * dy + dz * dz);
             if (isfinite(speed) && speed < 200.0f) {
-                vel.x = slot->vel.x * 0.5f + dx * 0.5f;
-                vel.y = slot->vel.y * 0.5f + dy * 0.5f;
-                vel.z = slot->vel.z * 0.5f + dz * 0.5f;
+                /* 0.75 toward the newest sample: at the 20 Hz snapshot rate a
+                 * 0.5 EMA needed four passes to track a speed change, and the
+                 * extrapolation undershot for that whole window - the box
+                 * lagged the player, then snapped forward at the next
+                 * snapshot (20 Hz sawtooth jitter). 0.75 converges in two
+                 * passes while still damping single-read noise. */
+                vel.x = slot->vel.x * 0.25f + dx * 0.75f;
+                vel.y = slot->vel.y * 0.25f + dy * 0.75f;
+                vel.z = slot->vel.z * 0.25f + dz * 0.75f;
             } else {
                 vel = (RR_V3){0, 0, 0};
             }
@@ -2495,6 +2501,15 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
     int n = 0;
     for (int i = 0; i < limit; i++) {
         if (!g_stage[i].obj) continue;
+        /* Dedupe by object: the same entity is reachable through several
+         * heap qwords (dict entries, arrays, references held by other
+         * objects), and every match used to land in the roster - the same
+         * player then drew 2-3 overlapping boxes and doubled labels
+         * ("129 m 129 m"). First occurrence wins. */
+        int dup = 0;
+        for (int j = 0; j < n; ++j)
+            if (g_stage[j].obj == g_stage[i].obj) { dup = 1; break; }
+        if (dup) continue;
         if (n != i) g_stage[n] = g_stage[i];
         n++;
     }
@@ -2668,6 +2683,11 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             int n = 0;
             for (int i = 0; i < limit; i++) {
                 if (!g_stage[i].obj) continue;
+                /* Same dedupe as the full scan: one roster row per entity. */
+                int dup = 0;
+                for (int j = 0; j < n; ++j)
+                    if (g_stage[j].obj == g_stage[i].obj) { dup = 1; break; }
+                if (dup) continue;
                 if (n != i) g_stage[n] = g_stage[i];
                 n++;
             }
@@ -8386,7 +8406,7 @@ void game_extrapolate(RR_PLAYER* players, int count, unsigned long now_ms) {
         RR_PLAYER* p = &players[i];
         if (!p->valid || !p->vel_at) continue;
         uint32_t age = (uint32_t)(now_ms - p->vel_at);
-        if (age > 150u) age = 150u;
+        if (age > 100u) age = 100u;
         if (age <= p->extrap_ms) continue;
         float dt = (float)(age - p->extrap_ms) / 1000.0f;
         p->extrap_ms = age;
