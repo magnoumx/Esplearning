@@ -1047,6 +1047,12 @@ int gpu_present(void) {
      */
     HRESULT hr = g_swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
     if (FAILED(hr)) return 0;
+    /* A composition swap chain does not reach the screen through Present()
+     * alone: the DComp visual only publishes new content when the device
+     * commits. gpu_init committed exactly once, so the flip queue never
+     * drained - every later Present failed (DO_NOT_WAIT), the retry storm
+     * pinned a core, and the user saw a frozen or empty overlay. */
+    if (g_dcomp) g_dcomp->Commit();
     InterlockedExchange(&g_frame_granted, 0);
     return 1;
 }

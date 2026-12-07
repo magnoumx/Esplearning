@@ -89,7 +89,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
 
             /* Scale with distance, but start large: the name is the thing the
              * eye needs first, so far contacts still read. */
-            float sz = p->dist > 45.0f ? 12.0f : p->dist > 20.0f ? 13.5f : 15.0f;
+            float sz = p->dist > 45.0f ? 14.0f : p->dist > 20.0f ? 15.0f : 16.0f;
             gpu_font(sz);
             float tw = r_text_width(who);
             float th = sz + 3.0f;
@@ -132,10 +132,11 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
     if (b->show_distance && p->dist >= 1.0f) {
         char dbuf[12];
         snprintf(dbuf, sizeof dbuf, "%.0fm", p->dist);
-        gpu_font(11.5f);
+        /* Spec: 12 px distance text, muted so the name keeps the hierarchy. */
+        gpu_font(12.0f);
         float dw = r_text_width(dbuf);
         float dx2 = fx;
-        float dy2 = label_place(fx, by + bh + 3.0f, dw, 12.0f, &dx2);
+        float dy2 = label_place(fx, by + bh + 3.0f, dw, 13.0f, &dx2);
         r_text(dx2, dy2, dbuf, style_slot(8), RT_CENTER | RT_OUTLINE);
     }
     if (p->hidden_in_object) {

@@ -26,7 +26,7 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-009 | Config round-trip | `menu_bridge.h`, `menu_webview.cpp` | INTEGRATION | VERIFIED_INTEGRATION | `--selftest` config checks, 39 PASS |
 | C-010 | Vehicle/loot glyph switches | `rr_draw.c:192`, `render/rr_loot.c` | INTEGRATION | PARTIAL | digests moved (160→270, 20→30) and demo capture shows glyphs; **no live game check** |
 | C-011 | WebView2 state/ack | `menu_webview.cpp` | — | NOT_TESTED | no automated test yet (Phase 06) |
-| C-012 | Snapshot publication (double buffer) | `rr_esp.c:1115-1124` | — | NOT_TESTED | counters exist; no stale/mixed test yet (Phase 02) |
+| C-012 | Snapshot publication (double buffer) | `rr_esp.c:1115-1124`, `rr_game.c` snapshot_read/publish_cache | — | PARTIAL | 2026-12-07: roster-generation race fixed (gen captured before row copy, stale-only rejection); gen-filter harness PASS (3 cases); batched transform reads added (NaN-poisoned fallback); 2026-12-07 (live): v1.3.0 roster populates via object-scan fallback — status.log `characters=105→232, camera=model` (overlay s82f353, game pid 28132); on-screen box/marker render still owner-unconfirmed — 2026-12-07: paint n=48 cam=1 live, present DComp-Commit fixed, ESP master toggle must be ON |
 | C-013 | Thread safety of counters/config | `rr_esp.c`, `menu_webview.cpp` | — | SUSPECTED | `ISSUES.md` I-002/I-003 |
 | C-014 | Driver / mapper | `3_src_driver`, `4_src_mapper` | — | NOT_TESTED | review-only, never executed |
 | C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |

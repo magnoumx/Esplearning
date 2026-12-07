@@ -1,7 +1,8 @@
 /* rr_paths.c - data directory resolution. See rr_paths.h. */
 #include <windows.h>
+#include <sddl.h>
+#include <aclapi.h>
 #include <stdio.h>
-#include <string.h>
 #include "rr_paths.h"
 
 /* Logs are append-only and unbounded: a long session wrote several megabytes of
@@ -23,10 +24,41 @@ static void rotate_log(const char* path) {
     MoveFileA(path, old);
 }
 
+/* Explicit DACL for the shared data directory: Administrators and SYSTEM
+ * full, Users read+execute only. Without this the directory inherits C:\'s
+ * ACL (BUILTIN\Users:RX, Authenticated Users:Modify on this host), so any
+ * local user could rewrite swap.bat / install_attempts.txt / key.dpapi that
+ * the elevated loader later consumes (I-031/AUD-05). */
+static const wchar_t* kDataDirSddl =
+    L"D:P(A;OICI;GA;;;BA)(A;OICI;GA;;;SY)(A;OICI;GR;;;BU)";
+
+static int apply_dir_acl(const char* path) {
+    PSECURITY_DESCRIPTOR sd = NULL;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            kDataDirSddl, SDDL_REVISION_1, &sd, NULL))
+        return 0;
+    PACL dacl = NULL;
+    BOOL present = FALSE, defaulted = FALSE;
+    int ok = GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) &&
+             present && dacl &&
+             SetNamedSecurityInfoA((LPSTR)path, SE_FILE_OBJECT,
+                                   DACL_SECURITY_INFORMATION |
+                                   PROTECTED_DACL_SECURITY_INFORMATION,
+                                   NULL, NULL, dacl, NULL);
+    LocalFree(sd);
+    return ok ? 1 : 0;
+}
+
 static int ensure_dir(const char* path) {
     DWORD attr = GetFileAttributesA(path);
     if (attr != INVALID_FILE_ATTRIBUTES) return (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    return CreateDirectoryA(path, NULL) != 0;
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            kDataDirSddl, SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL))
+        return 0;
+    int created = CreateDirectoryA(path, &sa) != 0;
+    LocalFree(sa.lpSecurityDescriptor);
+    return created;
 }
 
 static void exe_dir(char* out, size_t n) {
@@ -41,10 +73,13 @@ static void exe_dir(char* out, size_t n) {
 int rr_home_dir(char* out, size_t n) {
     if (!out || n < 8) return 0;
     /* Preferred: a real folder on the system drive, so the key and the settings
-     * survive the temp folder the overlay itself runs from.
+     * survive the temp folder the overlay itself runs from. Created with (or,
+     * on upgrade, re-ACLed to) the restrictive DACL above; if the ACL cannot
+     * be enforced the fixed dir is rejected rather than left user-writable
+     * while the elevated loader consumes files from it (I-031/AUD-05).
      */
     const char* fixed = "C:\\Nexus";
-    if (ensure_dir(fixed)) {
+    if (ensure_dir(fixed) && apply_dir_acl(fixed)) {
         strncpy_s(out, n, fixed, _TRUNCATE);
         return 1;
     }

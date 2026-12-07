@@ -48,7 +48,10 @@ if not exist "..\2_src_port\icons" ( echo [ERROR] icon pack missing - run tools\
 tar -a -c -f payload\icons.zip -C "..\2_src_port\icons" . || goto fail
 pack_payload.exe payload\icons.zip           payload\icons.enc   || goto fail
 
-set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc"
+REM NEXUS_ALLOW_UNSIGNED=1: the deployed auth backend does not sign replies yet
+REM (I-030 transition). Accepted replies print a warning, never silent. Flip
+REM to 0 once the Worker P-256 key is pinned (owner decision pending).
+set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc /DNEXUS_ALLOW_UNSIGNED=1"
 set "LIBS=shell32.lib user32.lib advapi32.lib winhttp.lib"
 
 echo [3/4] compile

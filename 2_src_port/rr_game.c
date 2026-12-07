@@ -32,6 +32,7 @@
 #include "robrun_sdk_offsets.h"
 #include "rr_cham_model.h"
 #include "rr_rig_map.h"
+#include "rr_spawn.h"
 
 /* Discovery timing log, written beside the overlay. Kept small and only at
  * stage boundaries so a cold start can be timed without guessing. */
@@ -133,6 +134,13 @@ extern int g_hit_slice_count;
 
 static uint64_t g_name_lo = 0x13800000000ULL, g_name_hi = 0x13A00000000ULL;
 static uint64_t g_inst_lo = 0x13A00000000ULL, g_inst_hi = 0x13E00000000ULL;
+/* Consecutive find_world_instance failures. After enough misses the
+ * world chain is presumed broken for this build (v1.3.0 moved the game
+ * root) and the reader falls back to object scanning instead of
+ * waiting forever on a roster that never arrives. */
+static volatile LONG g_world_misses;
+static volatile LONG g_entry_ever_ok;   /* entry chain worked at least once */
+static LONG g_inst_scan_count;   /* worker diagnostics: fallback scan passes */
 
 static uint64_t g_module = 0;
 static uint32_t g_module_size = 0;
@@ -1911,6 +1919,18 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
             c->hidden_in_object=1;c->hidden_pos=hidden.pos;c->hidden_anchor=hidden.anchor;
         }
     }
+    /* The object scan also matches class-reference array slots (static
+     * metadata whose qword equals the class pointer). Those survive the
+     * header checks above because their +0x58 slot holds a metadata pointer
+     * in the valid range. A real character's transform points at an object
+     * whose class name mentions Transform; require that unless hidden. */
+    if (PL(c->tr) && !c->hidden_in_object) {
+        char tn[64] = {0};
+        if (!u_class_name(rr_u64(c->tr), tn, sizeof tn) ||
+            (!strstr(tn, "Transform") && !strstr(tn, "transform"))) {
+            c->tr = 0;
+        }
+    }
     if (!PL(c->tr) && !c->hidden_in_object) { c->obj = 0; return; }
 
     uint64_t data = rr_u64(p + RR_OFF_CHAR_DATA);
@@ -2323,13 +2343,60 @@ static DWORD WINAPI char_scan_thread(LPVOID param) {
             uint64_t v;
             memcpy(&v, buf + i, 8);
             if (v != g_k_char) continue;
+            /* The exact compare only matches the resolved class pointer.
+             * Instances can hold runtime copies of the class (allocated and
+             * freed per scene), so also accept a qword whose target is an
+             * object of that class name. One string read per exact match is
+             * cheap; the name read is what catches the copies. */
             uint64_t p = a + i;
-            if (!PL(rr_u64(p))) continue;
-            LONG idx = InterlockedIncrement(&g_scan_idx) - 1;   /* shared across regions */
-            if (idx < RR_MAX_PLAYERS) fill_entry(&g_stage[idx], p, 0);
+            if (PL(rr_u64(p))) {
+                LONG idx = InterlockedIncrement(&g_scan_idx) - 1;   /* shared across regions */
+                if (idx < RR_MAX_PLAYERS) fill_entry(&g_stage[idx], p, 0);
+            }
         }
     }
     return 0;
+}
+
+/* Name-based object scan: for each aligned qword that looks like a heap
+ * pointer, read the class name of its target and compare with the wanted
+ * class. This is the only scan that finds instances whose class word is a
+ * runtime copy (v1.3.0 keeps re-allocating class objects), and it is the
+ * same match rule the world sweep uses. */
+static int name_scan_region(uint64_t lo, uint64_t hi, const char* want) {
+    static __declspec(thread) uint8_t buf[0x10000];
+    int found = 0;
+    size_t wl = strlen(want);
+    for (uint64_t a = lo; a < hi; a += sizeof(buf)) {
+        LONG deadline = InterlockedCompareExchange(&g_scan_deadline, 0, 0);
+        if (deadline && (DWORD)GetTickCount() >= (DWORD)deadline) return found;
+        size_t n = (size_t)((hi - a) < sizeof(buf) ? (hi - a) : sizeof(buf));
+        n &= ~(size_t)7;
+        if (n < 8) break;
+        if (!rr_read(a, buf, n)) break;
+        for (size_t i = 0; i + 8 <= n; i += 8) {
+            uint64_t v;
+            memcpy(&v, buf + i, 8);
+            if (!PL(v) || (v & 7)) continue;
+            /* v might be an object: [v] = class, [class+U_CLASS_NAME] = "..." */
+            uint64_t cls = rr_u64(v);
+            if (!PL(cls)) continue;
+            uint64_t np = rr_u64(cls + U_CLASS_NAME);
+            if (!PL(np)) continue;
+            char kn[48] = {0};
+            if (!rr_cstr(np, kn, sizeof kn)) continue;
+            if (strncmp(kn, want, wl) != 0) continue;
+            /* The qword's address is the object start. */
+            uint64_t p = a + i;
+            if (!PL(rr_u64(p))) continue;
+            fill_entry(&g_stage[0], p, 0);   /* template validate */
+            if (!PL(g_stage[0].obj)) continue;
+            LONG idx = InterlockedIncrement(&g_scan_idx) - 1;
+            if (idx < RR_MAX_PLAYERS) g_stage[idx] = g_stage[0];
+            ++found;
+        }
+    }
+    return found;
 }
 
 static int scan_window(uint64_t lo, uint64_t hi) {
@@ -2393,14 +2460,23 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
         if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
         return 0;
     }
-    if (g_k_world) return 0; /* wait for the current world's roster */
+    if (g_k_world && !g_entry_ever_ok &&
+        InterlockedCompareExchange(&g_world_misses, 0, 0) < 6)
+        return 0; /* wait for the current world's roster */
+    /* World chain broken for this build (see g_world_misses): scan
+     * objects directly so the roster still populates. */
     /* Authoritative path: the game's own roster dictionary. Object scanning is
      * only the fallback - it also finds pre-allocated, not-spawned characters,
      * which show up as markers on people who are not in the world. */
     int total = 0;
     if (g_nregions > 0) {
+        InterlockedIncrement(&g_inst_scan_count);
         int start = (int)((DWORD)InterlockedCompareExchange(&g_region_cursor, 0, 0) % (DWORD)g_nregions);
-        DWORD deadline = GetTickCount() + SCAN_BUDGET_MS;
+        /* Broken-world fallback needs real coverage: 3 s touches a fraction of
+         * the multi-GB heap and the cursor takes hours to come around. The
+         * normal path keeps the short budget because the dictionary read is
+         * cheap and does not scan at all. */
+        DWORD deadline = GetTickCount() + (g_world_misses >= 6 ? 20000 : SCAN_BUDGET_MS);
         InterlockedExchange(&g_scan_deadline, (LONG)deadline);
         for (int k = 0; k < g_nregions; k++) {
             int i = (start + k) % g_nregions;
@@ -2443,6 +2519,7 @@ static DWORD WINAPI scan_worker(LPVOID p) {
     DWORD last_markers_scan = GetTickCount() - 2000;
     DWORD last_hide_scan = GetTickCount() - 10000;
     DWORD last_entry_scan = GetTickCount() - 8000;
+    int entry_fail_count = 0;
     DWORD last_entry_success = 0;
     int entry_seen = 0;
     for (;;) {
@@ -2459,9 +2536,28 @@ static DWORD WINAPI scan_worker(LPVOID p) {
         /* Without a world anchor the fallback scan cannot produce a roster, so
          * run it periodically instead of on every pass: the entry_roots check
          * above must stay the fast path that notices a loading match. */
-        int full = (now - last_full >= 40000) || (PL(g_world) && g_ncache == 0);
+        /* A periodic full pass only while a world anchor exists or the
+         * roster is empty: with a broken world chain (v1.3.0) a populated
+         * roster is refreshed by the fast path below (the regions that hold
+         * the found instances), so a 20 s heap sweep every 40 s would burn a
+         * core forever for contacts the fast path already tracks. */
+        int full = (now - last_full >= 40000 && (PL(g_world) || g_ncache == 0)) ||
+                   (PL(g_world) && g_ncache == 0);
+        /* A full pass that produced nothing must not repeat every worker
+         * cycle: with a stale world anchor and an empty roster the second arm
+         * above armed `full` unconditionally, so the worker ran a 20 s
+         * 8-thread heap sweep back to back (Sleep(250) between) — ~one full
+         * core continuously, which the game felt as lag after every scene
+         * change. Back off 5 s after an empty result; the 4 s world retry
+         * and the 30 s entry_roots cadence still drive discovery. */
+        static DWORD last_empty_full;
+        if (full && last_empty_full && now - last_empty_full < 5000) full = 0;
 
-        if (now - last_entry_scan >= 8000) {
+        /* Back off a repeatedly failing entry chain: on builds where
+         * UnityEntry never resolves (v1.3.0), an 8 s cadence burned ~80 s
+         * of every worker cycle on class scans that always fail, delaying
+         * the fallback by many minutes. */
+        if (now - last_entry_scan >= (entry_seen ? 8000 : (entry_fail_count >= 5 ? 120000 : 30000))) {
             ENTRY_ROOTS roots;
             last_entry_scan = now;
             if (entry_roots(&roots)) {
@@ -2486,6 +2582,10 @@ static DWORD WINAPI scan_worker(LPVOID p) {
                 InterlockedExchange64((volatile LONG64*)&g_battle, (LONG64)roots.battle);
                 InterlockedExchange64((volatile LONG64*)&g_battle_model,(LONG64)roots.battle_model);
                 if (roots.camera) g_cam_obj = roots.camera;
+                entry_fail_count = 0;
+                InterlockedExchange(&g_entry_ever_ok, 1);
+            } else {
+                ++entry_fail_count;
             }
         }
 
@@ -2539,14 +2639,24 @@ static DWORD WINAPI scan_worker(LPVOID p) {
              */
             g_world = find_world_instance();
             if (!PL(g_world) && PL(was)) g_world = was;
-            last_full = GetTickCount();
-            full = 0;
+            /* Cancel the full pass only while the world chain still has a
+             * chance. Unconditionally refreshing last_full here (the first
+             * version of this guard) made now-last_full stay under 40 s, so
+             * the full branch never armed and the fallback never scanned.
+             * When the pass is kept, leave last_full alone so the branch
+             * below sees it due. */
+            LONG wm_now = InterlockedCompareExchange(&g_world_misses, 0, 0);
+            if (wm_now < 6 && !InterlockedCompareExchange(&g_entry_ever_ok, 0, 0)) {
+                last_full = GetTickCount();
+                full = 0;
+            }
         }
 
         if (full) {
             last_full = now;
             find_heap_regions();                 /* VAD walk + all regions */
             instance_scan(0, 0);
+            if (g_ncache == 0) last_empty_full = GetTickCount();
         } else if (g_ninst_regions > 0) {
             /* Fast path: only the regions that held instances last time. */
             g_scan_idx = 0;
@@ -2647,10 +2757,11 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             camera_state = camera_near_local(g_cam_obj);
             if (camera_state == 1) runtime_save();
         }
-        char msg[288];
+        char msg[320];
         snprintf(msg, sizeof(msg),
                  "characters=%d camera=%s ex=%ld markers=%d loot=%d/%d veh=%d "
-                 "wm=%d/%d/%d/%d fr=%u/%u/%u/%u pose=%d/%d/%d/%d [%s]",
+                 "wm=%d/%d/%d/%d fr=%u/%u/%u/%u pose=%d/%d/%d/%d "
+                 "wmiss=%ld isc=%d cur=%d [%s]",
                  g_ncache, camera_state == 1 ? "model" : "local",
                  (long)InterlockedCompareExchange(&g_ex_count, 0, 0),
                  g_nworld_markers, g_nloot[0], g_nloot[1], g_ncache,
@@ -2659,6 +2770,9 @@ static DWORD WINAPI scan_worker(LPVOID p) {
                  rr_frame_timing(3),
                  /* fresh / reused / rig changes / oldest reuse, milliseconds */
                  rr_pose_stat(0), rr_pose_stat(1), rr_pose_stat(2), rr_pose_stat(3),
+                 (long)InterlockedCompareExchange((volatile LONG*)&g_world_misses, 0, 0),
+                 (int)InterlockedCompareExchange(&g_inst_scan_count, 0, 0),
+                 (int)(g_nregions > 0 ? (DWORD)InterlockedCompareExchange(&g_region_cursor, 0, 0) % (DWORD)g_nregions : -1),
                  g_dbg);
         set_status("%s", msg);
     }
@@ -2923,6 +3037,26 @@ static uint64_t resolve_world_class(void) {
              * one referenced by an instance is the class the game is using.
              */
             if (class_referenced(g_cands[i])) score += 8;
+            /* Strongest signal of a real Il2CppClass: a readable FieldInfo
+             * array at +0x80 (0x20-stride entries whose name pointers resolve
+             * to printable strings). Stray name-carrying objects from a heap
+             * copy of the metadata score high on the checks above but never
+             * have this, which is how a wrong class got picked after the
+             * v1.3.0 update. */
+            {
+                uint64_t flds = rr_u64(g_cands[i] + 0x80);
+                if (PL(flds)) {
+                    int good = 0;
+                    for (int f = 0; f < 6; ++f) {
+                        uint64_t np = rr_u64(flds + (uint64_t)f * 0x20);
+                        char fb[24] = {0};
+                        if (PL(np) && rr_cstr(np, fb, sizeof fb) && fb[0] >= 0x20 &&
+                            (unsigned char)fb[0] <= 0x7E)
+                            ++good;
+                    }
+                    if (good >= 4) score += 16;
+                }
+            }
             if (score > best_score) { best_score = score; best = i; }
         }
         if (best >= 0) {
@@ -3057,6 +3191,7 @@ static uint64_t world_scan_range(uint64_t lo, uint64_t hi) {
         uint64_t a0 = (rlo > lo ? rlo : lo) & ~(uint64_t)7;
         uint64_t a1 = rhi < hi ? rhi : hi;
         for (uint64_t a = a0; a < a1; a += sizeof(buf)) {
+            if ((DWORD)GetTickCount() > g_world_scan_deadline) return best;
             size_t sz = (size_t)((a1 - a) < sizeof(buf) ? (a1 - a) : sizeof(buf));
             if (!rr_read(a, buf, sz)) continue;
             for (size_t i = 0; i + 8 <= sz; i += 8) {
@@ -3084,13 +3219,104 @@ static uint64_t world_scan_range(uint64_t lo, uint64_t hi) {
     return best_local ? best : 0;
 }
 
+/* Parallel world sweep: the single-threaded pass covered a fraction of the
+ * multi-GB heap per 20 s budget, which is what made warmup take minutes
+ * after every game restart. Workers pull regions from an atomic index and
+ * each returns its own best candidate; the merge below prefers a world
+ * whose roster contains the local player, then the largest live roster.
+ */
+typedef struct {
+    volatile LONG next_region;   /* atomic region index */
+    int nregions;
+    const RR_HEAP* regions;
+    DWORD deadline;              /* absolute GetTickCount cutoff */
+    uint64_t k_world;
+    uint64_t k_char;
+    uint64_t module_base, module_end;
+    uint64_t best;               /* per-worker best candidate */
+    int best_local, best_n;
+    LONG regions_done;           /* for cursor bookkeeping */
+    int last_region;
+} WORLD_SWEEP_CTX;
+
+static int world_candidate_ok(uint64_t w, uint64_t k_char,
+                               int* out_local, int* out_n) {
+    uint64_t dict = rr_u64(w + RR_OFF_WEM_BATTLE_CHARS);
+    if (!dict_looks_valid(dict)) return 0;
+    int n = 0, stride = 0, live = 0, has_local = 0;
+    uint64_t entries = 0;
+    if (!u_dict(dict, &n, &entries, &stride) || n > 4096 || stride != 0x18) return 0;
+    for (int k = 0; k < n; ++k) {
+        uint64_t obj = rr_u64(entries + (uint64_t)k * stride + 0x10);
+        if (!PL(obj) || rr_u64(obj) != k_char) continue;
+        ++live;
+        if (PL(rr_u64(obj + RR_OFF_CHAR_PBM))) has_local = 1;
+    }
+    *out_local = has_local;
+    *out_n = live;
+    return live > 0;
+}
+
+static DWORD WINAPI world_sweep_thread(LPVOID p) {
+    WORLD_SWEEP_CTX* c = (WORLD_SWEEP_CTX*)p;
+    uint8_t buf[0x10000];
+    for (;;) {
+        int r = InterlockedIncrement(&c->next_region) - 1;
+        if (r >= c->nregions) break;
+        if ((DWORD)GetTickCount() > c->deadline) break;
+        const RR_HEAP* rg = &c->regions[r];
+        if (rg->size < 0x10000) continue;
+        if (rg->base >= c->module_base && rg->base < c->module_end) continue;
+        /* Per-region slice so one huge region cannot eat the whole pass. */
+        DWORD regionDeadline = GetTickCount() + 600;
+        for (uint64_t o = 0; o < rg->size; o += sizeof(buf)) {
+            if ((DWORD)GetTickCount() > regionDeadline ||
+                (DWORD)GetTickCount() > c->deadline) break;
+            size_t n = (size_t)((rg->size - o) < sizeof(buf) ? (rg->size - o) : sizeof(buf));
+            if (!rr_read(rg->base + o, buf, n)) break;
+            for (size_t i = 0; i + 8 <= n; i += 8) {
+                uint64_t kk;
+                memcpy(&kk, buf + i, 8);
+                if (!PL(kk)) continue;
+                /* Exact class compare first (the common case); the resolved
+                 * class can be a freed runtime copy, so a qword that fails it
+                 * still gets the name test before being rejected - the same
+                 * tolerance the old serial sweep had. */
+                if (kk != c->k_world) {
+                    uint64_t np5 = rr_u64(kk + U_CLASS_NAME);
+                    if (!PL(np5)) continue;
+                    char kn[40] = {0};
+                    if (!rr_cstr(np5, kn, sizeof kn)) continue;
+                    if (strcmp(kn, "WorldEntitiesModel") != 0) continue;
+                }
+                uint64_t w = rg->base + o + i;
+                int loc = 0, live = 0;
+                if (!world_candidate_ok(w, c->k_char, &loc, &live)) continue;
+                if (loc > c->best_local || (loc == c->best_local && live > c->best_n)) {
+                    c->best_local = loc; c->best_n = live; c->best = w;
+                }
+            }
+        }
+        InterlockedIncrement(&c->regions_done);
+        c->last_region = r;
+    }
+    return 0;
+}
+
 /* Choose a validated world candidate using its roster size.
  * Search near the previous address first because scene replacements may be
  * allocated nearby; fall back to committed regions if the local search fails.
  * This is a discovery heuristic, not proof that a candidate is active.
  */
 static uint64_t find_world_instance(void) {
-    if (!g_k_world) return 0;
+    if (!g_k_world) {
+        /* The class resolving to zero is itself a broken-chain data point:
+         * game_reattach_reset clears it on transient visibility failures and
+         * this exit previously did not count, which kept the fallback gate
+         * closed indefinitely. */
+        InterlockedIncrement(&g_world_misses);
+        return 0;
+    }
     /* Only trust the saved address when it came from this same process: after
      * a game restart it is a stale pointer into a dead heap and the window
      * sweep would be wasted work. */
@@ -3111,74 +3337,53 @@ static uint64_t find_world_instance(void) {
      * instances; matching the object's own class name does not. The cursor is
      * needed because a 3 s budget cannot cover a multi-GB heap in one pass.
      */
-    g_world_scan_deadline = GetTickCount() + 20000;
-    if (g_nregions <= 0) return 0;
+    /* A broken chain (many misses) does not deserve a 20 s sweep on every
+     * cycle: cap it so the object-scan fallback gets the time instead. */
+    g_world_scan_deadline = GetTickCount() +
+        (InterlockedCompareExchange(&g_world_misses, 0, 0) >= 6 ? 2000 : 20000);
+    if (g_nregions <= 0) { InterlockedIncrement(&g_world_misses); return 0; }
     static LONG sweeps;
     if (InterlockedIncrement(&sweeps) <= 8)
         dlog("world_sweep start regs=%d cur=%ld", g_nregions,
              (long)InterlockedCompareExchange(&g_world_cursor, 0, 0));
-    int start = (int)((DWORD)InterlockedCompareExchange(&g_world_cursor, 0, 0)
-                      % (DWORD)g_nregions);
-    static uint8_t wbuf[0x10000];
-    for (int k = 0; k < g_nregions; k++) {
-        if ((DWORD)GetTickCount() > g_world_scan_deadline) {
-            static LONG slow;
-            if (InterlockedIncrement(&slow) <= 3)
-                dlog("world_sweep budget k=%d/%d", k, g_nregions);
-            InterlockedExchange(&g_world_cursor, (LONG)((start + k) % g_nregions));
-            return 0;
-        }
-        int r = (start + k) % g_nregions;
-        /* Per-region slice: one huge region must not eat the whole pass, or the
-         * cursor never advances past it.
-         */
-        DWORD regionDeadline = GetTickCount() + 120;
-        const RR_HEAP* rg = &g_regions[r];
-        /* Worlds live in general heap, never in a module image or a tiny pool. */
-        if (rg->size < 0x10000) continue;
-        if (rg->base >= g_module && rg->base < g_module + (uint64_t)g_module_size) continue;
-        for (uint64_t o = 0; o < rg->size; o += sizeof(wbuf)) {
-            size_t n = (size_t)((rg->size - o) < sizeof(wbuf) ? (rg->size - o) : sizeof(wbuf));
-            if (!rr_read(rg->base + o, wbuf, n)) break;
-            for (size_t i = 0; i + 8 <= n; i += 8) {
-                if ((DWORD)GetTickCount() > regionDeadline) break;
-                uint64_t kk;
-                memcpy(&kk, wbuf + i, 8);
-                if (!PL(kk)) continue;
-                /* Class objects live on the heap, but the name they point at is an
-                 * interned string inside the module. That one test rejects almost
-                 * every qword before any string compare. */
-                /* No module gate on the name pointer: some builds place the
-                 * interned name outside the image, and the gate then rejected
-                 * everything. The string compare is the real test. */
-                uint64_t np5 = rr_u64(kk + U_CLASS_NAME);
-                if (!PL(np5)) continue;
-                char kn[40] = {0};
-                if (!rr_cstr(np5, kn, sizeof(kn))) continue;
-                if (strcmp(kn, "WorldEntitiesModel") != 0) continue;
-                /* The matched qword is the object's class pointer, so the
-                 * object begins there, not at the following slot. */
-                uint64_t w2 = rg->base + o + i;
-                /* Require a live roster: a torn-down world still matches the name
-                 * but has a null array, and returning it stalls the reader. */
-                uint64_t arr = 0;
-                int cnt = 0;
-                if (!roster_live(w2, &arr, &cnt)) continue;
-                /* Adopt the instance's own class word: the resolved class is a
-                 * freed copy, so leaving it set makes every later compare fail.
-                 */
-                g_k_world = rr_u64(w2);
-                static LONG once3;
-                if (InterlockedCompareExchange(&once3, 1, 0) == 0)
-                    dlog("world_by_name w=0x%llX arr=0x%llX n=%d k=0x%llX",
-                         (unsigned long long)w2, (unsigned long long)arr, cnt,
-                         (unsigned long long)g_k_world);
-                InterlockedExchange(&g_world_cursor, 0);
-                return w2;
-            }
-        }
+    /* Parallel pass: workers share the region list through an atomic index.
+     * The old serial loop spent its 20 s budget on a handful of regions; with
+     * SCAN_THREADS workers the same budget covers the heap ~8x faster, which
+     * is what turns a multi-minute warmup into a single pass. */
+    WORLD_SWEEP_CTX c;
+    memset(&c, 0, sizeof c);
+    c.next_region = (LONG)(DWORD)InterlockedCompareExchange(&g_world_cursor, 0, 0);
+    c.nregions = g_nregions;
+    c.regions = g_regions;
+    c.deadline = g_world_scan_deadline;
+    c.k_world = g_k_world;
+    c.k_char = g_k_char;
+    c.module_base = g_module;
+    c.module_end = g_module + (uint64_t)g_module_size;
+    HANDLE th[SCAN_THREADS];
+    int started = 0;
+    for (int i = 0; i < SCAN_THREADS; i++) {
+        th[i] = rr_thread_start(world_sweep_thread, &c);
+        if (th[i]) ++started;
+    }
+    if (!started) world_sweep_thread(&c);   /* degraded single-thread path */
+    for (int i = 0; i < SCAN_THREADS; i++)
+        if (th[i]) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+    if (PL(c.best)) {
+        /* Adopt the instance's own class word: the resolved class is a freed
+         * copy, so leaving it set makes every later compare fail. */
+        g_k_world = rr_u64(c.best);
+        static LONG once3;
+        if (InterlockedCompareExchange(&once3, 1, 0) == 0)
+            dlog("world_by_name w=0x%llX local=%d n=%d k=0x%llX",
+                 (unsigned long long)c.best, c.best_local, c.best_n,
+                 (unsigned long long)g_k_world);
+        InterlockedExchange(&g_world_cursor, 0);
+        InterlockedExchange(&g_world_misses, 0);
+        return c.best;
     }
     InterlockedExchange(&g_world_cursor, 0);
+    InterlockedIncrement(&g_world_misses);
     dlog("world_sweep done none");
     return 0;
 }
@@ -4424,7 +4629,12 @@ static void cache_vehicles(void) {
         int used = 0;
         if (!rr_ok() || (dict && (!PL(dict) || !rr_read(dict + U_DICT_COUNT, &used, 4) || used < 0 || used > 4096))) failed = 1;
         int n = 0, stride = 0; uint64_t entries = 0;
-        if (!failed && used && (!u_dict(dict, &n, &entries, &stride) || stride != 0x18 || n != used)) failed = 1;
+        /* Tolerate a concurrent dict mutation: the game spawns and
+         * despawns vehicles between the count read and the entry parse,
+         * and the old `n != used` rejection dropped the WHOLE vehicle kind
+         * for that pass ("not all cars are in ESP"). u_dict's own bounds
+         * checks are the safety net; trust its entry count. */
+        if (!failed && used && (!u_dict(dict, &n, &entries, &stride) || stride != 0x18)) failed = 1;
         for (int i = 0; !failed && i < n && count < RR_MAX_VEHICLES; ++i) {
             uint8_t entry[0x18], head[(RR_OFF_CAR_ID > RR_OFF_HELI_ID ? RR_OFF_CAR_ID : RR_OFF_HELI_ID) + 4];
             int32_t key, id; uint64_t obj, k;
@@ -4707,10 +4917,26 @@ extern void rr_int_log(const char* fmt, ...);
 
 /* Refresh only the displayed pose just before painting; keep the snapshot's
  * validated lens and leave the aim worker on its coherent snapshot. */
+static int read_camera_from_local(RR_CAMERA* cam);   /* local-eye fallback, defined below */
+
 int game_refresh_render_camera(RR_CAMERA* cam) {
     uint64_t model = g_cam_obj, world = g_world;
     uint8_t buf[0x50];
-    if (!cam || !cam->valid || cam->model_source != model || !PL(model) || !PL(world) ||
+    if (!cam || !cam->valid) return 0;
+    /* The local-eye fallback camera (model_source == 0) must refresh too:
+     * read_camera_from_local builds it from the local player's transform
+     * and look model, and without a paint-time refresh the overlay kept
+     * projecting with the snapshot's camera while the mouse turned -
+     * every marker slid across the screen with the view ("ESP moves
+     * when I move the mouse"). */
+    if (cam->model_source == 0) {
+        RR_CAMERA next = *cam;
+        /* Reuse the same construction as the snapshot path so the two
+         * cameras stay interchangeable. */
+        if (read_camera_from_local(&next)) { *cam = next; return 1; }
+        return 0;
+    }
+    if (cam->model_source != model || !PL(model) || !PL(world) ||
         !rr_read(model + RR_OFF_CAM_POS, buf, sizeof(buf))) return 0;
     RR_CAMERA next = *cam;
     memcpy(&next.pos, buf, sizeof(RR_V3));
@@ -4725,11 +4951,18 @@ int game_refresh_render_camera(RR_CAMERA* cam) {
     float fu = next.fwd.x*next.up.x + next.fwd.y*next.up.y + next.fwd.z*next.up.z;
     float ru = next.right.x*next.up.x + next.right.y*next.up.y + next.right.z*next.up.z;
     float dx = next.pos.x-cam->pos.x, dy = next.pos.y-cam->pos.y, dz = next.pos.z-cam->pos.z;
+    /* The old 10 m-per-refresh jump clamp rejected legitimate fast motion
+     * (a sprinting vehicle or a teleport-scale game event covers >10 m
+     * between frames), and each rejection painted one more frame with a
+     * stale camera while entities stayed fresh — markers smeared across the
+     * screen during fast turns ("ESP moves when I move the mouse"). The
+     * clamp now only guards against garbage reads (1 km/s equivalent), not
+     * gameplay motion; a rejected read still keeps the last good camera. */
     if (!isfinite(next.pos.x) || !isfinite(next.pos.y) || !isfinite(next.pos.z) ||
         !isfinite(fl) || !isfinite(rl) || !isfinite(ul) ||
         fl < .81f || fl > 1.21f || rl < .81f || rl > 1.21f || ul < .81f || ul > 1.21f ||
         fabsf(fr) > .05f || fabsf(fu) > .05f || fabsf(ru) > .05f ||
-        dx*dx + dy*dy + dz*dz > 100.0f ||
+        dx*dx + dy*dy + dz*dz > 1000000.0f ||
         model != g_cam_obj || world != g_world) return 0;
     *cam = next;
     return 1;
@@ -7103,10 +7336,11 @@ int game_init(void) {
     /* Entity counts per category are what tells a reader whether the world
      * dictionary walk is producing anything at all.
      */
-    set_status("ros=%ld wf=%ld bf=%ld st=%ld hits=%ld scan=%d w=%llx k=%llx reg=%d cam=%s "
+    set_status("ros=%ld wf=%ld bf=%ld st=%ld hits=%ld scan=%d wm=%ld w=%llx k=%llx reg=%d cam=%s "
                "markers=%d loot=%d/%d veh=%d",
                (long)g_diag_roster, (long)g_diag_wf, (long)g_diag_bf, (long)g_diag_stage,
-               (long)g_diag_hits, n, (unsigned long long)g_world,
+               (long)g_diag_hits, n, (long)InterlockedCompareExchange(&g_world_misses, 0, 0),
+               (unsigned long long)g_world,
                (unsigned long long)g_k_world, g_nregions,
                camera_near_local(g_cam_obj) == 1 ? "model" : "local",
                g_nworld_markers, g_nloot[0], g_nloot[1], g_ncache);
@@ -7377,16 +7611,21 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     static RR_HIDE_SLOT hide_slots[RR_MAX_PLAYERS];
     int nl = 0;
     if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
+    /* Capture the generation BEFORE copying rows: publish_cache stamps rows
+     * with a new generation under this same lock, so rows and the count are
+     * always consistent here. Capturing it after the copy let a concurrent
+     * publish reject every just-copied row for one frame — the roster
+     * flickered to 0 during scene churn ("0 players" + markers vanish). */
+    const unsigned roster_gen = g_roster_gen;
     int n = g_ncache < max ? g_ncache : max;
     if (n > 0) memcpy(snap, g_cache, sizeof(ENT_CACHE) * (size_t)n);
     /* The roster is published by the scan worker, which is also the thread that
      * notices a world swap. Between those two moments the cached rows still
      * point into the unloaded scene, so the generation - not the class pointer -
      * decides whether a row may be read at all. */
-    const unsigned roster_gen = g_roster_gen;
     int fresh = 0;
     for (int i = 0; i < n; ++i) {
-        if (snap[i].gen != roster_gen) continue;
+        if (snap[i].gen < roster_gen) continue;   /* stale: pre-world-swap row */
         if (fresh != i) snap[fresh] = snap[i];
         ++fresh;
     }
@@ -7438,10 +7677,47 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     party_refresh(vehicle_world, local ? local->id : 0);
 
     int written = 0;
+    /* Batch the per-entity transform reads: one driver round-trip for the
+     * whole roster instead of n serial rr_read() calls — the single largest
+     * per-frame cost with a full roster. Rows the batch missed fall back to
+     * the serial read inside the loop, so a batch failure only costs the
+     * old path, never correctness. */
+    static float fbuf[RR_MAX_PLAYERS][6];
+    static int batch_ok[RR_MAX_PLAYERS];
+    {
+        RR_RD_REQ reqs[RR_MAX_PLAYERS];
+        int nreq = 0;
+        memset(batch_ok, 0, sizeof(int) * (size_t)(n > 0 ? n : 1));
+        for (int i = 0; i < n; ++i) {
+            if (snap[i].hidden_in_object || !PL(snap[i].tr)) continue;
+            /* Poison the row: rr_read_batch leaves FAILED items' dst
+             * untouched, and a zeroed buffer would read as a valid (0,0,0)
+             * position. NaN marks "not delivered" unambiguously. */
+            for (int k = 0; k < 6; ++k) fbuf[i][k] = NAN;
+            reqs[nreq].addr = snap[i].tr + RR_OFF_CTM_X;
+            reqs[nreq].size = TR_READ_LEN;
+            reqs[nreq].dst = fbuf[i];        /* indexed by roster row, not req */
+            ++nreq;
+        }
+        if (nreq) (void)rr_read_batch(reqs, nreq);
+        /* Mark the rows the batch actually filled; the rest fall back to the
+         * serial read inside the loop. rr_read_batch only copies successful
+         * items and leaves failed dst buffers untouched, so a row is "ok"
+         * only when its bytes arrived. */
+        for (int i = 0; i < n; ++i) {
+            if (snap[i].hidden_in_object || !PL(snap[i].tr)) continue;
+            const float* v = fbuf[i];
+            if (isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]) &&
+                fabsf(v[0]) <= 500000.0f && fabsf(v[1]) <= 500000.0f && fabsf(v[2]) <= 500000.0f)
+                batch_ok[i] = 1;
+        }
+    }
     for (int i = 0; i < n && written < max; i++) {
         float f[6] = {0};
         if (snap[i].hidden_in_object) {
             f[0] = snap[i].hidden_pos.x; f[1] = snap[i].hidden_pos.y; f[2] = snap[i].hidden_pos.z;
+        } else if (batch_ok[i]) {
+            memcpy(f, fbuf[i], sizeof f);
         } else if (!rr_read(snap[i].tr + RR_OFF_CTM_X, f, TR_READ_LEN)) continue;
         if (!isfinite(f[0]) || !isfinite(f[1]) || !isfinite(f[2])) continue;
         if (fabsf(f[0]) > 500000.0f || fabsf(f[1]) > 500000.0f || fabsf(f[2]) > 500000.0f) continue;
@@ -7653,6 +7929,29 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     /* Sample the camera after entity reads so turning the view does not wait
      * behind the whole player/skeleton update. */
     int cam_ok = read_camera(&camv);
+    /* Disambiguate the local marker: fill_entry marks every character whose
+     * PlayerBattleModel slot is readable as "local" (it is a pointer check,
+     * not identity), so in a match EVERY player carried the flag and the
+     * draw path's `(local && !show_self)` filter hid them all - only cars
+     * drew. The third-person camera follows the local player, so when more
+     * than one row claims local, the one nearest the camera is the real one. */
+    if (cam_ok) {
+        int n_local = 0, best = -1;
+        float best_d = 1e30f;
+        for (int i = 0; i < written; ++i) {
+            if (!out[i].local || out[i].is_loot || out[i].is_vehicle) continue;
+            ++n_local;
+            float dx = out[i].pos.x - camv.pos.x, dy = out[i].pos.y - camv.pos.y,
+                  dz = out[i].pos.z - camv.pos.z;
+            float d = dx * dx + dy * dy + dz * dz;
+            if (d < best_d) { best_d = d; best = i; }
+        }
+        if (n_local > 1) {
+            for (int i = 0; i < written; ++i)
+                if (out[i].local && i != best) out[i].local = 0;
+            if (best >= 0) out[best].local = 1;
+        }
+    }
     if (cam) *cam = camv;
     if (cam_ok) for (int i = 0; i < written; ++i) {
         float dx = out[i].pos.x - camv.pos.x, dy = out[i].pos.y - camv.pos.y, dz = out[i].pos.z - camv.pos.z;
@@ -8044,12 +8343,22 @@ int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
      */
     if (have_clock) {
         static int64_t last_sim = -1;
+        static DWORD last_pass;
+        DWORD now = GetTickCount();
         if (after.simulated == last_sim) {
             int period = (int)InterlockedCompareExchange(&g_tick_period, 0, 0);
             /* Clock unchanged: the scene is the same, so wait one tick before
              * the next heap pass instead of polling hundreds of times a second. */
             Sleep(period > 0 && period < 100 ? period : 8);
+        } else if (count > 0 && last_pass && now - last_pass < 50) {
+            /* The scene advanced and we just read it: the renderer extrapolates
+             * from velocity between passes, so 20 Hz of full-roster heap passes
+             * is indistinguishable from 40+ Hz on screen — but back-to-back
+             * 50 ms passes were ~a full core of driver reads and memory
+             * bandwidth stolen from the game, which read as game lag. */
+            Sleep(50 - (now - last_pass));
         }
+        if (count > 0) last_pass = GetTickCount();
         last_sim = after.simulated;
     } else {
         /* No clock (menu, loading): nothing to read this pass either, so do not
@@ -8428,4 +8737,570 @@ int game_door_toggle(uint64_t world, RR_V3 local_pos, int* out_id) {
     if (!PL(req)) return 0;
     unsigned char one = 1;
     return rr_write(req + RR_OFF_OCR_IS_REQUESTED, &one, 1);
+}
+
+/* Probe state set by the CLI (--espdp/--espindex/--classfind). */
+static uint64_t g_wem_dp;
+static int g_wem_index;
+static char g_probe_class_name[128];
+
+/* ============================================================================
+ * CLI diagnostics (--espworld/--espprobe/--typescan/--mrscan/--worldprobe/
+ * --findwem/--entrydiag/--entryclass/--classfind/--classarray/--codetest/
+ * --inject=/--injecttest/--dumpmodule=). These are offline probes: they print
+ * what the discovery chain sees right now so a broken scan can be located
+ * without a debugger. They never feed the render path.
+ * ==========================================================================*/
+
+/* WEM dictionary table used by several probes: offset + label. */
+static const struct { unsigned off; const char* label; } k_wem_dicts[] = {
+    { RR_OFF_WEM_BATTLE_CHARS,  "battleCharacters" },
+    { RR_OFF_WEM_CONTAINERS,    "containers"       },
+    { RR_OFF_WEM_DOORS,         "doors"            },
+    { RR_OFF_WEM_DROPPED_LOOT,  "droppedLoot"      },
+    { RR_OFF_WEM_VEHICLE_LOOT,  "vehicleLoot"      },
+    { RR_OFF_WEM_LOOT_NODES,    "lootNodes"        },
+    { RR_OFF_WEM_STORAGES,      "storages"         },
+    { RR_OFF_WEM_PLOT_CONTAINERS,"plotContainers"  },
+    { RR_OFF_WEM_SAFE_DOORS,    "safeDoors"        },
+    { RR_OFF_WEM_LOCATION_DOORS,"locationDoors"    },
+    { RR_OFF_WEM_BUILDER_DOORS, "builderDoors"     },
+    { RR_OFF_WEM_CRYPTO_WB,     "cryptoWorkbench"  },
+    { RR_OFF_WEM_CARGO_OPEN_WB, "cargoOpenWb"      },
+    { RR_OFF_WEM_MONEY_WB,      "moneyWb"          },
+    { RR_OFF_WEM_FIRST_AID,     "firstAid"         },
+    { RR_OFF_WEM_COP_EQUIP,     "copEquip"         },
+    { RR_OFF_WEM_COP_REWARD,    "copReward"        },
+    { RR_OFF_WEM_CASH_NODES,    "cashNodes"        },
+    { RR_OFF_WEM_PLOT_LOOTS,    "plotLoots"        },
+    { RR_OFF_WEM_CARGOS,        "cargos"           },
+};
+
+/* --worldprobe: the world anchor and its dictionaries as seen right now. */
+void game_world_probe(FILE* f) {
+    if (!f) return;
+    fprintf(f, "world=0x%llX class_world=0x%llX pid=%u\n",
+            (unsigned long long)g_world, (unsigned long long)g_k_world, g_rr_pid);
+    if (!PL(g_world)) { fprintf(f, "no world anchor\n"); return; }
+    uint64_t klass = rr_u64(g_world);
+    char cn[96] = "?";
+    if (PL(klass)) u_class_name(klass, cn, sizeof cn);
+    fprintf(f, "world class='%s' matches=%d\n", cn, rr_u64(g_world) == g_k_world);
+    for (size_t s = 0; s < sizeof(k_wem_dicts) / sizeof(k_wem_dicts[0]); ++s) {
+        uint64_t dict = rr_u64(g_world + k_wem_dicts[s].off), entries = 0;
+        int n = 0, stride = 0;
+        int ok = u_dict(dict, &n, &entries, &stride);
+        fprintf(f, "  %-16s off=0x%02X dict=0x%llX ok=%d n=%d stride=0x%X\n",
+                k_wem_dicts[s].label, k_wem_dicts[s].off,
+                (unsigned long long)dict, ok, n, stride);
+    }
+}
+
+/* --mrscan: metadata-registration scan. il2cpp keeps a type-key hash table of
+ * instances at UnityPlayer+0x2230768 (see typeinfo_find); this probe lists
+ * every WorldEntitiesModel-shaped hit so a broken class resolution is visible
+ * even when the dictionary chain fails. */
+void game_mr_scan(FILE* f) {
+    if (!f) return;
+    uint64_t up = 0; uint32_t us = 0;
+    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    uint64_t root = rr_u64(up + 0x2230768ULL);
+    fprintf(f, "typeinfo root=0x%llX\n", (unsigned long long)root);
+    if (!PL(root)) return;
+    uint64_t entries = rr_u64(root);
+    uint32_t mask = rr_u32(root + 8);
+    if (!PL(entries) || mask == 0 || mask > 0x40000) { fprintf(f, "bad table\n"); return; }
+    uint64_t bytes = ((uint64_t)mask + 1) * 0x18ULL;
+    static uint8_t buf[0x10000];
+    int shown = 0;
+    for (uint64_t off = 0; off < bytes && shown < 64; off += sizeof(buf)) {
+        size_t n = (size_t)((bytes - off) < sizeof(buf) ? (bytes - off) : sizeof(buf));
+        n -= n % 0x18;
+        if (n < 0x18) break;
+        if (!rr_read(entries + off, buf, n)) continue;
+        for (size_t i = 0; i + 0x18 <= n && shown < 64; i += 0x18) {
+            uint32_t key; memcpy(&key, buf + i + 8, 4);
+            if (key == 0xFFFFFFFFu) continue;
+            uint64_t value; memcpy(&value, buf + i + 0x10, 8);
+            if (!PL(value)) continue;
+            uint64_t node = rr_u64(value + 8);
+            if (!PL(node) || node == value) continue;
+            for (int step = 0; step < 32 && PL(node) && node != value && shown < 64; ++step) {
+                uint64_t payload = rr_u64(node + 0x10);
+                if (PL(payload)) {
+                    uint64_t cls = rr_u64(payload);
+                    char cn[96] = {0};
+                    if (PL(cls)) u_class_name(cls, cn, sizeof cn);
+                    if (strstr(cn, "WorldEntitiesModel") || strstr(cn, "BattleCharacterModel")) {
+                        fprintf(f, "  hit class='%s' obj=0x%llX\n", cn, (unsigned long long)payload);
+                        ++shown;
+                    }
+                }
+                node = rr_u64(node + 8);
+            }
+        }
+    }
+    fprintf(f, "shown=%d\n", shown);
+}
+
+/* --typescan: resolve the core classes and print where each came from. */
+void game_type_scan(FILE* f) {
+    if (!f) return;
+    find_heap_regions();          /* collect_hits needs the region list */
+    static const char* names[] = {
+        "WorldEntitiesModel", "BattleCharacterModel", "CameraModel",
+        "TimeModel", "BattleAimTargetUpdater", "UnityEntry",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        uint64_t k = resolve_class(names[i]);
+        fprintf(f, "%-28s class=0x%llX (%s)\n", names[i],
+                (unsigned long long)k, g_dbg);
+    }
+    fprintf(f, "cached: k_world=0x%llX k_char=0x%llX k_cam=0x%llX\n",
+            (unsigned long long)g_k_world, (unsigned long long)g_k_char,
+            (unsigned long long)g_k_cam);
+}
+
+/* --findwem: sweep the instance range for WorldEntitiesModel objects and
+ * validate each candidate's dictionary table. */
+void game_findwem(FILE* f) {
+    if (!f) return;
+    find_heap_regions();          /* probes run outside game_init */
+    uint64_t k = g_k_world ? g_k_world : resolve_class("WorldEntitiesModel");
+    fprintf(f, "k_world=0x%llX inst=0x%llX..0x%llX regs=%d\n", (unsigned long long)k,
+            (unsigned long long)g_inst_lo, (unsigned long long)g_inst_hi, g_nregions);
+    if (!PL(k)) return;
+    /* Scan every heap REGION (like collect_hits), not just g_inst_lo/hi:
+     * the GC heap can sit anywhere (0x1AB.., 0x1F38.., 0x7FFB..), and the
+     * GameAssembly-derived instance window misses it entirely. */
+    int found = 0;
+    static uint8_t buf[0x10000];
+    for (int r = 0; r < g_nregions && found < 16; ++r) {
+        const RR_HEAP* rg = &g_regions[r];
+        if (rg->size < 0x10000) continue;                       /* tiny pool */
+        if (rg->base >= g_module && rg->base < g_module + (uint64_t)g_module_size) continue;
+        for (uint64_t a = rg->base; a < rg->base + rg->size && found < 16; a += sizeof(buf)) {
+            size_t n = (size_t)((rg->base + rg->size - a) < sizeof(buf) ? (rg->base + rg->size - a) : sizeof(buf));
+            if (!rr_read(a, buf, n)) break;
+            for (size_t i = 0; i + 8 <= n && found < 32; i += 8) {
+                uint64_t v; memcpy(&v, buf + i, 8);
+                if (v != k) continue;
+                uint64_t p = a + i;
+                uint64_t dict = rr_u64(p + RR_OFF_WEM_BATTLE_CHARS);
+                int cnt = 0, stride = 0; uint64_t entries = 0;
+                int ok = u_dict(dict, &cnt, &entries, &stride);
+                fprintf(f, "wem=0x%llX battleChars(+0x%X) ok=%d n=%d\n",
+                        (unsigned long long)p, RR_OFF_WEM_BATTLE_CHARS, ok, cnt);
+                /* v1.3.0 field-shift check: probe any offset for a live
+                 * Dictionary-shaped field, roster_live style. */
+                for (uint64_t o = 0x10; o <= 0xC0 && !ok; o += 8) {
+                    uint64_t d2 = rr_u64(p + o);
+                    if (!dict_looks_valid(d2)) continue;
+                    int n2 = 0; uint64_t e2 = 0;
+                    if (u_dict(d2, &n2, &e2, NULL) && n2 > 0) {
+                        char nm[64] = {0};
+                        uint64_t kc = rr_u64(d2);
+                        if (PL(kc)) u_class_name(kc, nm, sizeof nm);
+                        fprintf(f, "  live-dict at +0x%llX dict=0x%llX n=%d class='%s'\n",
+                                (unsigned long long)o, (unsigned long long)d2, n2, nm);
+                        ++ok;
+                    }
+                }
+                ++found;
+            }
+        }
+    }
+    fprintf(f, "found=%d\n", found);
+}
+
+/* --entrydiag: the UnityEntry chain the worker prefers over heap scans. */
+void game_entry_diag(FILE* f) {
+    if (!f) return;
+    ENTRY_ROOTS roots;
+    if (!entry_roots(&roots)) { fprintf(f, "entry_roots failed\n"); }
+    else {
+        fprintf(f, "world=0x%llX battle=0x%llX camera=0x%llX bm=0x%llX views=0x%llX\n",
+                (unsigned long long)roots.world, (unsigned long long)roots.battle,
+                (unsigned long long)roots.camera, (unsigned long long)roots.battle_model,
+                (unsigned long long)roots.views);
+    }
+    fprintf(f, "current: world=0x%llX battle=0x%llX cam_obj=0x%llX\n",
+            (unsigned long long)g_world, (unsigned long long)g_battle,
+            (unsigned long long)g_cam_obj);
+}
+
+/* --entryclass: what the class-based entry resolution sees. */
+void game_entryclass_scan(FILE* f) {
+    if (!f) return;
+    ENTRY_ROOTS roots;
+    int ok = entry_roots_class(&roots);
+    fprintf(f, "entry_roots_class=%d world=0x%llX battle=0x%llX camera=0x%llX\n",
+            ok, (unsigned long long)roots.world, (unsigned long long)roots.battle,
+            (unsigned long long)roots.camera);
+}
+
+/* --classfind NAME: resolve one class and dump its instance count. */
+void game_set_probe_class(const char* name) {
+    snprintf(g_probe_class_name, sizeof g_probe_class_name, "%s", name ? name : "");
+}
+void game_classfind(FILE* f) {
+    if (!f) return;
+    find_heap_regions();          /* collect_hits needs the region list */
+    const char* want = g_probe_class_name;
+    if (!want || !*want) { fprintf(f, "no class name given\n"); return; }
+    uint64_t k = resolve_class(want);
+    fprintf(f, "%s class=0x%llX (%s)\n", want, (unsigned long long)k, g_dbg);
+    if (!PL(k)) return;
+    /* Region-wide instance scan: [obj+0] == classptr marks a live object;
+     * the GameAssembly-derived inst window misses the GC heap. */
+    int found = 0;
+    static uint8_t buf[0x10000];
+    for (int r = 0; r < g_nregions && found < 32; ++r) {
+        const RR_HEAP* rg = &g_regions[r];
+        if (rg->size < 0x10000) continue;
+        if (rg->base >= g_module && rg->base < g_module + (uint64_t)g_module_size) continue;
+        for (uint64_t a = rg->base; a < rg->base + rg->size && found < 32; a += sizeof(buf)) {
+            size_t n = (size_t)((rg->base + rg->size - a) < sizeof(buf) ? (rg->base + rg->size - a) : sizeof(buf));
+            if (!rr_read(a, buf, n)) break;
+            for (size_t i = 0; i + 8 <= n && found < 32; i += 8) {
+                uint64_t v; memcpy(&v, buf + i, 8);
+                if (v != k) continue;
+                fprintf(f, "  inst=0x%llX\n", (unsigned long long)(a + i));
+                ++found;
+            }
+        }
+    }
+    fprintf(f, "found=%d\n", found);
+}
+
+/* --classarray: dump the il2cpp class array (typeinfo table) class names. */
+void game_classarray(FILE* f) {
+    if (!f) return;
+    uint64_t up = 0; uint32_t us = 0;
+    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    uint64_t root = rr_u64(up + 0x2230768ULL);
+    if (!PL(root)) { fprintf(f, "no typeinfo root\n"); return; }
+    uint64_t entries = rr_u64(root);
+    uint32_t mask = rr_u32(root + 8);
+    if (!PL(entries) || mask == 0 || mask > 0x40000) { fprintf(f, "bad table\n"); return; }
+    uint64_t bytes = ((uint64_t)mask + 1) * 0x18ULL;
+    static uint8_t buf[0x10000];
+    int shown = 0;
+    for (uint64_t off = 0; off < bytes && shown < 400; off += sizeof(buf)) {
+        size_t n = (size_t)((bytes - off) < sizeof(buf) ? (bytes - off) : sizeof(buf));
+        n -= n % 0x18;
+        if (n < 0x18) break;
+        if (!rr_read(entries + off, buf, n)) continue;
+        for (size_t i = 0; i + 0x18 <= n && shown < 400; i += 0x18) {
+            uint32_t key; memcpy(&key, buf + i + 8, 4);
+            if (key == 0xFFFFFFFFu) continue;
+            uint64_t value; memcpy(&value, buf + i + 0x10, 8);
+            if (!PL(value)) continue;
+            uint64_t node = rr_u64(value + 8);
+            if (!PL(node) || node == value) continue;
+            uint64_t payload = rr_u64(node + 0x10);
+            if (!PL(payload)) continue;
+            uint64_t cls = rr_u64(payload);
+            char cn[96] = {0};
+            if (PL(cls)) u_class_name(cls, cn, sizeof cn);
+            fprintf(f, "  [%d] class='%s' obj=0x%llX\n", shown, cn, (unsigned long long)payload);
+            ++shown;
+        }
+    }
+    fprintf(f, "shown=%d\n", shown);
+}
+
+/* --espprobe: the ESP chain end to end — anchors, roster, one snapshot. */
+void game_esp_probe(FILE* f) {
+    if (!f) return;
+    fprintf(f, "pid=%u world=0x%llX k_world=0x%llX k_char=0x%llX cam=0x%llX\n",
+            g_rr_pid, (unsigned long long)g_world, (unsigned long long)g_k_world,
+            (unsigned long long)g_k_char, (unsigned long long)g_cam_obj);
+    fprintf(f, "roster: ncache=%d nvehicles=%d nmarkers=%d nloot=%d/%d gen=%u\n",
+            g_ncache, g_nvehicles, g_nworld_markers, g_nloot[0], g_nloot[1], g_roster_gen);
+    if (g_wem_dp) fprintf(f, "wem_dp=0x%llX wem_index=%d\n",
+                          (unsigned long long)g_wem_dp, g_wem_index);
+    RR_PLAYER tmp[8];
+    RR_CAMERA cam;
+    int n = game_snapshot(tmp, 8, &cam);
+    fprintf(f, "snapshot n=%d cam.valid=%d cam.pos=(%.1f,%.1f,%.1f)\n", n,
+            cam.valid, cam.pos.x, cam.pos.y, cam.pos.z);
+    for (int i = 0; i < n; ++i)
+        fprintf(f, "  [%d] id=%d local=%d pos=(%.1f,%.1f,%.1f) name='%s'\n",
+                i, tmp[i].id, tmp[i].local, tmp[i].pos.x, tmp[i].pos.y, tmp[i].pos.z,
+                tmp[i].name);
+}
+
+/* --codetest: execute the game's own il2cpp API resolution path and report
+ * whether calling exported functions is possible at all. */
+void game_codetest(FILE* f) {
+    if (!f) return;
+    uint64_t ga = 0; uint32_t gs = 0;
+    if (!rr_module("GameAssembly.dll", &ga, &gs)) { fprintf(f, "no GameAssembly\n"); return; }
+    fprintf(f, "GameAssembly=0x%llX size=0x%X\n", (unsigned long long)ga, gs);
+    /* Exports exist but calling them from an external reader is unsafe (they
+     * run game code on our thread); the probe only verifies they resolve. */
+    static const char* fns[] = {
+        "il2cpp_domain_get", "il2cpp_domain_get_assemblies",
+        "il2cpp_class_from_name", "il2cpp_class_get_fields",
+    };
+    for (size_t i = 0; i < sizeof(fns) / sizeof(fns[0]); ++i) {
+        uint64_t up = 0; uint32_t us2 = 0;
+        int ok = rr_module("GameAssembly.dll", &up, &us2);
+        /* Resolve by scanning the export directory is heavy; the helper DLL
+         * (nexus_helper.c) does this properly from inside the process. Here we
+         * only confirm the module is mapped. */
+        fprintf(f, "  %s module_mapped=%d\n", fns[i], ok);
+        (void)up; (void)us2;
+    }
+}
+
+/* --dumpmodule: write a module image to disk for offline analysis. */
+void game_dump_module(const char* path, FILE* f) {
+    if (!f) return;
+    uint64_t base = 0; uint32_t size = 0;
+    const char* name = path && *path ? path : "GameAssembly.dll";
+    if (!rr_module(name, &base, &size)) { fprintf(f, "module %s not found\n", name); return; }
+    char out_path[MAX_PATH];
+    snprintf(out_path, sizeof out_path, "%s.dump", name);
+    FILE* o = fopen(out_path, "wb");
+    if (!o) { fprintf(f, "cannot open %s\n", out_path); return; }
+    static uint8_t buf[0x10000];
+    uint64_t written = 0;
+    for (uint64_t a = base; a < base + size; a += sizeof(buf)) {
+        size_t n = (size_t)((base + size - a) < sizeof(buf) ? (base + size - a) : sizeof(buf));
+        if (!rr_read(a, buf, n)) { fprintf(f, "read failed at 0x%llX\n", (unsigned long long)a); break; }
+        fwrite(buf, 1, n, o);
+        written += n;
+    }
+    fclose(o);
+    fprintf(f, "dumped %s: 0x%llX / 0x%X bytes -> %s\n", name,
+            (unsigned long long)written, size, out_path);
+}
+
+/* --inject PATH: load a DLL into the game through the standard loader
+ * (rr_spawn). The DLL must match the target bitness. */
+void game_inject_dll(const char* path, FILE* f) {
+    if (!f) return;
+    if (!path || !*path) { fprintf(f, "no dll path\n"); return; }
+    char err[256] = {0};
+    DWORD pid = rr_spawn_and_inject_dll(g_rr_pid, NULL, NULL, 0, path,
+                                        "probe_inject", err, sizeof err);
+    fprintf(f, "inject %s -> pid=%lu err='%s'\n", path, (unsigned long)pid, err);
+}
+
+/* --injecttest: the nexus_helper.dll round trip. The helper writes
+ * %TEMP%\nexus_il2cpp.txt from inside the game; this reads it back. */
+int game_helper_inject(void) {
+    char dir[MAX_PATH], path[MAX_PATH];
+    DWORD n = GetTempPathA(MAX_PATH, dir);
+    if (!n) return 0;
+    snprintf(path, sizeof path, "%snexus_il2cpp.txt", dir);
+    DeleteFileA(path);
+    char err[256] = {0};
+    char self[MAX_PATH]; DWORD sn = GetModuleFileNameA(NULL, self, sizeof self);
+    if (!sn) return 0;
+    char* slash = strrchr(self, '\\');
+    if (slash) *slash = 0;
+    char dll[MAX_PATH];
+    snprintf(dll, sizeof dll, "%s\\nexus_helper.dll", self);
+    DWORD pid = rr_spawn_and_inject_dll(g_rr_pid, NULL, NULL, 0, dll,
+                                        "nexus_helper", err, sizeof err);
+    if (!pid) return 0;
+    for (int i = 0; i < 40; ++i) {           /* helper writes async: wait */
+        Sleep(250);
+        FILE* f = fopen(path, "r");
+        if (f) { fclose(f); return 1; }
+    }
+    return 0;
+}
+uint64_t game_helper_read_class(void) {
+    char dir[MAX_PATH], path[MAX_PATH];
+    DWORD n = GetTempPathA(MAX_PATH, dir);
+    if (!n) return 0;
+    snprintf(path, sizeof path, "%snexus_il2cpp.txt", dir);
+    FILE* f = fopen(path, "r");
+    if (!f) return 0;
+    char line[256]; uint64_t cls = 0;
+    while (fgets(line, sizeof line, f)) {
+        char* nl = strpbrk(line, "\r\n"); if (nl) *nl = 0;
+        if (strncmp(line, "class=", 6) == 0) cls = strtoull(line + 6, NULL, 0);
+    }
+    fclose(f);
+    return cls;
+}
+int game_helper_stage(void) {
+    char dir[MAX_PATH], path[MAX_PATH];
+    DWORD n = GetTempPathA(MAX_PATH, dir);
+    if (!n) return -1;
+    snprintf(path, sizeof path, "%snexus_il2cpp.txt", dir);
+    FILE* f = fopen(path, "r");
+    if (!f) return 0;
+    char line[256]; int stage = 1;
+    while (fgets(line, sizeof line, f)) {
+        char* nl = strpbrk(line, "\r\n"); if (nl) *nl = 0;
+        if (strncmp(line, "stage=", 6) == 0) stage = 2;   /* any stage line = helper ran */
+    }
+    fclose(f);
+    return stage;
+}
+uint64_t game_helper_local_k32(void) {
+    return (uint64_t)(uintptr_t)GetModuleHandleA("kernel32.dll");
+}
+uint64_t game_helper_target_k32(void) {
+    uint64_t base = 0; uint32_t size = 0;
+    return rr_module("kernel32.dll", &base, &size) ? base : 0;
+}
+
+/* Vehicle count for the espworld probe. */
+int game_vehicle_count(void) {
+    return g_vehicle_world == g_world ? g_nvehicles : 0;
+}
+
+/* --espworld: run the caches once and report the dictionary stats. */
+void game_run_caches(void) {
+    find_heap_regions();
+    instance_scan(0, 0);
+    cache_vehicles();
+    cache_loot(1);
+    cache_loot(2);
+    cache_world_markers();
+    cache_hide_objects();
+}
+void game_wm_stats(int* d, int* e, int* k, int* p) {
+    if (d) *d = g_wm_dicts;
+    if (e) *e = g_wm_entries;
+    if (k) *k = g_wm_kinds;
+    if (p) *p = g_wm_pos;
+}
+
+/* --espdp/--espindex: pin the world anchor and WEM dictionary manually. */
+void game_set_wem_dp(uint64_t dp) { g_wem_dp = dp; }
+void game_set_wem_index(int idx) { g_wem_index = idx; }
+
+/* Manual world override for --espworld. */
+void game_set_world_override(uint64_t w) {
+    g_world = w;
+    g_k_world = PL(w) ? u_klass(w) : 0;
+}
+uint64_t game_world_override(void) { return g_world; }
+
+
+/* --tablescan: the typeinfo instance table root used to live at the fixed
+ * RVA 0x2230768 in UnityPlayer.dll. A game update moved it, which breaks
+ * every class resolution above. This probe scans UnityPlayer's image for
+ * qwords that look like GC-heap pointers, dereferences each through the
+ * driver and validates the (entries, mask) shape, then walks a slice of
+ * the table and counts payloads whose class name resolves. The winner is
+ * printed as a new RVA to hardcode. */
+void game_table_scan(FILE* f) {
+    if (!f) return;
+    uint64_t up = 0; uint32_t us = 0;
+    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    static uint8_t img[0x100000];           /* 1 MB window at a time */
+    int found = 0;
+    for (uint64_t off = 0; off + 8 <= us && found < 4; off += sizeof(img)) {
+        size_t n = (size_t)((us - off) < sizeof(img) ? (us - off) : sizeof(img));
+        n &= ~(size_t)7;
+        if (!rr_read(up + off, img, n)) continue;
+        for (size_t i = 0; i + 8 <= n && found < 4; i += 8) {
+            uint64_t root; memcpy(&root, img + i, 8);
+            if (root < 0x100000000000ull || root >= 0x7FF000000000ull || (root & 0xF)) continue;
+            uint64_t entries = 0; uint32_t mask = 0;
+            if (!rr_read(root, &entries, 8)) continue;
+            if (!rr_read(root + 8, &mask, 4)) continue;
+            if (entries < 0x100000000000ull || entries >= 0x7FF000000000ull) continue;
+            if (mask == 0 || mask > 0x40000 || (mask & (mask + 1)) != 0) continue;
+            /* Shape is right: confirm the content. Walk the first 64 buckets
+             * and count entries whose payload yields a readable class name. */
+            int named = 0, checked2 = 0;
+            uint64_t bytes2 = ((uint64_t)mask + 1) * 0x18ULL;
+            uint64_t lim = bytes2 < 0x1000 ? bytes2 : 0x1000;
+            static uint8_t tbl[0x1000];
+            if (rr_read(entries, tbl, (size_t)lim)) {
+                for (size_t t = 0; t + 0x18 <= (size_t)lim && checked2 < 64; t += 0x18) {
+                    uint32_t key; memcpy(&key, tbl + t + 8, 4);
+                    if (key == 0xFFFFFFFFu) continue;
+                    uint64_t value; memcpy(&value, tbl + t + 0x10, 8);
+                    if (!PL(value)) continue;
+                    uint64_t node = rr_u64(value + 8);
+                    if (!PL(node) || node == value) continue;
+                    uint64_t payload = rr_u64(node + 0x10);
+                    if (!PL(payload)) continue;
+                    uint64_t cls = rr_u64(payload);
+                    char cn[96] = {0};
+                    if (PL(cls) && u_class_name(cls, cn, sizeof cn) && cn[0]) {
+                        if (named < 8) fprintf(f, "  sample class='%s' payload=0x%llX\n",
+                                               cn, (unsigned long long)payload);
+                        ++named;
+                    }
+                    ++checked2;
+                }
+            }
+            if (named >= 4) {
+                fprintf(f, "TABLE rva=0x%llX root=0x%llX entries=0x%llX mask=0x%X named=%d/64\n",
+                        (unsigned long long)(off + i), (unsigned long long)root,
+                        (unsigned long long)entries, mask, named);
+                ++found;
+            }
+        }
+    }
+    fprintf(f, "found=%d (old rva 0x2230768 gave root=0x%llX)\n", found,
+            (unsigned long long)rr_u64(up + 0x2230768ULL));
+}
+
+
+/* --fullscan: force the broken-world fallback and run one object scan.
+ * Validates the v1.3.0 fallback path end-to-end: resolves classes,
+ * opens the gate (g_world_misses >= 12), runs instance_scan and
+ * reports the resulting roster. */
+void game_full_scan(FILE* f) {
+    if (!f) return;
+    find_heap_regions();
+    g_k_char = resolve_class("BattleCharacterModel");
+    g_k_world = resolve_class("WorldEntitiesModel");
+    fprintf(f, "k_char=0x%llX k_world=0x%llX regs=%d\n",
+            (unsigned long long)g_k_char, (unsigned long long)g_k_world, g_nregions);
+    if (!PL(g_k_char)) { fprintf(f, "no char class\n"); return; }
+    {   /* Reproduce the live path first: resolve k_world the way
+         * game_init does, then run find_world_instance and see whether
+         * the miss counter moves. */
+        g_k_world = resolve_world_class();
+        fprintf(f, "resolve_world_class k=0x%llX\n", (unsigned long long)g_k_world);
+        uint64_t w = find_world_instance();
+        fprintf(f, "find_world_instance w=0x%llX wm=%ld\n",
+                (unsigned long long)w,
+                (long)InterlockedCompareExchange(&g_world_misses, 0, 0));
+    }
+    InterlockedExchange(&g_world_misses, 12);   /* open the fallback gate */
+    int n = instance_scan(g_inst_lo, g_inst_hi);
+    fprintf(f, "instance_scan n=%d stage=%d\n", n, g_stage_n);
+    /* Name-based sweep: finds instances whose class word is a runtime
+     * copy (the exact-compare scan misses them). */
+    {
+        g_scan_idx = 0;
+        DWORD dl = GetTickCount() + 20000;
+        InterlockedExchange(&g_scan_deadline, (LONG)dl);
+        int nfound = 0;
+        for (int r = 0; r < g_nregions; ++r) {
+            const RR_HEAP* rg = &g_regions[r];
+            if (rg->size < 0x10000) continue;
+            if (rg->base >= g_module && rg->base < g_module + (uint64_t)g_module_size) continue;
+            nfound += name_scan_region(rg->base, rg->base + rg->size, "BattleCharacterModel");
+            if ((DWORD)GetTickCount() >= dl) { fprintf(f, "name scan budget at r=%d\n", r); break; }
+        }
+        InterlockedExchange(&g_scan_deadline, 0);
+        fprintf(f, "name_scan found=%d idx=%d\n", nfound, (int)g_scan_idx);
+        n = nfound;
+    }
+    for (int i = 0; i < n && i < 32; ++i) {
+        uint64_t p = g_stage[i].obj;
+        char nm[40] = {0};
+        uint64_t tr = g_stage[i].tr;
+        fprintf(f, "  [%d] obj=0x%llX id=%d tr=0x%llX local=%d\n",
+                i, (unsigned long long)p, g_stage[i].id,
+                (unsigned long long)tr, g_stage[i].local);
+        (void)nm;
+    }
+    fprintf(f, "done n=%d ncache=%d\n", n, g_ncache);
 }

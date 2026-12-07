@@ -25,7 +25,7 @@ static void draw_box(float x, float y, float w, float h, RGBA col, float stroke,
     if (cx < 3) cx = 3;
     if (cy < 3) cy = 3;
 
-    if (fill) r_fill(l, t, w, h, NX_RGBA(26, col));
+    if (fill) r_fill(l, t, w, h, NX_RGBA(22, col));
 
     if (style == 2 || style == 1) {
         gpu_pen(NX_RGBA(style == 2 ? 200 : 110, col), style == 2 ? stroke : 1.0f);
@@ -36,7 +36,10 @@ static void draw_box(float x, float y, float w, float h, RGBA col, float stroke,
     }
     if (style == 2) return;
 
-    gpu_pen(col, stroke + 0.35f);
+    /* Design sheet: corner brackets read best at a consistent 2 px stroke;
+     * thinner vanishes against bright skies, thicker blobs at distance. */
+    float corner_stroke = stroke < 1.6f ? 2.0f : stroke;
+    gpu_pen(col, corner_stroke);
     if (style == 3) {
         /* Side brackets: two vertical runs per side, no horizontal ticks. */
         float seg = h * 0.34f;
@@ -120,11 +123,22 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
                        k < lit ? fill : NX_RGBA(120, NX_INK));
             }
         } else {
-            float bw3 = 3.0f;
-            float bx3 = bx - bw3 - 3.0f;
+            /* Spec: 6 px rail on the left edge. The track is a translucent
+             * column so the unfilled part still reads as a bar, and the
+             * armour rail sits beside it in blue when the state is known. */
+            float bw3 = 6.0f;
+            float bx3 = bx - bw3 - 4.0f;
             float filled = bh * (float)hp / 100.0f;
-            r_fill(bx3, by, bw3, bh, NX_RGBA(120, NX_INK));
+            r_fill(bx3, by, bw3, bh, NX_RGBA(110, NX_INK));
             r_fill(bx3, by + bh - filled, bw3, filled, fill);
+            if (b->show_armor && p->armor >= 0) {
+                float aw3 = 3.0f;
+                float ax3 = bx3 - aw3 - 2.0f;
+                int ar = p->armor > 100 ? 100 : p->armor;
+                float afilled = bh * (float)ar / 100.0f;
+                r_fill(ax3, by, aw3, bh, NX_RGBA(90, NX_INK));
+                r_fill(ax3, by + bh - afilled, aw3, afilled, style_slot(9));
+            }
             if (b->health_numbers && bw > 26.0f) {
                 char hbuf[8];
                 snprintf(hbuf, sizeof hbuf, "%d", hp);

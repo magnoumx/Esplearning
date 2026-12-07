@@ -175,6 +175,70 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         gpu_mesh_flush();
     }
 
+    /* Branding: "THE NEXUS" at the very top-left, larger, with a slow
+     * two-hue RGB wave travelling across the letters. The old version was
+     * small, static and buried; this one is the anchor element the user
+     * asked for: prominent, left-aligned, and animated without strobing
+     * (hue drift, not per-frame full-palette swings). */
+    {
+        const char* mark = "THE NEXUS";
+        DWORD tnow = GetTickCount();
+        gpu_font(26.0f);
+        float x = 12.0f;
+        float mark_w = r_text_width(mark);
+        for (const char* c = mark; *c; ++c) {
+            char one[2] = { *c, 0 };
+            float ph = (float)tnow * 0.0011f +
+                       (x / (mark_w > 1.0f ? mark_w : 1.0f)) * 6.2831853f;
+            /* Hue pair: cyan -> violet sweep, kept bright with outline so it
+             * stays legible over any sky or wall. */
+            int r = (int)(90.0f + 80.0f * sinf(ph));
+            int g = (int)(150.0f + 80.0f * sinf(ph + 1.5f));
+            int b = (int)(235.0f + 20.0f * sinf(ph + 3.0f));
+            if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0;
+            if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+            r_text(x, 10.0f, one, NX_RGBA(0xF0, ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b),
+                   RT_LEFT | RT_OUTLINE);
+            x += r_text_width(one);
+        }
+        if (rr_auth_live()) {
+            /* Licence heartbeat: a small dot beside the mark that breathes. */
+            DWORD t2 = GetTickCount();
+            int alive = (int)(150.0f + 100.0f * sinf((float)t2 * 0.002f));
+            r_text(12.0f + mark_w + 6.0f, 10.0f, ".",
+                   NX_RGBA((uint32_t)alive, 0x5CE86A), RT_LEFT);
+        }
+    }
+    /* Player counter: a green pill under the compass area, only when more
+     * than one contact. The old bare white text sat at the very top edge
+     * where the game's own compass strip lives and was thin enough to
+     * vanish against the sky; the pill background keeps it readable over
+     * any scene. */
+    /* Count what the badge claims: real players the ESP can draw, not the
+     * mixed snapshot rows (vehicles, loot and world markers were inflating
+     * the number the user saw). */
+    int n_players = 0;
+    for (int i = 0; i < n; ++i) {
+        const RR_PLAYER* p = &arr[i];
+        if (!p->valid || p->is_loot || p->is_vehicle) continue;
+        if (p->local && !b->show_self) continue;
+        if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
+        if (!role_allowed(p->role, b)) continue;
+        ++n_players;
+    }
+    if (n_players > 1) {
+        char cnt[32];
+        snprintf(cnt, sizeof cnt, "%d PLAYERS", n_players);
+        gpu_font(17.0f);
+        float w = r_text_width(cnt);
+        float pad = 10.0f;
+        float x = vw * 0.5f - (w + pad * 2) * 0.5f;
+        float y = 34.0f;
+        /* Pill: dark translucent body, thin green border, bright green text. */
+        r_fill(x, y, w + pad * 2, 26.0f, NX_RGBA(0x64, 0x0E1A0C));
+        r_rect(x, y, w + pad * 2, 26.0f, NX_RGBA(0xB0, 0x2BD35A), 1.4f);
+        r_text(x + pad, y + 5.0f, cnt, NX_RGBA(0xF2, 0x39E75B), RT_LEFT | RT_OUTLINE);
+    }
     int drawn = 0, plates_drawn = 0;
     labels_reset();
     for (int i = 0; i < n; i++) {

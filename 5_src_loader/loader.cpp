@@ -16,6 +16,8 @@
 #pragma comment(lib, "advapi32.lib")
 #include <wincon.h>
 #include <cstdio>
+#include <fcntl.h>
+#include <io.h>
 #include <cctype>
 #include <cstdarg>
 #include <cstring>
@@ -151,9 +153,18 @@ static void fail(const char* label) { report("FAIL", kBad, label); }
 /* ---- cryptographic integrity (Windows CNG SHA-256 + ECDSA P-256) ------- */
 
 /* P-256 public key of the Worker (SubjectPublicKeyInfo, base64).
- * Populate with the full 91-byte DER SPKI key (~124 base64 chars) to enforce
- * ECDSA P-256 signature verification on every server reply.
+ * A complete key is the 91-byte DER SPKI (~124 base64 chars); the constant
+ * below is only the 26-byte DER header with no key material, so no key is
+ * pinned yet.
+ *
+ * I-030 fail-closed: a pinned key makes signature verification mandatory.
+ * The only way to run without a pinned key is the explicit
+ * NEXUS_ALLOW_UNSIGNED build flag (off by default); it prints a warning,
+ * never silent.
  */
+#ifndef NEXUS_ALLOW_UNSIGNED
+#define NEXUS_ALLOW_UNSIGNED 0
+#endif
 static const char kSigningKeyB64[] = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE";
 
 static std::string to_hex_lower(const unsigned char* data, size_t len) {
@@ -202,16 +213,21 @@ static bool sha256_file(const std::wstring& path, std::string& hex_out) {
     return ok;
 }
 
-/* Returns: 1 = valid signature, 0 = invalid/missing signature, -1 = key not pinned yet. */
+/* Returns: 1 = valid signature, 0 = invalid/missing signature or unusable key,
+ * -1 = no key pinned (structural check, not a string-length heuristic: the
+ * key must decode to a complete 91-byte P-256 SPKI ending in 0x04 || X(32) ||
+ * Y(32)). */
 static int verify_ecdsa_p256(const char* payload, const char* sig_b64) {
-    if (strlen(kSigningKeyB64) < 100) return -1;
-    if (!payload || !*payload || !sig_b64 || !*sig_b64) return 0;
-
     BYTE spki[128];
     DWORD spki_len = sizeof spki;
+
     if (!CryptStringToBinaryA(kSigningKeyB64, 0, CRYPT_STRING_BASE64, spki, &spki_len, nullptr, nullptr))
-        return 0;
-    if (spki_len < 65 || spki[spki_len - 65] != 0x04) return 0;
+        return -1;
+    /* A pinned key is a complete 91-byte SPKI: 26-byte DER header + 0x04 ||
+     * X(32) || Y(32). Anything shorter is the header-only placeholder and
+     * counts as "no key pinned" (I-030). */
+    if (spki_len < 91 || spki[spki_len - 65] != 0x04) return -1;
+    if (!payload || !*payload || !sig_b64 || !*sig_b64) return 0;
 
     BYTE sig_raw[128];
     DWORD sig_len = sizeof sig_raw;
@@ -288,23 +304,77 @@ static std::wstring exe_dir(void) {
     return std::wstring(path);
 }
 
+/* Cryptographic random (AUD-23): the old LCG was seeded from tick/PID/stack
+ * and truncated to 24 bits, so the staging dir name was predictable and a
+ * same-user process could pre-create the path. Names now come from
+ * BCryptGenRandom; failure falls back to RtlGenRandom, and if both fail the
+ * caller gets 0 and must not use the value. */
 static unsigned next_random(void) {
-    static unsigned state = 0;
-    if (!state) state = GetTickCount() ^ (unsigned)(ULONG_PTR)&state ^ GetCurrentProcessId();
-    state = state * 1103515245u + 12345u;
-    return state >> 8;
+    unsigned v = 0;
+    if (BCryptGenRandom(NULL, (PUCHAR)&v, sizeof v, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+        typedef NTSTATUS (WINAPI* RGR)(PVOID, ULONG);
+        RGR rgr = (RGR)GetProcAddress(GetModuleHandleW(L"advapi32.dll"), "SystemFunction036");
+        if (!rgr || !rgr(&v, sizeof v)) return 0;
+    }
+    return v;
 }
+
 
 static std::wstring make_temp_dir(void) {
     wchar_t base[MAX_PATH];
     DWORD n = GetTempPathW(MAX_PATH, base);
     std::wstring dir(base, n);
-    wchar_t leaf[32];
-    swprintf_s(leaf, L"nx%06x", next_random() & 0xFFFFFF);
-    dir += leaf;
-    CreateDirectoryW(dir.c_str(), nullptr);
-    SetFileAttributesW(dir.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
-    return dir;
+    /* Explicit owner-only DACL: the update batch written here runs
+     * elevated, so no other account may see or replace it (I-031/AUD-05).
+     * Inherited ACLs would give same-user processes full access.
+     * The owner is the PROCESS TOKEN's own owner SID, not "SY": assigning
+     * SYSTEM as owner needs SeRestorePrivilege and otherwise fails with
+     * ERROR_INVALID_OWNER (1307) — even elevated — which made the loader
+     * die with "could not create a staging folder" right after the key
+     * check. A token owner is always self-assignable, so the ACL keeps its
+     * owner-only meaning on every launch path. */
+    SECURITY_ATTRIBUTES sa = { sizeof sa, nullptr, TRUE };
+    wchar_t osddl[128] = L"O:SYG:SYD:P(A;;FA;;;OW)";
+    {
+        HANDLE tok = nullptr;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+            DWORD need = 0;
+            GetTokenInformation(tok, TokenOwner, nullptr, 0, &need);
+            if (need) {
+                std::vector<BYTE> buf(need);
+                if (GetTokenInformation(tok, TokenOwner, buf.data(), need, &need)) {
+                    TOKEN_OWNER* to = (TOKEN_OWNER*)buf.data();
+                    wchar_t* sid = nullptr;
+                    if (ConvertSidToStringSidW(to->Owner, &sid)) {
+                        swprintf_s(osddl, L"O:%lsG:SYD:P(A;;FA;;;OW)", sid);
+                        LocalFree(sid);
+                    }
+                }
+            }
+            CloseHandle(tok);
+        }
+    }
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            osddl, SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
+        return std::wstring();
+    /* AUD-23: CreateDirectoryW failure was previously ignored (the caller
+     * then wrote into a dir it did not create) and the name came from the
+     * predictable LCG. Retry with fresh CSPRNG names; give up after a few. */
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        unsigned r = next_random();
+        if (!r) break;                      /* RNG unavailable: fail closed */
+        wchar_t leaf[32];
+        swprintf_s(leaf, L"nx%08x", r);
+        std::wstring cand = dir + leaf;
+        if (CreateDirectoryW(cand.c_str(), &sa)) {
+            LocalFree(sa.lpSecurityDescriptor);
+            SetFileAttributesW(cand.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+            return cand;
+        }
+        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
+    }
+    LocalFree(sa.lpSecurityDescriptor);
+    return std::wstring();
 }
 
 static bool write_blob(const std::wstring& path, const std::vector<unsigned char>& data) {
@@ -329,6 +399,8 @@ static bool stop_overlay(void);
 static bool spawn(const std::wstring& exe, const std::wstring& args, const std::wstring& cwd,
                   HANDLE* out_process);
 std::vector<wchar_t> build_env(void);
+static DWORD g_game_pid = 0;   /* passed to the overlay so it exits with the game */
+
 static bool game_running(void) {
     if (FindWindowW(L"UnityWndClass", nullptr)) return true;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -336,7 +408,7 @@ static bool game_running(void) {
     PROCESSENTRY32W pe = { sizeof pe };
     bool found = false;
     if (Process32FirstW(snap, &pe)) do {
-        if (!_wcsicmp(pe.szExeFile, L"ROB RUN.exe")) { found = true; break; }
+        if (!_wcsicmp(pe.szExeFile, L"ROB RUN.exe")) { g_game_pid = pe.th32ProcessID; found = true; break; }
     } while (Process32NextW(snap, &pe));
     CloseHandle(snap);
     return found;
@@ -547,44 +619,37 @@ static void reboot_silent(void) {
     ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_MINOR_INSTALLATION);
 }
 
+/* Attempt counter for the reboot paths. Stored in HKLM (admin-writable only)
+ * instead of <home>\install_attempts.txt: the file sat in a user-writable
+ * directory, so any local user could zero it and re-arm the repair loop
+ * (I-031/AUD-05). The loader runs elevated, so the write always succeeds. */
+static const wchar_t* kAttemptsKey =
+    L"SOFTWARE\\Nexus";
+static const wchar_t* kAttemptsValue = L"InstallAttempts";
+
 static int install_attempts(void) {
-    char home[MAX_PATH], path[MAX_PATH];
-    if (!rr_home_dir(home, sizeof home)) return 0;
-    snprintf(path, sizeof path, "%s\\install_attempts.txt", home);
-    FILE* f = fopen(path, "r");
-    int n = 0;
-    if (f) { if (fscanf(f, "%d", &n) != 1) n = 0; fclose(f); }
-    return n;
+    HKEY hk = nullptr;
+    DWORD v = 0, sz = sizeof v;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kAttemptsKey, 0, KEY_READ, &hk)
+        != ERROR_SUCCESS)
+        return 0;
+    LONG r = RegQueryValueExW(hk, kAttemptsValue, nullptr, nullptr,
+                              (LPBYTE)&v, &sz);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS ? (int)v : 0;
 }
 
 static void set_install_attempts(int n) {
-    char home[MAX_PATH], path[MAX_PATH];
-    if (!rr_home_dir(home, sizeof home)) return;
-    snprintf(path, sizeof path, "%s\\install_attempts.txt", home);
-    FILE* f = fopen(path, "w");
-    if (f) { fprintf(f, "%d\n", n); fclose(f); }
+    HKEY hk = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kAttemptsKey, 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &hk, nullptr) != ERROR_SUCCESS)
+        return;
+    DWORD v = (DWORD)n;
+    RegSetValueExW(hk, kAttemptsValue, 0, REG_DWORD,
+                  (const BYTE*)&v, sizeof v);
+    RegCloseKey(hk);
 }
 
-static bool reboot_for_install(void) {
-    int answer = MessageBoxW(nullptr,
-        L"Nexus first run\n\n"
-        L"Windows blocks the kernel driver that was just unpacked.\n"
-        L"The launcher disabled that block and needs one reboot.\n\n"
-        L"After the reboot Nexus starts by itself and finishes the install.\n\n"
-        L"Reboot now?",
-        L"Nexus", MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND);
-    if (answer != IDOK) {
-        out("%s\n  reboot, then run Nexus again%s\n", kYellow, kReset);
-        return false;
-    }
-    if (!enable_shutdown_privilege()) {
-        out("%s\n  could not get the shutdown privilege - reboot by hand%s\n", kYellow, kReset);
-        return false;
-    }
-    out("%s\n  rebooting...%s\n", kYellow, kReset);
-    Sleep(600);
-    return ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_MINOR_INSTALLATION) != 0;
-}
 
 static bool driver_present(void) {
     /* The DOS alias is optional (SYSTEM\NxPort\Symlink = 0 removes it) and
@@ -1039,13 +1104,29 @@ static bool verify_key(const std::string& key, std::string& message, std::string
             if (message.empty()) message = "this key is bound to another PC";
             continue;                       /* try the other identity */
         }
-        /* Verify ECDSA P-256 server signature when a Worker public key is pinned. */
+        /* I-030 fail-closed: with a key pinned, only a verified signature
+         * passes. Without a pinned key the reply is accepted only under the
+         * explicit NEXUS_ALLOW_UNSIGNED build flag, with a printed warning -
+         * never silent. Any other outcome is rejected. */
         {
             std::string sig = json_text(reply, "sig");
             std::string sig_payload = json_text(reply, "sig_payload");
             int sv = verify_ecdsa_p256(sig_payload.c_str(), sig.c_str());
-            if (sv == 0) {
-                message = "server signature verification failed";
+            if (sv == 1) {
+                /* verified */
+            } else if (sv < 0 && NEXUS_ALLOW_UNSIGNED) {
+                /* Once per process: the identity loop above can retry with a
+                 * second machine identity, and a per-attempt warning read as
+                 * console spam. The condition itself is unchanged - an
+                 * unsigned reply is still only accepted under the explicit
+                 * build flag, and still never silently. */
+                static bool warned_unsigned = false;
+                if (!warned_unsigned) {
+                    warned_unsigned = true;
+                    out("%s[warn] unsigned server reply accepted (NEXUS_ALLOW_UNSIGNED, no signing key pinned)\n", kDim);
+                }
+            } else {
+                message = (sv < 0) ? "no server signing key pinned" : "server signature verification failed";
                 return false;
             }
         }
@@ -1153,70 +1234,10 @@ static bool fetch_file(const wchar_t* url, const std::string& out_path, size_t* 
     return fetch_file_ex(url, utf8_to_wide(out_path), 100u * 1024u, true, "", "", nullptr, out_size);
 }
 
-static std::wstring download_base_url(void) {
-    wchar_t path[MAX_PATH * 2], value[512] = L"";
-    swprintf_s(path, L"%sNexus.ini", exe_dir().c_str());
-    GetPrivateProfileStringW(L"loader", L"download_base", L"", value, _countof(value), path);
-    if (value[0]) return value;
-    return L"https://tickets.thenexus.cc/api/bot/release/download?product=robrun&file=";
-}
-
-static std::wstring cache_dir_for_version(const std::string& version) {
-    char home[MAX_PATH];
-    if (!rr_home_dir(home, sizeof home)) return std::wstring();
-    std::wstring base = utf8_to_wide(home) + L"\\cache";
-    CreateDirectoryW(base.c_str(), nullptr);
-    std::wstring ver = utf8_to_wide(version.empty() ? NEXUS_VERSION : version);
-    for (wchar_t& ch : ver) if (ch == L'\\' || ch == L'/' || ch == L':') ch = L'_';
-    std::wstring dir = base + L"\\" + ver;
-    CreateDirectoryW(dir.c_str(), nullptr);
-    return dir;
-}
-
-/* Ensures a runtime file is present in the versioned local cache, downloading it
- * from the server on demand with strict TLS + SHA-256 + PE verification.
- */
-static bool ensure_artifact(const wchar_t* filename, size_t min_bytes, bool require_pe,
-                            const std::string& version, const std::string& auth_key,
-                            const std::string& auth_hwid, std::wstring& out_cached_path) {
-    std::wstring cdir = cache_dir_for_version(version);
-    if (cdir.empty()) return false;
-    out_cached_path = cdir + L"\\" + filename;
-
-    /* Reuse verified cached file if present and valid. */
-    WIN32_FILE_ATTRIBUTE_DATA fad = {};
-    if (GetFileAttributesExW(out_cached_path.c_str(), GetFileExInfoStandard, &fad) &&
-        !(fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        unsigned __int64 sz = ((unsigned __int64)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
-        std::string sha;
-        if (sz >= min_bytes && sha256_file(out_cached_path, sha)) {
-            if (!require_pe) return true;
-            char head[2] = { 0, 0 };
-            FILE* chk = _wfopen(out_cached_path.c_str(), L"rb");
-            if (chk) { fread(head, 1, 2, chk); fclose(chk); }
-            if (head[0] == 'M' && head[1] == 'Z') return true;
-        }
-    }
-
-    std::string narrow_name = wide_to_utf8(filename);
-    char msg[128];
-    snprintf(msg, sizeof msg, "downloading %s from server", narrow_name.c_str());
-    step(msg);
-
-    std::wstring url = download_base_url() + filename;
-    std::string sha;
-    size_t got = 0;
-    if (!fetch_file_ex(url.c_str(), out_cached_path, min_bytes, require_pe,
-                       auth_key, auth_hwid, &sha, &got)) {
-        snprintf(msg, sizeof msg, "failed to download %s", narrow_name.c_str());
-        fail(msg);
-        return false;
-    }
-    snprintf(msg, sizeof msg, "%s verified (%zu KB, sha256 %.12s)",
-             narrow_name.c_str(), got / 1024u, sha.c_str());
-    ok(msg);
-    return true;
-}
+/* (Dead code removed 2026-12-07, AUD-22: download_base_url /
+ * cache_dir_for_version / ensure_artifact had zero callers — the audit
+ * flagged ensure_artifact as dead, and download_base_url carried the
+ * second Nexus.ini origin override [loader] download_base.) */
 
 /* Dotted numeric compare, so "1.10.0" beats "1.9.9". */
 static int version_cmp(const std::string& a, const std::string& b) {
@@ -1232,11 +1253,11 @@ static int version_cmp(const std::string& a, const std::string& b) {
     return 0;
 }
 
+/* Pinned update origin. The [loader] update_url override from Nexus.ini is
+ * gone (I-030 follow-up / AUD-22): the ini sits next to the exe in a
+ * user-writable folder, and a local edit could repoint the elevated loader
+ * at any host. */
 static std::wstring update_url(void) {
-    wchar_t path[MAX_PATH * 2], value[512] = L"";
-    swprintf_s(path, L"%sNexus.ini", exe_dir().c_str());
-    GetPrivateProfileStringW(L"loader", L"update_url", L"", value, _countof(value), path);
-    if (value[0]) return value;
     return L"https://tickets.thenexus.cc/api/bot/release/download?product=robrun&file=Nexus.exe";
 }
 
@@ -1260,11 +1281,25 @@ static bool try_update(const std::string& latest) {
     wchar_t swap[MAX_PATH * 3];
     swprintf_s(swap, L"%s.upd_%lu.old", self, (unsigned long)GetTickCount());
 
-    wchar_t bat[MAX_PATH];
-    swprintf_s(bat, L"%hs\\swap.bat", home);
-    FILE* f = _wfopen(bat, L"wb");
-    if (!f) return false;
-    fwprintf(f,
+    /* The batch gets a random name inside a restrictive temp dir and the
+     * write handle is held until CreateProcess: the old fixed
+     * <home>\swap.bat sat 300 ms at a predictable path in a
+     * user-writable directory — a replace window any local user could hit
+     * to run arbitrary commands elevated (I-031/AUD-05). */
+    const std::wstring dir = make_temp_dir();
+    if (dir.empty()) return false;
+    unsigned rbat = next_random();
+    if (!rbat) return false;             /* RNG unavailable: fail closed */
+    wchar_t bat[MAX_PATH * 2];
+    swprintf_s(bat, L"%s\\s%06x.bat", dir.c_str(), rbat & 0xFFFFFF);
+    HANDLE hbat = CreateFileW(bat, GENERIC_WRITE, 0 /* no sharing */,
+                              nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hbat == INVALID_HANDLE_VALUE) return false;
+    int fd = _open_osfhandle((intptr_t)hbat, _O_WRONLY | _O_TEXT);
+    if (fd == -1) { CloseHandle(hbat); return false; }
+    FILE* bf = _fdopen(fd, "w");
+    if (!bf) { _close(fd); return false; }
+    fwprintf(bf,
              L"@echo off\r\n"
              L"ping -n 3 127.0.0.1 >nul\r\n"
              L":wait\r\n"
@@ -1272,9 +1307,10 @@ static bool try_update(const std::string& latest) {
              L"if errorlevel 1 ( ping -n 2 127.0.0.1 >nul & goto wait )\r\n"
              L"move /y \"%hs\" \"%ls\" >nul 2>&1\r\n"
              L"start \"\" \"%ls\"\r\n"
-             L"del \"%%~f0\"\r\n",
-             self, swap, staged, self, self);
-    fclose(f);
+             L"del \"%%~f0\"\r\n"
+             L"rmdir \"%s\"\r\n",
+             self, swap, staged, self, self, dir.c_str());
+    fclose(bf);   /* flushes; the descriptor's HANDLE stays open below */
 
     wchar_t cmd[MAX_PATH * 3];
     swprintf_s(cmd, L"cmd.exe /c \"%ls\"", bat);
@@ -1285,8 +1321,10 @@ static bool try_update(const std::string& latest) {
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi = {};
     if (!CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, FALSE,
-                        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+                        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(hbat);
         return false;
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     ok("updated - restarting");
@@ -1387,13 +1425,24 @@ int wmain(int argc, wchar_t** argv) {
     if (driver_present()) {
         ok("transport already loaded");
     } else if (blocklist_enabled() || hvci_enabled()) {
-        /* First run on a fresh PC: Windows refuses the mapper's carrier. */
+        /* First run on a fresh PC: Windows refuses the mapper's carrier.
+         * The reboot below is only safe when the condition that brought us
+         * here was actually cleared; otherwise RunOnce restarts the loader
+         * into this same branch and the machine reboots forever
+         * (I-032/AUD-06). The attempt counter bounds the loop even when
+         * the registry write reports success but the setting does not
+         * stick (e.g. policy-managed HVCI). */
         step("preparing the kernel transport (first run)");
+        bool hvci_cleared = true;
         if (hvci_enabled()) {
             if (disable_hvci()) ok("Memory Integrity (HVCI) disabled");
-            else out("%s  could not disable Memory Integrity - it must be off for the mapper%s\n", kYellow, kReset);
+            else {
+                hvci_cleared = false;
+                out("%s  could not disable Memory Integrity - it must be off for the mapper%s\n", kYellow, kReset);
+            }
         }
-        if (!disable_blocklist()) {
+        bool blocklist_cleared = disable_blocklist();
+        if (!blocklist_cleared) {
             fail("could not disable the vulnerable-driver blocklist - run Nexus as administrator");
             out("\n  press any key to close (%d s)\n", 5);
             Sleep(5000);
@@ -1401,6 +1450,27 @@ int wmain(int argc, wchar_t** argv) {
             return 1;
         }
         ok("vulnerable-driver blocklist disabled");
+        if (!hvci_cleared) {
+            /* HVCI is still on: a reboot would land right back here. Stop
+             * instead and tell the user to turn Memory Integrity off by
+             * hand (Settings > Windows Security > Core isolation). */
+            fail("Memory Integrity is still on - turn it off in Windows Security (Core isolation), then run Nexus again");
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        int tries = install_attempts();
+        if (tries >= 3) {
+            /* Same guard the mapping-failure path uses: never reboot a
+             * fourth time from this branch. */
+            fail("the kernel transport still needs a reboot after 3 attempts - run Nexus as administrator and check Windows Security");
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        set_install_attempts(tries + 1);
         if (!schedule_resume())
             out("%s  could not schedule the restart - run Nexus again after the reboot%s\n", kYellow, kReset);
         out("%s  first run - Windows needs one reboot to load the driver%s\n", kDim, kReset);
@@ -1419,8 +1489,11 @@ int wmain(int argc, wchar_t** argv) {
         }
         reset_transport_registry();
         const std::wstring dir0 = make_temp_dir();
+        if (dir0.empty()) { fail("could not create a staging folder"); return 1; }
+        unsigned rmap = next_random();
+        if (!rmap) { fail("random generator unavailable"); return 1; }
         wchar_t name[64];
-        swprintf_s(name, L"%s\\k%06x.exe", dir0.c_str(), next_random() & 0xFFFFFF);
+        swprintf_s(name, L"%s\\k%06x.exe", dir0.c_str(), rmap & 0xFFFFFF);
         std::wstring map_path = name;
         /* kd2 ignores its argument and always maps kernel-mode.sys from its own
          * directory; a random dXXXXXX.sys name makes it print
@@ -1487,8 +1560,11 @@ int wmain(int argc, wchar_t** argv) {
      * image is mapped; only the running process keeps it.
      */
     const std::wstring dir = make_temp_dir();
+    if (dir.empty()) { fail("could not create a staging folder"); return 1; }
+    unsigned rov = next_random();
+    if (!rov) { fail("random generator unavailable"); return 1; }
     wchar_t name[64];
-    swprintf_s(name, L"%s\\s%06x.exe", dir.c_str(), next_random() & 0xFFFFFF);
+    swprintf_s(name, L"%s\\s%06x.exe", dir.c_str(), rov & 0xFFFFFF);
     std::wstring overlay_path = name;
     /* WebView2 resolves its shim by name from the image directory. */
     std::wstring wv2_path = dir + L"\\WebView2Loader.dll";
@@ -1545,6 +1621,16 @@ int wmain(int argc, wchar_t** argv) {
     std::string akey(key.begin(), key.end());
     args += L" --key=";
     args.append(akey.begin(), akey.end());
+    /* Give the overlay the game pid: its watcher thread then closes the
+     * overlay AND the menu when the game exits, instead of leaving both
+     * floating on the desktop (the in-process check only runs after the
+     * reader thread starts, so the sign-in window survived a game exit). */
+    if (!g_game_pid) game_running();
+    if (g_game_pid) {
+        wchar_t pidb[24];
+        swprintf_s(pidb, L" --pid=%lu", (unsigned long)g_game_pid);
+        args += pidb;
+    }
 
     switch (install_icons(icons)) {
     case 2: ok("game icons installed"); break;

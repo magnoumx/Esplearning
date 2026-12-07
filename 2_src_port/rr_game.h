@@ -157,6 +157,9 @@ int  game_init(void);
 int game_entry_probe(uint64_t* world, uint64_t* battle, uint64_t* camera);
 void game_gom_diag(FILE* out);
 void game_chain_diag(FILE* out);
+void game_set_probe_class(const char* name);
+void game_table_scan(FILE* f);
+void game_full_scan(FILE* f);
 void game_gom_list_diag(FILE* out);
 void game_objlist_diag(FILE* out);
 typedef struct {

@@ -31,8 +31,11 @@ if not exist "%WV2%\include\WebView2.h" (
     exit /b 1
 )
 
-set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I."
-set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc"
+REM RR_AUTH_ALLOW_UNSIGNED=1: the deployed auth backend does not sign replies
+REM yet (I-030 transition). Accepted replies are logged, never silent. Flip
+REM to 0 once the Worker P-256 key is pinned (owner decision pending).
+set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I. /DRR_AUTH_ALLOW_UNSIGNED=1"
+set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc /DRR_AUTH_ALLOW_UNSIGNED=1"
 
 echo [1/9] rr_esp.c
 cl %CFLAGS% /c rr_esp.c /Fo:rr_esp.obj || goto fail

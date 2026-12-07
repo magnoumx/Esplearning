@@ -201,9 +201,12 @@ static void hk_action(int id) {
         hklogf("END quit");
         InterlockedExchange(&g_quit, 1);
         if (g_hwnd) PostMessageA(g_hwnd, WM_CLOSE, 0, 0);
-    } else if (id == 0) {
+    } else if (id == 5) {
         /* Double-tap of the aim key: drop the current lock so the aim
          * re-acquires the best target instead of holding one that just left.
+         * Id 5, not 0: 0 is the "unmapped" sentinel every input source
+         * filters on (`if (id)`), which made this action unreachable
+         * (I-039/AUD-13).
          */
         extern volatile LONG g_aim_valid;
         g_aim_valid = 0;
@@ -219,25 +222,29 @@ static void hk_action(int id) {
 
 /* Ids are fixed, the keys behind them are not: each id maps to a settings
  * field so a rebind takes effect on the next event without a restart.
+ * 0 is only the "unmapped" sentinel; real actions are 1..5 (I-039).
  */
 static int vk_to_id(int vk) {
     const BR_Config* b = br_get();
-    if (vk == b->aa_key) return 0;
     if (vk == b->hk_menu) return 1;
     if (vk == b->hk_overlay) return 2;
     if (vk == b->hk_panic) return 3;
     if (vk == b->hk_fight) return 4;
+    if (vk == b->aa_key) return 5;
     return 0;
 }
 
 static int hk_vk(int id) {
     const BR_Config* b = br_get();
     return id == 1 ? b->hk_menu : id == 2 ? b->hk_overlay
-         : id == 3 ? b->hk_panic : id == 4 ? b->hk_fight : 0;
+         : id == 3 ? b->hk_panic : id == 4 ? b->hk_fight
+         : id == 5 ? b->aa_key : 0;
 }
 
+
+
 static void hk_release(int id) {
-    if (id < 0 || id > 4) return;
+    if (id < 1 || id > 5) return;
     /* A break can be replayed by the raw path while the key is still held.
      * Clearing the state then re-arms the toggle, so the next auto-repeat
      * keydown flips the feature back off. Only a real release re-arms. */
@@ -248,7 +255,7 @@ static void hk_release(int id) {
 
 static void hk_deliver(int id, const char* src) {
     DWORD now, prev, age;
-    if (id < 1 || id > 3) return;
+    if (id < 1 || id > 5) return;
     int vk = hk_vk(id);
     int down = (GetAsyncKeyState(vk) & 0x8000) != 0;
     now = GetTickCount();
@@ -600,6 +607,31 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
     return ok;
 }
 
+
+    if (json_len <= 0) {
+        /* Decryption failed on a file that is (almost certainly) encrypted:
+         * surface why instead of silently parsing ciphertext as legacy text
+         * and coming up empty (I-033/AUD-07). The legacy fallback stays for
+         * genuinely plaintext files — cfg_load_legacy simply finds no keys. */
+        char logpath[MAX_PATH];
+        rr_log_path("config.log", logpath, sizeof logpath);
+        FILE* lg = fopen(logpath, "a");
+        if (lg) {
+            fprintf(lg, "config decrypt failed (%s) - falling back to legacy parse\n",
+                    config_crypt_get_error());
+            fclose(lg);
+        }
+        /* An empty or missing file is not a config: the legacy parse of a
+         * zero-byte file "succeeds" while applying nothing, and callers used
+         * that as a load-ok, keeping defaults that a later save then made
+         * permanent. Report no-config so the defaults stay defaults until
+         * the user actually saves. */
+        WIN32_FILE_ATTRIBUTE_DATA st;
+        if (!GetFileAttributesExW(path, GetFileExInfoStandard, &st) ||
+            st.nFileSizeLow == 0 && st.nFileSizeHigh == 0)
+            return 0;
+        return cfg_load_legacy(path, b);
+    }
 int br_config_save(void) {
     wchar_t path[MAX_PATH];
     return cfg_path(path, MAX_PATH) && cfg_save_at(path, br_get());
@@ -628,6 +660,15 @@ static void cfg_normalize_masters(BR_Config* b) {
     if (look)  b->master_look = 1;
     if (aim)   b->master_aim = 1;
     if (player) b->master_player = 1;
+    /* The top-level overlay switch is a session convenience (INSERT), not a
+     * persisted preference: configs saved while a broken build drew nothing
+     * kept enabled=0, and every later launch then drew nothing with every
+     * child layer still on - which read as "ESP is dead". If any layer is
+     * still configured on, the master comes back on; a user who wants it off
+     * presses INSERT for this session and the save path keeps writing the
+     * current value, so nothing is forced while it is genuinely off with all
+     * layers off too. */
+    if (player || loot || world || look || radar || aim) b->enabled = 1;
 }
 
 int br_config_load(void) {
@@ -1276,7 +1317,14 @@ static DWORD WINAPI ReadThread(LPVOID p) {
          * permanent "game not found". */
         if (!g_demo && g_rr_pid == 0) {
             if (rr_drv_open()) rr_attach(GAME_EXE);
-            if (g_rr_pid) { game_init(); }
+            if (g_rr_pid) {
+                game_init();
+                /* Reflect attach immediately in the menu pill: the periodic
+                 * 250-tick update only fires every ~8 s while the roster is
+                 * empty (33 ms idle), which left "No game" on screen long
+                 * after the driver had attached. */
+                br_get()->telem_game_pid = (int)g_rr_pid;
+            }
         }
         if (InterlockedCompareExchange(&g_quit, 0, 0)) break;
 
@@ -1528,7 +1576,7 @@ static int KeyPressed(int vk, int* was) {
 static DWORD WINAPI RenderThread(LPVOID p) {
     (void)p;
     timeBeginPeriod(1);
-    int k_f1 = 0, k_ins = 0, k_end = 0, k_f3 = 0;
+    int k_f1 = 0, k_ins = 0, k_end = 0, k_f3 = 0, k_aim = 0;
     uint64_t last_sig = 0;
     DWORD last_post = 0;
     for (;;) {
@@ -1541,13 +1589,19 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             if (!(GetAsyncKeyState(kb->hk_menu) & 0x8000)) InterlockedExchange(&g_hk_armed[1], 1);
             if (!(GetAsyncKeyState(kb->hk_overlay) & 0x8000)) InterlockedExchange(&g_hk_armed[2], 1);
             if (!(GetAsyncKeyState(kb->hk_panic) & 0x8000)) InterlockedExchange(&g_hk_armed[3], 1);
-            if (!(GetAsyncKeyState(kb->hk_fight) & 0x8000)) InterlockedExchange(&g_hk_armed[4], 1);
+            if (!(GetAsyncKeyState(kb->aa_key) & 0x8000)) InterlockedExchange(&g_hk_armed[5], 1);
 
             if (KeyPressed(kb->hk_menu, &k_f1)) hk_deliver(1, "poll");
             static int k_plot;
             if (KeyPressed(kb->hk_overlay, &k_ins)) hk_deliver(2, "poll");
             if (KeyPressed(kb->hk_panic, &k_end)) { hk_deliver(3, "poll"); break; }
             if (KeyPressed(kb->hk_fight, &k_f3)) hk_deliver(4, "poll");
+            /* Aim re-pick (id 5): the poll source is the only one that sees
+             * mouse-button aim keys (the keyboard hook and raw input only
+             * carry keyboard VKs), so this edge check is what makes the
+             * double-tap reachable for the default VK_RBUTTON binding
+             * (I-039). */
+            if (KeyPressed(kb->aa_key, &k_aim)) hk_deliver(5, "poll");
             /* Plot panel toggle: the key flips the saved setting so the menu
              * and the hotkey never disagree.
              */
@@ -1595,8 +1649,18 @@ static DWORD WINAPI RenderThread(LPVOID p) {
         {
             BR_Config* b = br_get();
             DWORD now = timeGetTime();
-            int period = b->menu_open ? 16 : 1;
-            if (g_nrender == 0) period = 200;      /* nothing to draw: 5 fps  */
+            /* 1 ms only bought a hot loop: the signature skip means a frame
+             * is only posted when something actually moved, and 250 Hz of
+             * re-evaluation was pure CPU burn (with a failed present it also
+             * meant a retry every millisecond). 4 ms is still faster than the
+             * game's own tick. */
+            int period = b->menu_open ? 16 : 4;
+            /* Empty roster: 30 fps, not 5. The roster legitimately drops to
+             * zero during scene churn, and at 5 fps the overlay needs up to
+             * 200 ms to show the first marker after the roster refills —
+             * that read as "ESP is slow". 33 ms still costs ~nothing when
+             * the screen is genuinely empty (the signature skips presents). */
+            if (g_nrender == 0) period = 33;
             if (g_hwnd && now - last_post >= (DWORD)period &&
                 !InterlockedCompareExchange(&g_repaint_pending, 0, 0)) {
                 uint64_t sig = frame_signature();
@@ -1688,9 +1752,12 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             last_present = now;
 
             DWORD idle = 1;
-            if (g_nrender == 0) idle = 48;
-            else if (br_get()->menu_open) idle = 1;
+            /* Match the 30 fps empty-roster floor above; 48 ms made the
+             * recovery after a scene change visibly sluggish. */
+            if (g_nrender == 0) idle = 33;
+            else if (br_get()->menu_open) idle = 4;
             else if (!game_focused()) idle = 8;
+            else if (idle < 4) idle = 4;
             /* A slow frame means the game needs the CPU more than the overlay. */
             if (avg_ms > 24) idle = idle < 6 ? 6 : idle;
             else if (avg_ms > 14) idle = idle < 3 ? 3 : idle;
@@ -3857,6 +3924,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_offsets = lpCmd && strstr(lpCmd, "--offsets");
     int mode_layout = lpCmd && strstr(lpCmd, "--layout");
     int mode_chamdiag = lpCmd && strstr(lpCmd, "--chamdiag");
+    int mode_tablescan = lpCmd && strstr(lpCmd, "--tablescan");
+    int mode_fullscan = lpCmd && strstr(lpCmd, "--fullscan");
     int mode_chamtrace = lpCmd && strstr(lpCmd, "--chamtrace");
     int mode_test = lpCmd && strstr(lpCmd, "--selftest");
     int mode_input = lpCmd && strstr(lpCmd, "--inputtest");
@@ -3981,6 +4050,33 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         int rc = run_offsets();
         out_close();
         return rc;
+    }
+        const char* cf = strstr(lpCmd, "--classfind");
+        if (cf) {
+            cf += strlen("--classfind");
+            while (*cf == ' ' || *cf == '=') ++cf;
+            char nm[128]; size_t il = 0;
+            while (cf[il] && cf[il] != ' ' && il + 1 < sizeof nm) { nm[il] = cf[il]; ++il; }
+            nm[il] = 0;
+            game_set_probe_class(nm);
+        }
+    if (mode_tablescan) {
+        out_open("tablescan.log");
+        out("RobRun typeinfo table scan\n");
+        if (!rr_drv_open()) { out("[ts] driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[ts] not running\n"); out_close(); return 2; }
+        game_table_scan(g_out);
+        out_close();
+        return 0;
+    }
+    if (mode_fullscan) {
+        out_open("fullscan.log");
+        out("RobRun forced fallback scan\n");
+        if (!rr_drv_open()) { out("[fs] driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[fs] not running\n"); out_close(); return 2; }
+        game_full_scan(g_out);
+        out_close();
+        return 0;
     }
     if (mode_objlist) {
         out_open("objlist.log");

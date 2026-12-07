@@ -1093,11 +1093,18 @@ static DWORD WINAPI menu_thread(LPVOID){
              * the settings shell gets it with the normal state stream.
              */
             if (g_login_mode) {
-                char auth[320];
-                snprintf(auth, sizeof auth,
-                         "state:{\"auth_state\":%d,\"auth_live\":%d,\"auth_msg\":\"%s\",\"auth_hwid\":\"%s\"}",
-                         (int)rr_auth_state(), rr_auth_live(), rr_auth_message(), g_hwid_hint);
-                wv_send(auth);
+                /* auth_msg is server-controlled free text: build with the
+                 * escaping helpers (jcat_str) instead of raw %s interpolation,
+                 * or one quote in a cloud message breaks the frame and the
+                 * login page sticks on "Checking licence…" (I-036/AUD-10).
+                 * std::string also removes the fixed 320-byte cap. */
+                std::string auth = "state:{";
+                jcat_int(auth, "auth_state", (long long)rr_auth_state(), true);
+                jcat_int(auth, "auth_live", rr_auth_live() ? 1 : 0);
+                jcat_str(auth, "auth_msg", rr_auth_message());
+                jcat_str(auth, "auth_hwid", g_hwid_hint);
+                auth += "}";
+                wv_send(auth.c_str());
                 if (rr_auth_live() && !g_login_done) {
                     /* Hand the same window over to the settings page before hiding
                      * it: F1 must show the menu, not the sign-in shell again. The

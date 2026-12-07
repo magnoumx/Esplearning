@@ -41,9 +41,17 @@
 #define RR_AUTH_PATH_REPORT L"/api/client/report-issue"
 
 /* P-256 public key of the Worker (SubjectPublicKeyInfo, base64). The matching
- * private key is a Worker secret only. Empty disables signature checking, which
- * is the transition mode - it is not a bypass, the server still has to answer.
- */
+ * private key is a Worker secret only. A complete key is the 91-byte DER SPKI
+ * (~124 base64 chars); the constant below is only the 26-byte DER header with
+ * no key material, so no key is pinned yet.
+ *
+ * I-030 fail-closed: a pinned key makes signature verification mandatory -
+ * unsigned, malformed, or forged replies are rejected. The only way to run
+ * without a pinned key is the explicit RR_AUTH_ALLOW_UNSIGNED build flag
+ * (off by default); it is logged once per reply, never silent. */
+#ifndef RR_AUTH_ALLOW_UNSIGNED
+#define RR_AUTH_ALLOW_UNSIGNED 0
+#endif
 static const char kSigningKeyB64[] =
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE";
 
@@ -493,20 +501,22 @@ static void id_cache_write(const char* key, int machine) {
 
 /* Verifies a base64-encoded ECDSA P-256 signature (64-byte IEEE P1363 r||s)
  * over `payload` using `kSigningKeyB64` (91-byte DER SubjectPublicKeyInfo).
- * Returns: 1 = valid signature, 0 = invalid/missing signature, -1 = key not configured.
+ * Returns: 1 = valid signature, 0 = invalid/missing signature or unusable
+ * key, -1 = no key pinned (structural check, not a string-length heuristic:
+ * the key must decode to a complete 91-byte P-256 SPKI ending in
+ * 0x04 || X(32) || Y(32)).
  */
 static int verify_ecdsa_p256(const char* payload, const char* sig_b64) {
-    /* A full uncompressed P-256 SPKI DER is 91 bytes (~124 base64 chars).
-     * The 36-char header prefix alone means no Worker key is pinned yet. */
-    if (strlen(kSigningKeyB64) < 100) return -1;
-    if (!payload || !*payload || !sig_b64 || !*sig_b64) return 0;
-
     BYTE spki[128];
     DWORD spki_len = sizeof spki;
+
     if (!CryptStringToBinaryA(kSigningKeyB64, 0, CRYPT_STRING_BASE64, spki, &spki_len, NULL, NULL))
-        return 0;
-    /* P-256 SPKI ends with 0x04 || X(32) || Y(32) = 65 bytes. */
-    if (spki_len < 65 || spki[spki_len - 65] != 0x04) return 0;
+        return -1;
+    /* A pinned key is a complete 91-byte SPKI: 26-byte DER header + 0x04 ||
+     * X(32) || Y(32). Anything shorter is the header-only placeholder and
+     * counts as "no key pinned" (I-030). */
+    if (spki_len < 91 || spki[spki_len - 65] != 0x04) return -1;
+    if (!payload || !*payload || !sig_b64 || !*sig_b64) return 0;
 
     BYTE sig_raw[128];
     DWORD sig_len = sizeof sig_raw;
@@ -574,15 +584,31 @@ static void apply_reply(const char* body) {
     long long srv = json_int(body, "srv");
     if (srv > 0) g_server_skew = now_epoch() - srv;
 
-    /* If a full P-256 public key is pinned, reject unsigned or forged replies. */
+    /* I-030 fail-closed: with a key pinned, only a verified signature passes.
+     * Without a pinned key the reply is accepted only under the explicit
+     * RR_AUTH_ALLOW_UNSIGNED build flag, and that acceptance is logged -
+     * never silent. Any other outcome (missing, malformed, forged signature;
+     * unusable pinned key) is rejected as tamper. */
     {
         char sig[256] = "", sig_payload[512] = "";
         json_str(body, "sig", sig, sizeof sig);
         json_str(body, "sig_payload", sig_payload, sizeof sig_payload);
         int sv = verify_ecdsa_p256(sig_payload, sig);
-        if (sv == 0) {
-            auth_logf("ECDSA P-256 signature verification failed");
-            set_state(RR_AUTH_TAMPER, "Server signature invalid.");
+        if (sv == 1) {
+            /* verified */
+        } else if (sv < 0 && RR_AUTH_ALLOW_UNSIGNED) {
+            /* Once per process: the auth heartbeat re-validates every reply,
+             * and one line per beat flooded auth.log without adding signal.
+             * Acceptance is still logged, still never silent. */
+            static int warned_unsigned = 0;
+            if (!warned_unsigned) {
+                warned_unsigned = 1;
+                auth_logf("unsigned reply accepted (RR_AUTH_ALLOW_UNSIGNED, no key pinned)");
+            }
+        } else {
+            auth_logf("ECDSA P-256 signature verification failed (sv=%d)", sv);
+            set_state(RR_AUTH_TAMPER,
+                sv < 0 ? "No server signing key pinned." : "Server signature invalid.");
             return;
         }
     }
