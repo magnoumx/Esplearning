@@ -32,7 +32,7 @@
 #include "robrun_sdk_offsets.h"
 #include "rr_cham_model.h"
 #include "rr_rig_map.h"
-/* rr_spawn.h removed 2026-12-08 with the injector (process spawn / DLL load). */
+#include "rr_spawn.h"
 
 /* Discovery timing log, written beside the overlay. Kept small and only at
  * stage boundaries so a cold start can be timed without guessing. */
@@ -3685,7 +3685,7 @@ static int needs_mesh_pose(const BR_Config* cfg, int seated) {
 #else
     (void)seated;
 #endif
-    return cfg->show_box || cfg->show_skeleton || cfg->cham_on || BR_HAS_TRACERS(cfg);
+    return cfg->show_box || cfg->show_skeleton || cfg->cham_on || cfg->aa_on || BR_HAS_TRACERS(cfg);
 }
 
 /* Rig discovery counters. One shot per session, written next to the internal
@@ -4901,10 +4901,19 @@ static void cache_vehicles(void) {
     if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
 }
 
-/* The RR_INTERNAL scene-write block (UNITY_FN game-API typedefs,
- * scene_atmosphere_frame and world_lighting_frame: sky/fog/sun/lighting
- * writes into game scene state) was removed 2026-12-08: it mutated game
- * memory and only ran from the removed camera_push hook. */
+#ifdef RR_INTERNAL
+/* Unity 2026-11-13 scene APIs, called only from the Cinemachine callback. */
+#define UNITY_FN(rva, type) ((type)(uintptr_t)(g_module + (rva)))
+typedef uint64_t (*SC_GET_OBJ)(void*);
+typedef uint64_t (*SC_GET_REF)(uint64_t, void*);
+typedef void (*SC_SET_REF)(uint64_t, uint64_t, void*);
+typedef RR_V3* (*SC_GET_POS)(RR_V3*, uint64_t, void*);
+typedef RR_Q4* (*SC_GET_COLOR)(RR_Q4*, uint64_t, void*);
+typedef void (*SC_SET_COLOR)(uint64_t, const RR_Q4*, void*);
+typedef int (*SC_GET_INT)(uint64_t, void*);
+typedef void (*SC_SET_INT)(uint64_t, int, void*);
+typedef float (*SC_GET_FLOAT)(uint64_t, void*);
+typedef void (*SC_SET_FLOAT)(uint64_t, float, void*);
 
 static int scene_alive(uint64_t obj) {
     return PL(obj) && PL(rr_u64(obj + 0x10));
@@ -5789,7 +5798,7 @@ static int render_anchor_point(uint64_t native, uint64_t hierarchy, RR_V3* point
 void game_refresh_render_players(RR_PLAYER* players, int count, const RR_CAMERA* cam) {
     if (!cam->valid) return;
     const BR_Config* cfg = br_get();
-    if (!cfg->enabled) return;
+    if (!cfg->enabled && !cfg->aa_on) return;
     for (int i=0; i<count; ++i) {
         RR_PLAYER* p = &players[i];
         if (!p->valid || !p->full_rig || p->nbones != RR_CHAM_BONES || p->hidden_in_object ||
@@ -7985,14 +7994,14 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         if(p->hidden_in_object)p->head=snap[i].hidden_anchor;
 
         const int want_pose = needs_mesh_pose(cfg, p->inveh);
-        int want_fallback_bones = cfg->show_box || cfg->show_skeleton;
-        int want_seated_mesh = cfg->show_box || cfg->cham_on;
+        int want_fallback_bones = cfg->show_box || cfg->show_skeleton || cfg->aa_on;
+        int want_seated_mesh = cfg->show_box || cfg->cham_on || cfg->aa_on;
 #ifdef RR_INTERNAL
         want_fallback_bones |= p->inveh && cfg->enabled;
         want_seated_mesh |= cfg->enabled;
 #endif
         int mesh_ok=0;
-        if (!p->hidden_in_object && (cfg->enabled || (p->local && BR_HAS_TRACERS(cfg))) && snap[i].mesh_h &&
+        if (!p->hidden_in_object && (cfg->enabled || cfg->aa_on || (p->local && BR_HAS_TRACERS(cfg))) && snap[i].mesh_h &&
             (!p->inveh || want_seated_mesh)) {
             /* A malformed or recycled rig must not suppress every ESP marker. */
             if (g_pose_diag_enabled && !p->local) ++g_pose_diag.attempts;
@@ -8249,11 +8258,10 @@ static int tr_read_args(uint64_t args, RR_V3* origin, RR_V3* direction) {
 }
 #endif
 
-/* The RR_INTERNAL muzzle-capture block (g_muzzle/g_rig_muzzle,
- * tr_weapon_height, tracer_rig_muzzle, local_character_view,
- * capture_muzzle and the rig/rr_local_model.inc include) was removed
- * 2026-12-08: it invoked game functions (Unity transform getters) from the
- * patched scene hook and had no caller once camera_push was gone. */
+#ifdef RR_INTERNAL
+static SRWLOCK g_muzzle_lock = SRWLOCK_INIT;
+static struct { uint64_t world, local; DWORD at; RR_V3 point; } g_muzzle;
+static struct { uint64_t world, local; DWORD at; RR_V3 point; } g_rig_muzzle;
 
 static int tr_weapon_height(const RR_V3* point, const RR_V3* feet) {
     const float dx = point->x-feet->x, dz = point->z-feet->z;
@@ -8381,10 +8389,14 @@ void game_update_tracers(int enabled) {
     const uint64_t args = rr_u64(local + RR_OFF_CHAR_SHOTARGS);
     if (!u_is(args, "ShotArgsModel")) goto done;
     RR_V3 origin, aim;
+#ifdef RR_INTERNAL
+    if (!tr_read_args(args, &origin, &aim)) goto done;
+#else
     const uint64_t pos = rr_u64(args + RR_OFF_ARGS_POS);
     const uint64_t dir = rr_u64(args + RR_OFF_ARGS_DIR);
     if (!PL(pos) || !tr_read_vec(pos, &origin, 0)) goto done;
     if (!PL(dir) || !tr_read_vec(dir, &aim, 1)) goto done;
+#endif
 
     const uint64_t arr = rr_u64(res + RR_OFF_RES_ARRAY);
     uint64_t data = 0;
@@ -8563,6 +8575,9 @@ int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
          */
         Sleep(12);
     }
+#ifdef RR_INTERNAL
+    if (BR_HAS_TRACERS(cfg)) tracer_rig_muzzle(out, count, g_world);
+#endif
     game_update_tracers(BR_HAS_TRACERS(cfg));
     return count;
 }
@@ -8639,7 +8654,16 @@ void game_w2s_many(const RR_CAMERA* cam, const RR_V3* world, int count, int w, i
     }
 }
 
-/* Free camera (position writes on the local transform) removed 2026-12-08. */
+/* ---- free camera -------------------------------------------------------
+ *
+ * Moves the camera model itself along its own basis, so the view goes through
+ * walls without touching the player. WASD-style keys are read straight from the
+ * keyboard state; Shift multiplies the speed. The model's position is written
+ * in place, so the value is overwritten by the game as soon as the mode is off.
+ */
+static volatile LONG g_fc_on;
+static float g_fc_pos[3];
+static int   g_fc_have;
 
 /* The camera is rebuilt from the local character every frame, so writing the
  * camera model position was overwritten before it rendered - which is why free

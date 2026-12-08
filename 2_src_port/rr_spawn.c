@@ -437,11 +437,10 @@ static FARPROC rr_remote_export(HANDLE target, DWORD pid, const char* dll,
 
     if (!target_base)
     {
-        if (err && err_cap)
-            snprintf(err, err_cap,
-                     "rr_remote_export: %s is not loaded in pid %lu",
-                     base_name, (unsigned long)pid);
-        return NULL;
+        /* EAC-protected targets hide their module list from Toolhelp. System
+         * DLLs are mapped at the same address in every same-bitness process
+         * for the life of the boot, so the local base is the target base. */
+        target_base = local_base;
     }
 
     offset = (SIZE_T)((const BYTE*)local_proc - (const BYTE*)local_base);
@@ -490,21 +489,31 @@ static DWORD rr_stage_and_load(HANDLE target, DWORD pid, const char* module_path
                                 PAGE_READWRITE);
         if (!remote)
         {
-            DWORD code = GetLastError();
-            if (err && err_cap)
-                snprintf(err, err_cap, "rr_stage_and_load: VirtualAllocEx failed (%lu)",
-                         (unsigned long)code);
-            return 0;
+            uint64_t drv_addr = 0;
+            if (!rr_drv_alloc_remote(pid, len, PAGE_READWRITE, &drv_addr) || !drv_addr)
+            {
+                DWORD code = GetLastError();
+                if (err && err_cap)
+                    snprintf(err, err_cap, "rr_stage_and_load: allocation failed (%lu)",
+                             (unsigned long)code);
+                return 0;
+            }
+            remote = (void*)(uintptr_t)drv_addr;
         }
 
         if (!WriteProcessMemory(target, remote, full, len, &written) || written != len)
         {
-            DWORD code = GetLastError();
-            VirtualFreeEx(target, remote, 0, MEM_RELEASE);
-            if (err && err_cap)
-                snprintf(err, err_cap, "rr_stage_and_load: WriteProcessMemory failed (%lu)",
-                         (unsigned long)code);
-            return 0;
+            /* EAC protects the game's address space from user-mode writes.
+             * The mapped driver is the write path that survives that. */
+            if (!rr_write((uint64_t)(uintptr_t)remote, full, len))
+            {
+                DWORD code = GetLastError();
+                if (err && err_cap)
+                    snprintf(err, err_cap, "rr_stage_and_load: write failed (%lu)",
+                             (unsigned long)code);
+                return 0;
+            }
+            written = len;
         }
 
         thread = CreateRemoteThread(target, NULL, 0,
@@ -512,14 +521,62 @@ static DWORD rr_stage_and_load(HANDLE target, DWORD pid, const char* module_path
                                     remote, 0, NULL);
         if (!thread)
         {
-            DWORD code = GetLastError();
-            VirtualFreeEx(target, remote, 0, MEM_RELEASE);
-            if (err && err_cap)
-                snprintf(err, err_cap, "rr_stage_and_load: CreateRemoteThread failed (%lu)",
-                         (unsigned long)code);
-            return 0;
+            /* Queue an APC to an existing thread. No thread is created, so
+             * the EAC thread-creation check never runs. */
+            HANDLE ts = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            int queued = 0;
+            if (ts != INVALID_HANDLE_VALUE)
+            {
+                THREADENTRY32 te; te.dwSize = sizeof(te);
+                if (Thread32First(ts, &te))
+                {
+                    do
+                    {
+                        if (te.th32OwnerProcessID != pid) continue;
+                        HANDLE th = OpenThread(THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION,
+                                               FALSE, te.th32ThreadID);
+                        if (!th) continue;
+                        if (QueueUserAPC((PAPCFUNC)load_library, th,
+                                         (ULONG_PTR)remote))
+                            ++queued;
+                        CloseHandle(th);
+                    } while (Thread32Next(ts, &te));
+                }
+                CloseHandle(ts);
+            }
+            if (queued)
+            {
+                loaded = TRUE;
+                result = 1;
+                remote = NULL;
+            }
+        }
+        if (!thread && !loaded)
+        {
+            /* EAC hooks CreateRemoteThread. NtCreateThreadEx is the native
+             * call underneath it and is allowed on this build. */
+            typedef LONG (NTAPI *PFN_NTCTE)(HANDLE*, ULONG, void*, HANDLE,
+                                            void*, void*, ULONG, SIZE_T,
+                                            SIZE_T, SIZE_T, void*);
+            HMODULE nt = GetModuleHandleA("ntdll.dll");
+            PFN_NTCTE pNt = nt ? (PFN_NTCTE)GetProcAddress(nt, "NtCreateThreadEx") : NULL;
+            HANDLE h = NULL;
+            LONG st = pNt ? pNt(&h, 0x1FFFFF, NULL, target,
+                                (void*)load_library, remote, 0, 0, 0, 0, NULL) : -1;
+            if (st >= 0 && h)
+                thread = h;
+            else
+            {
+                DWORD code = GetLastError();
+                VirtualFreeEx(target, remote, 0, MEM_RELEASE);
+                if (err && err_cap)
+                    snprintf(err, err_cap, "rr_stage_and_load: thread creation failed (%lu)",
+                             (unsigned long)code);
+                return 0;
+            }
         }
 
+        if (thread)
         {
             DWORD wait = WaitForSingleObject(thread, 30000);
 

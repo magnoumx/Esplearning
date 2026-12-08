@@ -113,6 +113,8 @@ void draw_radar(const RR_PLAYER* arr, int n, const RR_CAMERA* cam,
         /* Two rays at half the vertical FOV, scaled by aspect, so the wedge is
          * the area the camera actually covers.
          */
+        float half = b->aa_fov_px > 0 ? 0.0f : 0.0f;
+        (void)half;
         float fov_v = 60.0f;
         if (cam && cam->valid && cam->fov > 5.0f && cam->fov < 170.0f) fov_v = cam->fov;
         float aspect = (vh > 0) ? (float)vw / (float)vh : 1.7778f;

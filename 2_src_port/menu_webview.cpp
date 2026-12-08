@@ -24,8 +24,7 @@
 #include "wv2_cb.h"
 #include "rr_game.h"
 #include "rr_mem.h"
-/* rr_clean.h removed 2026-12-08 with the environment-clean (DHCP/mask)
- * feature. */
+#include "rr_clean.h"
 #include "rr_unity.h"
 #include "rr_auth.h"
 

@@ -1,4 +1,4 @@
-/* rr_mem.c - user-mode read transport and target-module lookup.
+/* rr_mem.c - NxPort IOCTL transport and target-module lookup.
  *
  * Open a device, load its session key and send bounded memory requests.
  * The module walker reads the target PEB and loader entries so callers can
@@ -6,6 +6,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winternl.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <string.h>
@@ -222,14 +223,15 @@ int rr_drv_open(void) {
 }
 
 void rr_drv_close(void) {
-    if (g_proc) { CloseHandle(g_proc); g_proc = NULL; }
+    if (g_dev) { CloseHandle(g_dev); g_dev = NULL; }
+    g_pdioc = NULL;
     g_peb = 0;
     g_ok = 0;
 }
 
 int rr_drv_live(void) { return g_ok; }
 
-int rr_drv_ready(void) { return g_proc != NULL; }
+int rr_drv_ready(void) { return (g_dev && g_pdioc && g_drvkey) ? 1 : 0; }
 
 /* Veil (process list). */
 
@@ -293,6 +295,7 @@ int rr_drv_mouse_move(int dx, int dy, int buttons, int wheel) {
 }
 
 /* Region. */
+/* Allocate in the target. */
 
 #define IOCTL_ALLOC MKCTL(0x8A9u)
 
@@ -370,17 +373,26 @@ long rr_drv_get_context(uint32_t thread_id, RR_THREAD_CTX* out) {
 }
 
 int rr_query_region(uint64_t addr, RR_REGION* out) {
-    if (!g_proc || !out) return 0;
-    MEMORY_BASIC_INFORMATION mbi;
-    memset(&mbi, 0, sizeof(mbi));
-    SIZE_T got = VirtualQueryEx(g_proc, (LPCVOID)(ULONG_PTR)addr, &mbi, sizeof(mbi));
-    if (got != sizeof(mbi)) return 0;
-    out->state  = (uint32_t)mbi.State;
-    out->protect = (uint32_t)mbi.Protect;
-    out->type   = (uint32_t)mbi.Type;
-    out->base   = (uint64_t)(ULONG_PTR)mbi.BaseAddress;
-    out->size   = (uint64_t)mbi.RegionSize;
+    if (!g_dev || !g_pdioc || !out) return 0;
+    DRVCMD c;
+    c.key = g_drvkey;
+    c.size = 0;
+    c.pid = g_rr_pid;
+    c.pad = 0;
+    c.address = (ULONG_PTR)addr;
+    uint8_t buf[32];
+    memset(buf, 0, sizeof(buf));
+    IO_STATUS_BLOCK ios;
+    memset(&ios, 0, sizeof(ios));
+    NTSTATUS st = g_pdioc(g_dev, NULL, NULL, NULL, &ios, MKCTL(0x8A6u),
+                          &c, (ULONG)sizeof(c), buf, (ULONG)sizeof(buf));
     g_calls++;
+    if (st < 0 || ios.Information < 32) return 0;
+    memcpy(&out->state, buf + 0, 4);
+    memcpy(&out->protect, buf + 4, 4);
+    memcpy(&out->type, buf + 8, 4);
+    memcpy(&out->base, buf + 16, 8);
+    memcpy(&out->size, buf + 24, 8);
     return 1;
 }
 
@@ -470,12 +482,11 @@ int rr_read_batch(RR_RD_REQ* items, int n) {
     uint32_t dataOff = 0;
     int ok = 0;
     for (int i = 0; i < n; i++) {
-        SIZE_T got = 0;
-        if (g_proc && ReadProcessMemory(g_proc, (LPCVOID)(ULONG_PTR)items[i].addr,
-                                        items[i].dst, items[i].size, &got) &&
-            got == items[i].size) {
+        if (flags[i]) {
+            memcpy(items[i].dst, buf + dataOff, items[i].size);
             ok++;
         }
+        dataOff += items[i].size;
     }
     g_bytes += (long)off;
     free(buf);
@@ -486,18 +497,26 @@ int rr_read_batch(RR_RD_REQ* items, int n) {
 /* Read. */
 
 int rr_read(uint64_t addr, void* out, size_t n) {
-    if (!out || n == 0 || n > 0x10000u) return 0;
-    if (!g_proc) { g_ok = 0; return 0; }
+    if (!g_dev || !g_pdioc || !out || n == 0 || n > 0x10000u) return 0;
+    ioctl_lock();
     DWORD t0 = GetTickCount();
     InterlockedIncrement(&g_read_inflight);
-    SIZE_T got = 0;
-    int st = ReadProcessMemory(g_proc, (LPCVOID)(ULONG_PTR)addr, out, n, &got);
+    DRVCMD c;
+    c.size = n;
+    c.pid = g_rr_pid;
+    c.pad = 0;
+    c.address = (ULONG_PTR)addr;
+    IO_STATUS_BLOCK ios;
+    memset(&ios, 0, sizeof(ios));
+    NTSTATUS st = g_pdioc(g_dev, NULL, NULL, NULL, &ios, IOCTL_READ,
+                          &c, (ULONG)sizeof(c), out, (ULONG)n);
     InterlockedDecrement(&g_read_inflight);
     if (GetTickCount() - t0 > 1000) InterlockedIncrement(&g_read_slow);
     g_calls++;
     g_bytes += (long)n;
-    if (st && got == n) {
+    if (st >= 0 && ios.Information == n) {
         g_ok = 1;
+        LeaveCriticalSection(&g_ioctl_cs);
         return 1;
     }
     LeaveCriticalSection(&g_ioctl_cs);
@@ -614,16 +633,9 @@ uint64_t rr_image_base(void) {
 }
 
 uint64_t rr_peb(void) {
+    uint64_t b = 0;
     if (g_peb) return g_peb;
-    if (!g_proc) return 0;
-    fNtQIP qip = (fNtQIP)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
-    if (!qip) return 0;
-    RR_PBI pbi;
-    memset(&pbi, 0, sizeof(pbi));
-    ULONG ret = 0;
-    LONG st = qip(g_proc, 0 /*ProcessBasicInformation*/, &pbi, sizeof(pbi), &ret);
-    if (st < 0 || !pbi.PebBaseAddress) return 0;
-    g_peb = (uint64_t)(ULONG_PTR)pbi.PebBaseAddress;
+    if (ioctl_ptr(IOCTL_PEB, &b)) g_peb = b;
     return g_peb;
 }
 
@@ -670,6 +682,11 @@ int rr_module(const char* name, uint64_t* base, uint32_t* size) {
                 }
             }
         }
+        /* A transient read failure of the flink aborts the whole walk and
+         * turns "GameAssembly.dll is loaded" into "missed" (seen live: the
+         * walk logged 5 entries, stopped, and module discovery reported the
+         * game image as not found while the game was running a match). Retry
+         * the link a few times before giving up. */
         uint64_t next = rr_u64(cur);
         for (int r = 0; !PL(next) && r < 3; r++) { Sleep(2); next = rr_u64(cur); }
         cur = next;

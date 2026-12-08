@@ -43,6 +43,9 @@ int br_config_set(BR_Config* b, const char* key, int value) {
                 "show_loot", "show_loot_nodes", "loot_label", "loot_min_value", "show_loot_value"
             };
             static const char* const look_children[] = { "show_skeleton", "cham_on", "cham_alpha" };
+            static const char* const aim_children[] = {
+                "aa_on", "aa_mode", "aa_smooth", "aa_deadzone", "aa_fov_px", "aa_bone"
+            };
             int is_player = !strncmp(field->key, "show_", 5) && strstr(field->key, "box") ;
             for (size_t k = 0; k < sizeof world_children / sizeof world_children[0]; ++k)
                 if (!strcmp(field->key, world_children[k])) { b->master_world = 1; b->fight_mode = 0; }
@@ -50,6 +53,8 @@ int br_config_set(BR_Config* b, const char* key, int value) {
                 if (!strcmp(field->key, loot_children[k])) { b->master_loot = 1; b->fight_mode = 0; }
             for (size_t k = 0; k < sizeof look_children / sizeof look_children[0]; ++k)
                 if (!strcmp(field->key, look_children[k])) b->master_look = 1;
+            for (size_t k = 0; k < sizeof aim_children / sizeof aim_children[0]; ++k)
+                if (!strcmp(field->key, aim_children[k])) b->master_aim = 1;
             if (!strcmp(field->key, "radar_on")) { b->master_radar = 1; b->fight_mode = 0; }
             if (is_player) b->master_player = 1;
             if (!strcmp(field->key, "show_box") || !strcmp(field->key, "show_name") ||

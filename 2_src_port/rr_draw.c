@@ -35,6 +35,8 @@ static DWORD rr_anim_ms(void) {
     return rr_anim_pinned ? rr_anim_pinned_ms : GetTickCount();
 }
 
+extern LONG g_aim_cx, g_aim_cy;   /* published by the aim worker */
+extern volatile LONG g_aim_valid;
 
 /* defined below; the radar draws before them */
 
@@ -421,6 +423,39 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         drawn++;
     }
 
+    /* Aim target line: centre to the picked joint. Drawn from the same pick the
+     * mouse step uses, so it never points at a candidate the aim ignores.
+     */
+    if (b->master_aim && b->aa_on && b->show_aim_line) {
+        for (int i = 0; i < n; ++i) {
+            const RR_PLAYER* t = &arr[i];
+            if (!t->valid || t->local) continue;
+            float sx, sy;
+            if (!game_w2s(cam, &t->head, vw, vh, &sx, &sy)) continue;
+            float dx = sx - (float)vw * 0.5f, dy = sy - (float)vh * 0.5f;
+            if (dx*dx + dy*dy > (float)b->aa_fov_px * (float)b->aa_fov_px) continue;
+            gpu_pen(NX_RGBA(120, style_slot(14)), 1.0f);
+            r_line((float)vw * 0.5f, (float)vh * 0.5f, sx, sy);
+            break;
+        }
+    }
+    /* Aim-assist FOV circle: same circle that defines the capture zone. */
+    if (b->master_aim && b->aa_on && b->aa_show_fov) {
+        int r = b->aa_fov_px;
+        if (r < 10) r = 10;
+        if (r > 1200) r = 1200;
+        r_ellipse((float)vw * 0.5f, (float)vh * 0.5f, (float)r, (float)r,
+                  style_slot(14), 1.0f);
+    }
+    /* Target line: crosshair to the point the aim is currently driving at. */
+    if (b->show_target_line && InterlockedCompareExchange(&g_aim_valid, 0, 0)) {
+        LONG ax = InterlockedCompareExchange(&g_aim_cx, 0, 0);
+        LONG ay = InterlockedCompareExchange(&g_aim_cy, 0, 0);
+        if (ax > 0 && ay > 0) {
+            gpu_pen(NX_RGBA(150, style_slot(7)), 1.2f);
+            r_line((float)vw * 0.5f, (float)vh * 0.5f, (float)ax, (float)ay);
+        }
+    }
     draw_plot_panel(vw, vh);
     if (m_player) draw_oof(arr, n, cam, vw, vh, b);
     if (m_radar && b->radar_on && n > 0) draw_radar(arr, n, cam, vw, vh, b);

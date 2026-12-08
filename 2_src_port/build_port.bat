@@ -70,6 +70,7 @@ cl %CFLAGS% /c rr_scene.c /Fo:rr_scene.obj || goto fail
 cl %CFLAGS% /c rr_replay.c /Fo:rr_replay.obj || goto fail
 cl %CFLAGS% /c rr_frame.c /Fo:rr_frame.obj || goto fail
 cl %CFLAGS% /c rr_render.c /Fo:rr_render.obj || goto fail
+cl %CFLAGS% /c rr_aim.c /Fo:rr_aim.obj || goto fail
 cl %CFLAGS% /c rr_auth.c /Fo:rr_auth.obj || goto fail
 cl %CFLAGS% /c rr_los_geom.c /Fo:rr_los_geom.obj || goto fail
 cl %CFLAGS% /c rr_los_capture.c /Fo:rr_los_capture.obj || goto fail
@@ -78,9 +79,12 @@ cl %CFLAGS% /c rr_los.c /Fo:rr_los.obj || goto fail
 echo [7/9] gpu.cpp + menu_webview.cpp
 cl %CXXFLAGS% /c /I "%WV2%\include" gpu.cpp /Fo:gpu.obj || goto fail
 cl %CXXFLAGS% /c /I "%WV2%\include" menu_webview.cpp /Fo:menu_webview.obj || goto fail
+echo [8/9] rr_spawn.c rr_nodescan.c rr_classscan.c + rr_find.c
+cl %CFLAGS% /c rr_spawn.c /Fo:rr_spawn.obj || goto fail
 cl %CFLAGS% /c rr_nodescan.c /Fo:rr_nodescan.obj || goto fail
 cl %CFLAGS% /c rr_classscan.c /Fo:rr_classscan.obj || goto fail
 cl %CFLAGS% /c rr_find.c /Fo:rr_find.obj || goto fail
+cl %CFLAGS% /c rr_clean.c /Fo:rr_clean.obj || goto fail
 cl %CFLAGS% /c rr_friends.c /Fo:rr_friends.obj || goto fail
 echo [9/9] resources + link
 rem A running overlay locks both the local output and the 1_run copy, so the

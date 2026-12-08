@@ -545,6 +545,10 @@ body[data-preview="1"] #preview{display:inline-block}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 4 5.3 4 8.5s-1.5 6.1-4 8.5c-2.5-2.4-4-5.3-4-8.5s1.5-6.1 4-8.5z"/></svg>
         World
       </button>
+      <button type="button" role="tab" data-tab="aim" aria-selected="false" aria-controls="aim" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21"/></svg>
+        Aim
+      </button>
       <button type="button" role="tab" data-tab="radar" aria-selected="false" aria-controls="radar" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 12l5-5"/><circle cx="12" cy="12" r="3" opacity=".55"/></svg>
         Radar
@@ -552,6 +556,14 @@ body[data-preview="1"] #preview{display:inline-block}
       <button type="button" role="tab" data-tab="colors" aria-selected="false" aria-controls="colors" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z"/></svg>
         Colors
+      </button>
+      <button type="button" role="tab" data-tab="environment" aria-selected="false" aria-controls="environment" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L20 7.8v8.4L12 20.5 4 16.2V7.8z"/><path d="M12 12v8.5" opacity=".55"/></svg>
+        Environment
+      </button>
+      <button type="button" role="tab" data-tab="rcs" aria-selected="false" aria-controls="rcs" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 18.5L18.5 4.5"/><path d="M13 4.5h5.5V10"/><path d="M4.5 12.5h5"/></svg>
+        RCS
       </button>
       <button type="button" role="tab" data-tab="risky" aria-selected="false" aria-controls="risky" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>
@@ -607,6 +619,8 @@ body[data-preview="1"] #preview{display:inline-block}
               <label class="row"><span>Vehicle occupants<small>Only when seat data is readable</small></span><input type="checkbox" data-key="show_vehicle_occupants"><i class="sw"></i></label>
               <label class="row"><span>Vehicle owner + speed<small>Owner nickname, engine state, km/h</small></span><input type="checkbox" data-key="car_owner"><i class="sw"></i></label>
               <label class="row"><span>Hide my vehicle<small>Skip the car you are sitting in</small></span><input type="checkbox" data-key="hide_local_vehicle" checked><i class="sw"></i></label>
+              <label class="row"><span>Free camera<small>W/A/S/D + Space/Ctrl, Shift boost</small></span><input type="checkbox" data-key="freecam_on"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Free cam speed</span><output></output></span><input type="range" min="5" max="400" step="5" value="40" data-key="freecam_speed" data-unit=""></label>
               <label class="row"><span>Body silhouettes<small>Top-down shape per model: sedan, pickup, truck, bike, helicopter, boat</small></span><input type="checkbox" data-key="vehicle_icons"><i class="sw"></i></label>
               <div class="row">
                 <span>Vehicle shape<small>Outline follows the real body</small></span>
@@ -631,7 +645,6 @@ body[data-preview="1"] #preview{display:inline-block}
               <label class="row"><span>8-way text outline<small>Full halo ring; off uses 2 diagonal passes</small></span><input type="checkbox" data-key="text_outline8" checked><i class="sw"></i></label>
               <label class="row"><span>No camera shake<small>Damps recoil jitter while firing</small></span><input type="checkbox" data-key="no_shake"><i class="sw"></i></label>
               <div class="row"><span>ESP priorities<small>Z-order, overlap, anchors, crew merge, compact, fire-minimal</small></span><button type="button" class="cycle" data-key="esp_priority" data-values="0,1,2,3,4,5,6,7" data-labels="Default|Z-order|Overlap|Split anchors|Merge solo|Crew card|Compact >100m|Fire minimal">Default</button></div>
-              <label class="row"><span>Friend whitelist<small>Skips listed names and colours them green</small></span><input type="checkbox" data-key="friends_on" checked><i class="sw"></i></label>
               <label class="row"><span>Friend whitelist<small>Skips listed names in aim, triggerbot and colours them green</small></span><input type="checkbox" data-key="friends_on" checked><i class="sw"></i></label>
               <label class="row"><span>Hitboxes<small>Draw the aim volumes (sphere or capsule)</small></span><input type="checkbox" data-key="show_hitbox"><i class="sw"></i></label>
               <div class="row"><span>Hitbox style<small>Sphere rings or capsule segments</small></span><button type="button" class="cycle" data-key="hitbox_style" data-values="0,1" data-labels="Sphere|Capsule">Sphere</button></div>
@@ -760,6 +773,7 @@ body[data-preview="1"] #preview{display:inline-block}
               <label class="row"><span>Vehicle loot</span><input type="checkbox" data-key="show_vehicle_loot"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Minimum value</span><output></output></span><input type="range" min="0" max="5000" step="10" value="0" data-key="loot_min_value" data-unit=" $"></label>
               <label class="row"><span>Show value<small>Price next to the name</small></span><input type="checkbox" data-key="show_loot_value" checked><i class="sw"></i></label>
+              <label class="row"><span>Instant loot<small>Reveals every item the moment a container opens</small></span><input type="checkbox" data-key="instant_loot"><i class="sw"></i></label>
             </div>
           </article>
           <article class="card">
@@ -817,14 +831,98 @@ body[data-preview="1"] #preview{display:inline-block}
         </div>
       </section>
 
+      <section id="aim" role="tabpanel" aria-label="Aim" hidden>
+        <div class="phead">
+          <h1>Aim</h1>
+          <p>Moves the mouse toward a joint inside the FOV circle. It uses the same camera as the ESP, so it costs no extra reads.</p>
+        </div>
+        <div class="grid">
+          <article class="card">
+            <h2>Master</h2>
+            <div class="rows">
+              <label class="row"><span>Aim assist<small>Whole subsystem</small></span><input type="checkbox" data-key="master_aim"><i class="sw"></i></label>
+            </div>
+          </article>
+          <article class="card">
+            <h2>Targeting</h2>
+            <div class="rows">
+              <label class="row"><span>Aim assist<small>Hold the bound key to engage</small></span><input type="checkbox" data-key="aa_on"><i class="sw"></i></label>
+              <label class="row"><span>Draw FOV circle</span><input type="checkbox" data-key="aa_show_fov" checked><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Camera FOV</span><output></output></span><input type="range" min="0" max="160" step="1" value="0" data-key="fov_change" data-unit=" deg"></label>
+              <label class="row"><span>Visible only<small>Skip targets behind collision geometry</small></span><input type="checkbox" data-key="aa_los_on"><i class="sw"></i></label>
+              <label class="row"><span>Closest target first</span><input type="checkbox" data-key="aa_closest_first"><i class="sw"></i></label>
+              <label class="row"><span>Multipoint hitbox<small>Samples around the bone and keeps a visible point</small></span><input type="checkbox" data-key="aa_multipoint"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Humanization</span><output></output></span><input type="range" min="0" max="100" step="5" value="0" data-key="aa_humanize" data-unit=" %"></label>
+              <label class="row"><span>Target line<small>Crosshair to the current aim point</small></span><input type="checkbox" data-key="show_target_line"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Multipoint size</span><output></output></span><input type="range" min="20" max="300" step="10" value="100" data-key="aa_multipoint_scale" data-unit=" %"></label>
+              <label class="row"><span>Target clan members</span><input type="checkbox" data-key="aa_target_clan"><i class="sw"></i></label>
+              <label class="row"><span>Target police coworkers</span><input type="checkbox" data-key="aa_target_police"><i class="sw"></i></label>
+              <label class="row"><span>Target party<small>Aim at squad mates</small></span><input type="checkbox" data-key="aa_target_party"><i class="sw"></i></label>
+            </div>
+            <div class="status"><span>Collision data</span><output id="los">Off</output></div>
+          </article>
+
+          <article class="card">
+            <h2>Control</h2>
+            <div class="rows">
+              <div class="row" style="cursor:default">
+                <span>Target group<small>Nearest joint inside the group</small></span>
+                <button type="button" class="cycle" data-key="aa_bone" data-values="0,1,2,3,4,5,6,7,8,9" data-labels="Head|Neck &amp; shoulders|Chest &amp; spine|Pelvis &amp; hips|Closest body joint|Arms|Legs|Face|Hands &amp; fingers|Feet &amp; toes">Head</button>
+              </div>
+              <div class="bind">
+                <span>Hold key</span>
+                <button id="bind" type="button">Alt</button>
+              </div>
+              <label class="srow"><span class="top"><span>FOV radius</span><output></output></span><input type="range" min="30" max="600" step="5" value="150" data-key="aa_fov_px" data-unit=" px"></label>
+              <label class="srow"><span class="top"><span>Smoothing</span><output></output></span><input type="range" min="1" max="10" step="1" value="5" data-key="aa_smooth"></label>
+              <label class="srow"><span class="top"><span>Strength<small>Mouse counts per pixel of error. Tune until it lands.</small></span><output></output></span><input type="range" min="10" max="400" step="5" value="100" data-key="aa_aim_cal"></label>
+              <label class="srow"><span class="top"><span>Aim range</span><output></output></span><input type="range" min="0" max="1000" step="10" value="0" data-key="aa_dist" data-unit=" m"></label>
+              <div class="row" style="cursor:default">
+                <span>Mode<small>Normal eases, instant snaps</small></span>
+                <button type="button" class="cycle" data-key="aa_mode" data-values="0,1,2" data-labels="Normal|Instant lock|Silent (snap on fire)">Normal</button>
+              </div>
+              <label class="srow"><span class="top"><span>Deadzone<small>Rest inside this radius</small></span><output></output></span><input type="range" min="0" max="40" step="1" value="2" data-key="aa_deadzone" data-unit=" px"></label>
+              <label class="row"><span>Prediction<small>Lead a moving target</small></span><input type="checkbox" data-key="aa_prediction" checked><i class="sw"></i></label>
+              <label class="row"><span>Lead vehicles<small>Predict seated/vehicle targets separately</small></span><input type="checkbox" data-key="pred_vehicle" checked><i class="sw"></i></label>
+              <label class="row"><span>Lead with sample age<small>Adds the measured snapshot age to the lead</small></span><input type="checkbox" data-key="pred_camera" checked><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Network buffer</span><output></output></span><input type="range" min="0" max="300" step="5" value="0" data-key="pred_network_ms" data-unit=" ms"></label>
+              <label class="srow"><span class="top"><span>Lead scale</span><output></output></span><input type="range" min="10" max="300" step="5" value="100" data-key="pred_scale" data-unit=" %"></label>
+              <label class="row"><span>Target line<small>Centre to the picked joint</small></span><input type="checkbox" data-key="show_aim_line" checked><i class="sw"></i></label>
+              <label class="row"><span>Triggerbot<small>Fires when a visible hitbox is under the crosshair</small></span><input type="checkbox" data-key="triggerbot_on"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Trigger delay</span><output></output></span><input type="range" min="0" max="500" step="5" value="60" data-key="trigger_delay_ms" data-unit=" ms"></label>
+              <label class="srow"><span class="top"><span>Trigger FOV</span><output></output></span><input type="range" min="4" max="800" step="2" value="60" data-key="trigger_fov_px" data-unit=" px"></label>
+              <label class="srow"><span class="top"><span>Trigger hit chance</span><output></output></span><input type="range" min="1" max="100" step="1" value="100" data-key="trigger_hit_chance" data-unit=" %"></label>
+              <label class="row"><span>Trigger hold<small>Keep firing while the target stays</small></span><input type="checkbox" data-key="trigger_hold"><i class="sw"></i></label>
+              <div class="bind"><span>Trigger key</span><button type="button" data-bind="trigger_key">Mouse 4</button></div>
+              <div class="bind"><span>Plot panel</span><button type="button" data-bind="plot_key">K</button></div>
+            </div>
+          </article>
+          <article class="card">
+            <h2>Who to target</h2>
+            <div class="rows">
+              <label class="row"><span>Soldier</span><input type="checkbox" data-key="aa_target_soldier" checked><i class="sw"></i></label>
+              <label class="row"><span>Prisoner</span><input type="checkbox" data-key="aa_target_prisoner" checked><i class="sw"></i></label>
+              <label class="row"><span>Citizen</span><input type="checkbox" data-key="aa_target_citizen"><i class="sw"></i></label>
+              <label class="row"><span>Robber</span><input type="checkbox" data-key="aa_target_robber" checked><i class="sw"></i></label>
+              <label class="row"><span>Cop</span><input type="checkbox" data-key="aa_target_cop"><i class="sw"></i></label>
+              <label class="row"><span>Clan mates</span><input type="checkbox" data-key="aa_target_clan"><i class="sw"></i></label>
+              <label class="row"><span>Police coworkers</span><input type="checkbox" data-key="aa_target_police"><i class="sw"></i></label>
+            </div>
+            <p>Unchecked roles are never picked, even inside the FOV.</p>
+          </article>
+          <article class="card">
             <h2>Keybinds</h2>
+            <div class="rows">
               <div class="bind"><span>Overlay on/off</span><button type="button" data-bind="hk_overlay">Insert</button></div>
               <div class="bind"><span>Open this menu</span><button type="button" data-bind="hk_menu">F1</button></div>
               <div class="bind"><span>Panic (unload)</span><button type="button" data-bind="hk_panic">End</button></div>
+            </div>
             <p>The overlay, menu and panic keys can all be rebound. Panic stops the
                reader and hides every window without closing the game.</p>
-      <!-- Aim section removed 2026-12-08 with the aim-input and memory-write
-           subsystems; keybinds stay in the Radar section. -->
+          </article>
+        </div>
+      </section>
+
       <!-- Radar. -->
       <section id="radar" role="tabpanel" aria-label="Radar" hidden>
         <div class="phead">
@@ -920,9 +1018,54 @@ body[data-preview="1"] #preview{display:inline-block}
         </div>
       </section>
 
-      <!-- Environment (ban-trace cleaner) removed 2026-12-08. -->
+      <!-- Environment: ban-trace cleaner. -->
+      <section id="environment" role="tabpanel" aria-label="Environment" hidden>
+        <div class="phead">
+          <h1>Environment</h1>
+          <p>Moves that make a ban look like a fresh machine: clears the caches that outlive
+             an uninstall. Close Steam and the game first, then sign in with the new account.</p>
+        </div>
 
-      <!-- Recoil control (input automation) removed 2026-12-08. -->
+        <div class="grid one">
+          <article class="card">
+            <h2>Cleaner</h2>
+            <div class="rows">
+              <p>One button, no choices. It closes the game and Steam, clears every
+                 trace group (temp copies, prefetch, Steam cache, EasyAntiCheat, EOS
+                 and the game's app data), renews the network lease and schedules the
+                 reboot. The report appears below when it finishes.</p>
+              <div class="inone">
+                <button class="btn primary wide" type="button" id="cleanAuto">Clean everything</button>
+              </div>
+              <pre id="cleanOut" class="cleanout" aria-live="polite">Not run yet.</pre>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Recoil control. -->
+      <section id="rcs" role="tabpanel" aria-label="RCS" hidden>
+        <div class="phead">
+          <h1>Recoil control</h1>
+          <p>The weapon climbs while the trigger is held; this moves the pointer the
+             other way at the same rough rate. External only - no game memory is
+             written, so nothing here can be seen as a state change.</p>
+        </div>
+        <div class="grid">
+          <article class="card">
+            <h2>Recoil control</h2>
+            <div class="rows">
+              <label class="row"><span>RCS
+                <small>Pulls the view down while the trigger is held</small></span>
+                <input type="checkbox" data-key="rcs_on"><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>RCS strength</span><output></output></span>
+                <input type="range" min="5" max="100" step="5" value="45" data-key="rcs_strength" data-unit=" %"></label>
+            </div>
+            <p>Compensates the weapon's climb by moving the pointer the opposite way. No
+               game memory is written, so it cannot be detected by a state check.</p>
+          </article>
+        </div>
+      </section>
 
       <!-- Risky: client-side state writes. -->
       <!-- Risky: client-side state writes. -->
@@ -1275,27 +1418,35 @@ const keyNames = {
   16: "Shift", 17: "Ctrl", 18: "Alt", 20: "Caps Lock", 32: "Space",
   13: "Enter", 27: "Esc", 35: "End", 45: "Insert", 192: "`", 189: "-", 187: "="
 };
-let binding = null;
+let aimKey = 0x12, binding = null;
 function keyName(value) {
   if (value >= 112 && value <= 123) return "F" + (value - 111);
   if (value >= 48 && value <= 90) return String.fromCharCode(value);
   return keyNames[value] || "VK " + value;
 }
 const bindButtons = all("[data-bind]");
-const bindValues = { hk_overlay: 0x2D, hk_menu: 0x70, hk_panic: 0x23, plot_key: 0x4B };
+const bindValues = { hk_overlay: 0x2D, hk_menu: 0x70, hk_panic: 0x23, trigger_key: 0x05, plot_key: 0x4B };
 
 function paintKey() {
   for (const button of bindButtons) {
     const key = button.dataset.bind;
-    button.textContent = binding === key ? "Press a key..." : keyName(bindValues[key]);
+    const value = key === "aa_key" ? aimKey : bindValues[key];
+    button.textContent = binding === key ? "Press a key..." : keyName(value);
     button.classList.toggle("arm", binding === key);
+  }
+  const aimBtn = $("bind");
+  if (aimBtn) {
+    aimBtn.textContent = binding === "aa_key" ? "Press a key..." : keyName(aimKey);
+    aimBtn.classList.toggle("arm", binding === "aa_key");
   }
 }
 function chooseKey(key) {
-  if (binding) { bindValues[binding] = key; send("set:" + binding + ":" + key + ":" + (++writeSeq)); }
+  if (binding === "aa_key") { aimKey = key; send("set:aa_key:" + key + ":" + (++writeSeq)); }
+  else if (binding) { bindValues[binding] = key; send("set:" + binding + ":" + key + ":" + (++writeSeq)); }
   binding = null;
   paintKey();
 }
+if ($("bind")) $("bind").addEventListener("click", () => armBind("aa_key"));
 for (const button of bindButtons) {
   button.addEventListener("click", () => armBind(button.dataset.bind));
 }
@@ -1316,7 +1467,8 @@ window.addEventListener("keydown", event => {
   paintKey();
   if (document.activeElement && document.activeElement.blur)
       document.activeElement.blur();
-  bindValues[field] = chosen; send("set:" + field + ":" + chosen + ":" + (++writeSeq));
+  if (field === "aa_key") { aimKey = chosen; send("set:aa_key:" + chosen + ":" + (++writeSeq)); }
+  else { bindValues[field] = chosen; send("set:" + field + ":" + chosen + ":" + (++writeSeq)); }
   paintKey();
 }, true);
 /* Guard: the click that ARMS a bind must not also select a mouse button, which
@@ -1397,6 +1549,7 @@ function applyState(config, isAckPush) {
     }
   }
   let bindsChanged = false;
+  if (typeof config.aa_key === "number") { aimKey = config.aa_key; bindsChanged = true; }
   for (const bk of Object.keys(bindValues)) {
     if (typeof config[bk] === "number") { bindValues[bk] = config[bk]; bindsChanged = true; }
   }
@@ -1433,6 +1586,8 @@ function applyTelem(state) {
     : "No game";
   $("fdot").dataset.live = lives ? "1" : "0";
   $("game").textContent = lives ? "Attached" : "Waiting for game";
+  $("los").textContent = ["Off", "Loading", "Ready"][state.los] || "Off";
+  $("los").dataset.bad = state.los === 1 ? "1" : "0";
 }
 
 /* ---------- Host Message Dispatcher ---------- */
@@ -1508,6 +1663,17 @@ function dispatch(data) {
   }
   if (kind === "roster") { toggleRoster(payload !== "0"); return; }
   if (kind === "toast") { toast(payload); return; }
+  if (kind === "clean") {
+    $("cleanOut").innerHTML = payload
+      .split("\n")
+      .map(line => line
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/^\[ok\]/i, "<b>[OK]</b>")
+        .replace(/^\[!!\]/i, "<b>[!!]</b>")
+        .replace(/^== /, "<b>== </b>"))
+      .join("\n");
+    return;
+  }
   if (kind === "state" || kind === "state!") {
     try {
       const cfg = JSON.parse(payload);
@@ -1543,6 +1709,10 @@ function toggleRoster(on) {
 $("rclose").addEventListener("click", () => toggleRoster(false));
 $("rsearch").addEventListener("input", renderRoster);
 
+$("cleanAuto").addEventListener("click", () => {
+  $("cleanOut").textContent = "Running... the machine will reboot at the end.";
+  send("clean:auto");
+});
 
 paintKey();
 send("hello:");
