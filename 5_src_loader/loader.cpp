@@ -1,0 +1,1798 @@
+/* loader.cpp - Nexus console loader.
+ *
+ * One file, no window: it prints a banner, asks for the licence key, makes sure
+ * the kernel transport is up, unpacks the overlay into a random temp folder,
+ * starts it, and reports what the cloud said. Then it is done -- the overlay
+ * takes over with F1 for the menu.
+ *
+ * The overlay, the mapper, the driver image and the WebView2 shim are RC4
+ * blobs inside this executable (see pack_payload.c), so nothing ships beside it
+ * and no payload strings appear in its own image.
+ */
+#define NOMINMAX
+#include <windows.h>
+#include <tlhelp32.h>
+#include <sddl.h>
+#pragma comment(lib, "advapi32.lib")
+#include <wincon.h>
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#include <cctype>
+#include <cstdarg>
+#include <cstring>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <conio.h>
+#include <winhttp.h>
+#include <wincrypt.h>
+#include <bcrypt.h>
+#pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "bcrypt.lib")
+
+#include "brand_resources.h"
+#include "rr_paths.h"
+#include "rr_protect.h"
+#include "rr_protect.h"
+
+/* ---- console (Nexus Overlay visual system) ----------------------------- */
+
+#define kReset   "\x1b[0m"
+#define kBold    "\x1b[1m"
+#define kGreen   "\x1b[38;2;31;204;44m"
+#define kGreenHi "\x1b[38;2;92;232;106m"
+#define kGreenLo "\x1b[38;2;0;99;0m"
+#define kText    "\x1b[38;2;238;245;239m"
+#define kDim     "\x1b[38;2;127;144;132m"
+#define kWarn    "\x1b[38;2;255;178;36m"
+#define kBad     "\x1b[38;2;255;90;82m"
+#define kAccent  kGreenHi
+#define kRed     kBad
+#define kYellow  kWarn
+
+static const int kWidth = 66; /* width of the THE NEXUS block logo */
+static int g_pad = 2;
+
+static std::string pad_str(void) {
+    return std::string((size_t)(g_pad > 0 ? g_pad : 2), ' ');
+}
+
+static std::string now_hms(void) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char buf[16];
+    snprintf(buf, sizeof buf, "%02u:%02u:%02u",
+             (unsigned)st.wHour, (unsigned)st.wMinute, (unsigned)st.wSecond);
+    return buf;
+}
+
+static void con_init(void) {
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+    SetConsoleTitleA("The Nexus");
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode = 0;
+    if (GetConsoleMode(h, &mode))
+        SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (GetConsoleScreenBufferInfo(h, &info)) {
+        int cols = info.srWindow.Right - info.srWindow.Left + 1;
+        int rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+        if (cols < 84 || rows < 30) {
+            COORD buf = { (SHORT)(cols < 84 ? 84 : cols), (SHORT)(rows < 30 ? 300 : info.dwSize.Y) };
+            SetConsoleScreenBufferSize(h, buf);
+            SMALL_RECT win = { 0, 0, (SHORT)(buf.X - 1), (SHORT)((rows < 30 ? 30 : rows) - 1) };
+            SetConsoleWindowInfo(h, TRUE, &win);
+            if (GetConsoleScreenBufferInfo(h, &info))
+                cols = info.srWindow.Right - info.srWindow.Left + 1;
+        }
+        g_pad = cols > kWidth + 4 ? (cols - kWidth) / 2 : 2;
+    }
+}
+
+static void out(const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    fflush(stdout);
+}
+
+static void line_out(const std::string& s) {
+    out("%s%s%s\n", pad_str().c_str(), s.c_str(), kReset);
+}
+
+static void banner(void) {
+    static const char* rows[5] = {
+        "### # # ###   #  # ### # # # # ###",
+        " #  # # #     ## # #   # # # # #  ",
+        " #  ### ##    # ## ##   #  # # ###",
+        " #  # # #     #  # #   # # # #   #",
+        " #  # # ###   #  # ### # # ### ###",
+    };
+    static const int shade[5][3] = {
+        { 0xA6, 0xF5, 0xAD },
+        { 0x5C, 0xE8, 0x6A },
+        { 0x1F, 0xCC, 0x2C },
+        { 0x00, 0xB5, 0x01 },
+        { 0x00, 0x8F, 0x01 }
+    };
+    out("\n");
+    for (int r = 0; r < 5; ++r) {
+        char fg[32];
+        snprintf(fg, sizeof fg, "\x1b[38;2;%d;%d;%dm", shade[r][0], shade[r][1], shade[r][2]);
+        std::string line(fg);
+        for (const char* c = rows[r]; *c; ++c)
+            line += (*c == '#') ? "\xE2\x96\x88\xE2\x96\x88" : "  ";
+        line_out(line);
+    }
+    out("\n");
+    char sub[128];
+    snprintf(sub, sizeof sub, "%sROB RUN  \xC2\xB7  Loader  \xC2\xB7  Build %s", kDim, __DATE__);
+    line_out(sub);
+    std::string rule(kGreenLo);
+    for (int i = 0; i < kWidth; ++i) rule += "\xE2\x94\x80";
+    line_out(rule);
+    out("\n");
+}
+
+static void report(const char* tag, const char* colour, const char* label) {
+    out("%s%s%s %s%s[%s]%s  %s%s%s\n",
+        pad_str().c_str(), kDim, now_hms().c_str(),
+        colour, kBold, tag, kReset,
+        kText, label, kReset);
+}
+
+static void step(const char* label) { report(" .. ", kGreen, label); }
+static void ok(const char* label)   { report(" OK ", kGreenHi, label); }
+static void warn(const char* label) { report(" !! ", kWarn, label); }
+static void fail(const char* label) { report("FAIL", kBad, label); }
+
+/* ---- cryptographic integrity (Windows CNG SHA-256 + ECDSA P-256) ------- */
+
+/* P-256 public key of the Worker (SubjectPublicKeyInfo, base64).
+ * A complete key is the 91-byte DER SPKI (~124 base64 chars); the constant
+ * below is only the 26-byte DER header with no key material, so no key is
+ * pinned yet.
+ *
+ * I-030 fail-closed: a pinned key makes signature verification mandatory.
+ * The only way to run without a pinned key is the explicit
+ * NEXUS_ALLOW_UNSIGNED build flag (off by default); it prints a warning,
+ * never silent.
+ */
+#ifndef NEXUS_ALLOW_UNSIGNED
+#define NEXUS_ALLOW_UNSIGNED 0
+#endif
+static const char kSigningKeyB64[] = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE";
+
+static std::string to_hex_lower(const unsigned char* data, size_t len) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(len * 2);
+    for (size_t i = 0; i < len; ++i) {
+        out.push_back(kHex[(data[i] >> 4) & 0xF]);
+        out.push_back(kHex[data[i] & 0xF]);
+    }
+    return out;
+}
+
+static bool sha256_bytes(const void* data, size_t len, unsigned char out[32]) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0)
+        return false;
+    bool ok = BCryptHash(alg, nullptr, 0, (PUCHAR)data, (ULONG)len, out, 32) == 0;
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return ok;
+}
+
+static bool sha256_file(const std::wstring& path, std::string& hex_out) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    bool ok = false;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+        BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0) {
+        unsigned char buf[16384];
+        DWORD got = 0;
+        bool rd_ok = true;
+        while (ReadFile(h, buf, sizeof buf, &got, nullptr) && got > 0) {
+            if (BCryptHashData(hash, buf, got, 0) != 0) { rd_ok = false; break; }
+        }
+        unsigned char digest[32];
+        if (rd_ok && BCryptFinishHash(hash, digest, 32, 0) == 0) {
+            hex_out = to_hex_lower(digest, 32);
+            ok = true;
+        }
+    }
+    if (hash) BCryptDestroyHash(hash);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    CloseHandle(h);
+    return ok;
+}
+
+/* Returns: 1 = valid signature, 0 = invalid/missing signature or unusable key,
+ * -1 = no key pinned (structural check, not a string-length heuristic: the
+ * key must decode to a complete 91-byte P-256 SPKI ending in 0x04 || X(32) ||
+ * Y(32)). */
+static int verify_ecdsa_p256(const char* payload, const char* sig_b64) {
+    BYTE spki[128];
+    DWORD spki_len = sizeof spki;
+
+    if (!CryptStringToBinaryA(kSigningKeyB64, 0, CRYPT_STRING_BASE64, spki, &spki_len, nullptr, nullptr))
+        return -1;
+    /* A pinned key is a complete 91-byte SPKI: 26-byte DER header + 0x04 ||
+     * X(32) || Y(32). Anything shorter is the header-only placeholder and
+     * counts as "no key pinned" (I-030). */
+    if (spki_len < 91 || spki[spki_len - 65] != 0x04) return -1;
+    if (!payload || !*payload || !sig_b64 || !*sig_b64) return 0;
+
+    BYTE sig_raw[128];
+    DWORD sig_len = sizeof sig_raw;
+    if (!CryptStringToBinaryA(sig_b64, 0, CRYPT_STRING_BASE64, sig_raw, &sig_len, nullptr, nullptr))
+        return 0;
+
+    BYTE p1363[64];
+    if (sig_len == 64) {
+        memcpy(p1363, sig_raw, 64);
+    } else if (sig_len >= 8 && sig_raw[0] == 0x30) {
+        memset(p1363, 0, sizeof p1363);
+        size_t pos = 2;
+        if (sig_raw[1] & 0x80) pos += (sig_raw[1] & 0x7F);
+        for (int part = 0; part < 2; ++part) {
+            if (pos + 2 > sig_len || sig_raw[pos] != 0x02) return 0;
+            size_t len = sig_raw[pos + 1];
+            pos += 2;
+            if (pos + len > sig_len) return 0;
+            const BYTE* src = sig_raw + pos;
+            pos += len;
+            while (len > 32 && *src == 0) { ++src; --len; }
+            if (len > 32) return 0;
+            memcpy(p1363 + part * 32 + (32 - len), src, len);
+        }
+    } else {
+        return 0;
+    }
+
+    unsigned char digest[32];
+    if (!sha256_bytes(payload, strlen(payload), digest)) return 0;
+
+    BCRYPT_ALG_HANDLE sign_alg = nullptr;
+    BCRYPT_KEY_HANDLE key_h = nullptr;
+    int valid = 0;
+    if (BCryptOpenAlgorithmProvider(&sign_alg, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0) == 0) {
+        struct { BCRYPT_ECCKEY_BLOB hdr; BYTE xy[64]; } blob;
+        blob.hdr.dwMagic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
+        blob.hdr.cbKey = 32;
+        memcpy(blob.xy, spki + (spki_len - 64), 64);
+        if (BCryptImportKeyPair(sign_alg, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key_h,
+                                (PUCHAR)&blob, (ULONG)sizeof blob, 0) == 0) {
+            if (BCryptVerifySignature(key_h, nullptr, digest, 32, p1363, 64, 0) == 0)
+                valid = 1;
+            BCryptDestroyKey(key_h);
+        }
+        BCryptCloseAlgorithmProvider(sign_alg, 0);
+    }
+    return valid;
+}
+
+static std::string wide_to_utf8(const std::wstring& w) {
+    if (w.empty()) return std::string();
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return std::string();
+    std::string out((size_t)n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &out[0], n, nullptr, nullptr);
+    return out;
+}
+
+static std::wstring utf8_to_wide(const std::string& s) {
+    if (s.empty()) return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    if (n <= 0) return std::wstring();
+    std::wstring out((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &out[0], n);
+    return out;
+}
+
+static std::wstring exe_dir(void) {
+    wchar_t path[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(nullptr, path, _countof(path));
+    while (n && path[n - 1] != L'\\' && path[n - 1] != L'/') --n;
+    path[n] = 0;
+    return std::wstring(path);
+}
+
+/* Cryptographic random (AUD-23): the old LCG was seeded from tick/PID/stack
+ * and truncated to 24 bits, so the staging dir name was predictable and a
+ * same-user process could pre-create the path. Names now come from
+ * BCryptGenRandom; failure falls back to RtlGenRandom, and if both fail the
+ * caller gets 0 and must not use the value. */
+static unsigned next_random(void) {
+    unsigned v = 0;
+    if (BCryptGenRandom(NULL, (PUCHAR)&v, sizeof v, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+        typedef NTSTATUS (WINAPI* RGR)(PVOID, ULONG);
+        RGR rgr = (RGR)GetProcAddress(GetModuleHandleW(L"advapi32.dll"), "SystemFunction036");
+        if (!rgr || !rgr(&v, sizeof v)) return 0;
+    }
+    return v;
+}
+
+
+static std::wstring make_temp_dir(void) {
+    wchar_t base[MAX_PATH];
+    DWORD n = GetTempPathW(MAX_PATH, base);
+    std::wstring dir(base, n);
+    /* Explicit owner-only DACL: the update batch written here runs
+     * elevated, so no other account may see or replace it (I-031/AUD-05).
+     * Inherited ACLs would give same-user processes full access.
+     * The owner is the PROCESS TOKEN's own owner SID, not "SY": assigning
+     * SYSTEM as owner needs SeRestorePrivilege and otherwise fails with
+     * ERROR_INVALID_OWNER (1307) — even elevated — which made the loader
+     * die with "could not create a staging folder" right after the key
+     * check. A token owner is always self-assignable, so the ACL keeps its
+     * owner-only meaning on every launch path. */
+    SECURITY_ATTRIBUTES sa = { sizeof sa, nullptr, TRUE };
+    wchar_t osddl[128] = L"O:SYG:SYD:P(A;;FA;;;OW)";
+    {
+        HANDLE tok = nullptr;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+            DWORD need = 0;
+            GetTokenInformation(tok, TokenOwner, nullptr, 0, &need);
+            if (need) {
+                std::vector<BYTE> buf(need);
+                if (GetTokenInformation(tok, TokenOwner, buf.data(), need, &need)) {
+                    TOKEN_OWNER* to = (TOKEN_OWNER*)buf.data();
+                    wchar_t* sid = nullptr;
+                    if (ConvertSidToStringSidW(to->Owner, &sid)) {
+                        swprintf_s(osddl, L"O:%lsG:SYD:P(A;;FA;;;OW)", sid);
+                        LocalFree(sid);
+                    }
+                }
+            }
+            CloseHandle(tok);
+        }
+    }
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            osddl, SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
+        return std::wstring();
+    /* AUD-23: CreateDirectoryW failure was previously ignored (the caller
+     * then wrote into a dir it did not create) and the name came from the
+     * predictable LCG. Retry with fresh CSPRNG names; give up after a few. */
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        unsigned r = next_random();
+        if (!r) break;                      /* RNG unavailable: fail closed */
+        wchar_t leaf[32];
+        swprintf_s(leaf, L"nx%08x", r);
+        std::wstring cand = dir + leaf;
+        if (CreateDirectoryW(cand.c_str(), &sa)) {
+            LocalFree(sa.lpSecurityDescriptor);
+            SetFileAttributesW(cand.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+            return cand;
+        }
+        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
+    }
+    LocalFree(sa.lpSecurityDescriptor);
+    return std::wstring();
+}
+
+static bool write_blob(const std::wstring& path, const std::vector<unsigned char>& data) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    bool done = WriteFile(h, data.data(), (DWORD)data.size(), &written, nullptr) &&
+                written == data.size();
+    CloseHandle(h);
+    return done;
+}
+
+/* Ends a running overlay so this launch always runs the version embedded here.
+ * A stale instance holds the single-instance mutex and the new copy exits
+ * silently, which looked exactly like a broken build.
+ */
+/* True when the game is running. The window class is "UnityWndClass", not
+ * "Roblox", and the executable is "ROB RUN.exe", so both are checked.
+ */
+static bool stop_overlay(void);
+static bool spawn(const std::wstring& exe, const std::wstring& args, const std::wstring& cwd,
+                  HANDLE* out_process);
+std::vector<wchar_t> build_env(void);
+static DWORD g_game_pid = 0;   /* passed to the overlay so it exits with the game */
+
+static bool game_running(void) {
+    if (FindWindowW(L"UnityWndClass", nullptr)) return true;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W pe = { sizeof pe };
+    bool found = false;
+    if (Process32FirstW(snap, &pe)) do {
+        if (!_wcsicmp(pe.szExeFile, L"ROB RUN.exe")) { g_game_pid = pe.th32ProcessID; found = true; break; }
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return found;
+}
+
+/* Wait for the game instead of launching it. A user-started game has already
+ * gone through Easy Anti-Cheat; starting it from this (elevated) console is the
+ * classic "Easy Anti-Cheat is not running" trap. Once the game is up, give it
+ * ten seconds to settle before the overlay spawns.
+ */
+static int game_window(void) {
+    return FindWindowW(L"UnityWndClass", nullptr) != nullptr;
+}
+
+static void wait_for_game(void) {
+    // A process alone is the EAC bootstrap, not the game: starting the overlay
+    // while EAC is still initialising makes it refuse with "unload <name>".
+    if (game_window()) return;
+    step("waiting for ROB RUN - launch the game now");
+    int half = 0;
+    while (!game_window()) {
+        Sleep(500);
+        if (++half % 60 == 0) out("%s  still waiting (%d s) - start ROB RUN%s\n", kDim, half / 2, kReset);
+    }
+    ok("game detected");
+    out("%s  starting the overlay in 10 s%s\n", kDim, kReset);
+    Sleep(10000);
+}
+
+
+/* Process-name sweep used after the window lookup: the overlay runs under a
+ * random sXXXXXX.exe name, and the debug build keeps the plain one, so both
+ * shapes are matched.
+ */
+static int kill_by_name(const wchar_t* exact, int random_hex) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe = { sizeof pe };
+    int killed = 0;
+    if (Process32FirstW(snap, &pe)) do {
+        int match = exact && !_wcsicmp(pe.szExeFile, exact);
+        if (!match && random_hex) {
+            const wchar_t* n = pe.szExeFile;
+            size_t len = wcslen(n);
+            if (len == 9 && n[0] == L's' && !_wcsicmp(n + 7, L".exe")) {
+                match = 1;
+                for (int i = 1; i < 7; ++i)
+                    if (!iswxdigit(n[i])) { match = 0; break; }
+            }
+        }
+        if (!match) continue;
+        HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID);
+        if (h) { TerminateProcess(h, 0); WaitForSingleObject(h, 2000); CloseHandle(h); ++killed; }
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return killed;
+}
+
+static bool stop_overlay(void) {
+    HWND w = FindWindowA("NxWnd", nullptr);
+    if (!w) {
+        /* No window: fall back to the process list, which also covers a stuck
+         * instance whose window never appeared.
+         */
+        return kill_by_name(L"RobRunPort.exe", 1) > 0;
+    }
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (!pid) return false;
+    HANDLE proc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
+    if (!proc) return false;
+    TerminateProcess(proc, 0);
+    WaitForSingleObject(proc, 3000);
+    CloseHandle(proc);
+    /* The window lookup finds one instance; the sweep catches any other copy
+     * still holding the mutex.
+     */
+    kill_by_name(L"RobRunPort.exe", 1);
+    return true;
+}
+
+/* True when another overlay owns the session mutex or has its window up. */
+static bool overlay_running(void) {
+    if (FindWindowA("NxWnd", nullptr)) return true;
+    HANDLE once = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\NxPortOverlayOnce");
+    if (once) { CloseHandle(once); return true; }
+    return false;
+}
+
+
+/* ---- first-run bootstrap: vulnerable-driver blocklist (2026-11-30) -------
+ * Windows 11 enables Microsoft's vulnerable-driver blocklist by default. The
+ * mapper's signed carrier (RTCore64) is on that list, so a fresh PC sees
+ * 0xC0000022 and the transport never loads. Nothing else in the product needs
+ * a reboot, so the launcher does the whole sequence itself:
+ *
+ *   first run  : disable the blocklist (one registry value), schedule itself
+ *                through RunOnce, reboot
+ *   after boot : blocklist off, driver absent -> map, start the overlay
+ *
+ * The user edits nothing and runs nothing by hand.
+ */
+/* The enforcement value lives under CI\Config (Microsoft's documented path).
+ * Writing CI\Policy instead leaves Config on and the carrier is still refused
+ * with 0xC0000603 (measured on a fresh Win11 26100 VM, 2026-12-01).
+ */
+static bool blocklist_enabled(void) {
+    HKEY hk = nullptr;
+    DWORD v = 0, sz = sizeof v, ty = 0;
+    LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                           L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config",
+                           0, KEY_READ, &hk);
+    if (r != ERROR_SUCCESS || !hk) return true;   /* no policy key: Windows default is on */
+    r = RegQueryValueExW(hk, L"VulnerableDriverBlocklistEnable", nullptr, &ty, (LPBYTE)&v, &sz);
+    RegCloseKey(hk);
+    if (r != ERROR_SUCCESS) return true;          /* unset: default on */
+    return v != 0;
+}
+
+/* Memory Integrity (HVCI) refuses mapped images outright. It is off on most
+ * gaming PCs, but a fresh OEM install can have it on, so the same first-run
+ * reboot turns it off as well.
+ */
+static bool hvci_enabled(void) {
+    HKEY hk = nullptr;
+    DWORD v = 0, sz = sizeof v, ty = 0;
+    LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+        0, KEY_READ, &hk);
+    if (r != ERROR_SUCCESS || !hk) return false;   /* absent: off */
+    r = RegQueryValueExW(hk, L"Enabled", nullptr, &ty, (LPBYTE)&v, &sz);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS && v != 0;
+}
+
+static bool disable_hvci(void) {
+    HKEY hk = nullptr;
+    LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+        0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr);
+    if (r != ERROR_SUCCESS || !hk) return false;
+    DWORD zero = 0;
+    r = RegSetValueExW(hk, L"Enabled", 0, REG_DWORD, (const BYTE*)&zero, sizeof zero);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS;
+}
+
+static bool disable_blocklist(void) {
+    HKEY hk = nullptr;
+    LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
+                             L"SYSTEM\\CurrentControlSet\\Control\\CI\\Config",
+                             0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr);
+    if (r != ERROR_SUCCESS || !hk) return false;
+    DWORD zero = 0;
+    r = RegSetValueExW(hk, L"VulnerableDriverBlocklistEnable", 0, REG_DWORD,
+                       (const BYTE*)&zero, sizeof zero);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS;
+}
+
+/* Relaunch this executable after the reboot, same arguments. */
+static bool schedule_resume(void) {
+    wchar_t self[MAX_PATH * 2];
+    if (!GetModuleFileNameW(nullptr, self, _countof(self))) return false;
+    HKEY hk = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                        L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+                        0, nullptr, 0, KEY_SET_VALUE, nullptr, &hk, nullptr) != ERROR_SUCCESS || !hk)
+        return false;
+    LONG r = RegSetValueExW(hk, L"NexusResume", 0, REG_SZ,
+                            (const BYTE*)self,
+                            (DWORD)((wcslen(self) + 1) * sizeof(wchar_t)));
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS;
+}
+
+static bool enable_privilege(const wchar_t* name) {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
+        return false;
+    TOKEN_PRIVILEGES tp = {};
+    tp.PrivilegeCount = 1;
+    if (!LookupPrivilegeValueW(nullptr, name, &tp.Privileges[0].Luid)) {
+        CloseHandle(tok);
+        return false;
+    }
+    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    BOOL ok = AdjustTokenPrivileges(tok, FALSE, &tp, 0, nullptr, nullptr);
+    CloseHandle(tok);
+    return ok && GetLastError() == ERROR_SUCCESS;
+}
+
+static bool enable_shutdown_privilege(void) {
+    return enable_privilege(L"SeShutdownPrivilege");
+}
+
+/* Reboot with a short confirmation, then let RunOnce finish the install. */
+/* Reboot without a dialog. Used when the driver is mapped but the overlay
+ * still reports the previous boot's session key; one reboot fixes it.
+ */
+static void reboot_silent(void) {
+    if (!enable_shutdown_privilege()) {
+        out("%s  reboot required - could not get the shutdown privilege%s\n", kYellow, kReset);
+        return;
+    }
+    out("%s  finishing installation - rebooting%s\n", kYellow, kReset);
+    Sleep(700);
+    ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_MINOR_INSTALLATION);
+}
+
+/* Attempt counter for the reboot paths. Stored in HKLM (admin-writable only)
+ * instead of <home>\install_attempts.txt: the file sat in a user-writable
+ * directory, so any local user could zero it and re-arm the repair loop
+ * (I-031/AUD-05). The loader runs elevated, so the write always succeeds. */
+static const wchar_t* kAttemptsKey =
+    L"SOFTWARE\\Nexus";
+static const wchar_t* kAttemptsValue = L"InstallAttempts";
+
+static int install_attempts(void) {
+    HKEY hk = nullptr;
+    DWORD v = 0, sz = sizeof v;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kAttemptsKey, 0, KEY_READ, &hk)
+        != ERROR_SUCCESS)
+        return 0;
+    LONG r = RegQueryValueExW(hk, kAttemptsValue, nullptr, nullptr,
+                              (LPBYTE)&v, &sz);
+    RegCloseKey(hk);
+    return r == ERROR_SUCCESS ? (int)v : 0;
+}
+
+static void set_install_attempts(int n) {
+    HKEY hk = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kAttemptsKey, 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &hk, nullptr) != ERROR_SUCCESS)
+        return;
+    DWORD v = (DWORD)n;
+    RegSetValueExW(hk, kAttemptsValue, 0, REG_DWORD,
+                  (const BYTE*)&v, sizeof v);
+    RegCloseKey(hk);
+}
+
+
+static bool driver_present(void) {
+    /* The DOS alias is optional (SYSTEM\NxPort\Symlink = 0 removes it) and
+     * repeated mappings get numbered names, so probe both shapes and then the
+     * key the image creates while it is resident.
+     */
+    static const wchar_t* const links[] = { L"\\\\.\\NxPort", L"\\\\.\\WmPort" };
+    for (size_t i = 0; i < 2; ++i) {
+        HANDLE h = CreateFileW(links[i], GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                               OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return true; }
+    }
+    for (int n = 0; n < 8; ++n) {
+        wchar_t name[32];
+        for (int pass = 0; pass < 2; ++pass) {
+            swprintf_s(name, pass ? L"\\\\.\\WmPort%d" : L"\\\\.\\NxPort%d", n);
+            HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                   OPEN_EXISTING, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return true; }
+        }
+    }
+    /* No registry fallback: a stale SYSTEM\NxPort from the previous boot is
+     * exactly the state that makes the overlay exit 2. Only a device that
+     * actually opens counts as "mapped".
+     */
+    return false;
+}
+
+/* Builds an explicit environment block for every child process.
+ *
+ * CreateProcess with a NULL lpEnvironment inherits the caller's block; a block
+ * that came from an elevated launcher can be missing SystemRoot or PATH, and the
+ * child then dies in DLL initialisation with 0xC0000142 (STATUS_DLL_INIT_FAILED)
+ * before main runs - which is exactly what start_protected_game.exe
+ * (Easy Anti-Cheat's bootstrap) did.
+ */
+std::vector<wchar_t> build_env(void) {
+    static const wchar_t* names[] = {
+        L"SystemRoot", L"windir", L"SystemDrive", L"PATH", L"PATHEXT", L"COMSPEC",
+        L"TEMP", L"TMP", L"USERPROFILE", L"HOMEDRIVE", L"HOMEPATH", L"USERNAME",
+        L"USERDOMAIN", L"LOGONSERVER", L"SESSIONNAME", L"APPDATA", L"LOCALAPPDATA",
+        L"ProgramData", L"ProgramFiles", L"ProgramFiles(x86)", L"CommonProgramFiles",
+        L"COMPUTERNAME", L"NUMBER_OF_PROCESSORS", L"PROCESSOR_ARCHITECTURE",
+        L"PROCESSOR_IDENTIFIER", L"OS", L"PUBLIC", L"ALLUSERSPROFILE"
+    };
+    std::vector<std::wstring> vars;
+    for (const wchar_t* n : names) {
+        wchar_t buf[32768];
+        DWORD len = GetEnvironmentVariableW(n, buf, _countof(buf));
+        if (len && len < _countof(buf)) vars.emplace_back(std::wstring(n) + L"=" + buf);
+    }
+    if (vars.empty()) {
+        wchar_t root[MAX_PATH];
+        DWORD len = GetWindowsDirectoryW(root, MAX_PATH);
+        if (len && len < MAX_PATH) {
+            vars.emplace_back(std::wstring(L"SystemRoot=") + root);
+            vars.emplace_back(std::wstring(L"windir=") + root);
+        }
+    }
+    /* The block must be sorted case-insensitively by name. */
+    std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) {
+        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    std::vector<wchar_t> block;
+    for (const std::wstring& v : vars) {
+        block.insert(block.end(), v.begin(), v.end());
+        block.push_back(0);
+    }
+    block.push_back(0);
+    return block;
+}
+
+static bool spawn(const std::wstring& exe, const std::wstring& args, const std::wstring& cwd,
+                  HANDLE* out_process) {
+    std::wstring cmd = L"\"" + exe + L"\"";
+    if (!args.empty()) cmd += L" " + args;
+    std::vector<wchar_t> mutable_cmd(cmd.begin(), cmd.end());
+    mutable_cmd.push_back(0);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {};
+    /* The block is wide: without CREATE_UNICODE_ENVIRONMENT Windows reads it as
+     * ANSI and CreateProcess fails outright.
+     */
+    std::vector<wchar_t> env = build_env();
+    if (!CreateProcessW(exe.c_str(), mutable_cmd.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, env.data(),
+                        cwd.c_str(), &si, &pi))
+        return false;
+    CloseHandle(pi.hThread);
+    if (out_process) *out_process = pi.hProcess;
+    else CloseHandle(pi.hProcess);
+    return true;
+}
+
+/* A stale SYSTEM\\NxPort from the previous boot makes DriverEntry run against
+ * an old session key; measured 0x7E bugcheck at 01:50 on 2026-12-01 while
+ * mapping over it. Clear it before every fresh mapping.
+ */
+static void reset_transport_registry(void) {
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\NxPort");
+}
+
+/* Install the sprite pack that ships inside this executable. The overlay
+ * reads <home>\icons\*.png; a missing pack only downgrades icons to vector
+ * glyphs, so a failure here is a warning, not an abort.
+ */
+/* 0 = failed, 1 = already present, 2 = installed now. */
+static int install_icons(const std::vector<unsigned char>& blob) {
+    char home[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return false;
+    char dir[MAX_PATH];
+    snprintf(dir, sizeof dir, "%s\\icons", home);
+    CreateDirectoryA(dir, nullptr);
+    char probe[MAX_PATH];
+    snprintf(probe, sizeof probe, "%s\\car_longhorn_wild_1.png", dir);
+    if (GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES) return 1;
+    const std::wstring tmp = make_temp_dir();
+    const std::wstring zip = tmp + L"\\icons.zip";
+    bool ok = false;
+    if (write_blob(zip, blob)) {
+        wchar_t args[600];
+        swprintf_s(args, L"-xf \"%ls\" -C \"%hs\"", zip.c_str(), dir);
+        HANDLE proc = nullptr;
+        if (spawn(L"C:\\Windows\\System32\\tar.exe", args, tmp, &proc)) {
+            WaitForSingleObject(proc, 30000);
+            CloseHandle(proc);
+            ok = GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES;
+        }
+    }
+    DeleteFileW(zip.c_str());
+    RemoveDirectoryW(tmp.c_str());
+    return ok ? 2 : 0;
+}
+
+static void discard(const std::wstring& path) {
+    if (DeleteFileW(path.c_str())) return;
+    MoveFileExW(path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+}
+
+/* ---- key input --------------------------------------------------------- */
+
+static std::wstring ini_key(void) {
+    wchar_t path[MAX_PATH * 2];
+    swprintf_s(path, L"%sNexus.ini", exe_dir().c_str());
+    wchar_t value[256] = L"";
+    GetPrivateProfileStringW(L"loader", L"key", L"", value, _countof(value), path);
+    return value;
+}
+
+
+/* ---- local state -------------------------------------------------------
+ *
+ * The key is kept next to the settings in the data directory, so the second
+ * launch is a single double-click. Nothing is stored beside the executable:
+ * that folder is deleted when the overlay exits.
+ */
+#define NEXUS_VERSION "1.5.0"
+
+static std::string saved_key_dpapi_path(void) {
+    char path[MAX_PATH];
+    rr_data_path("key.dpapi", path, sizeof path);
+    return std::string(path);
+}
+
+static std::string legacy_key_path(void) {
+    char path[MAX_PATH];
+    rr_data_path("key.txt", path, sizeof path);
+    return std::string(path);
+}
+
+static void delete_saved_key(void) {
+    char path[MAX_PATH];
+    rr_data_path("key.txt", path, sizeof path);
+    SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+    DeleteFileA(path);
+    std::string dp = saved_key_dpapi_path();
+    SetFileAttributesA(dp.c_str(), FILE_ATTRIBUTE_NORMAL);
+    DeleteFileA(dp.c_str());
+}
+
+static void save_key(const std::string& key) {
+    if (key.empty()) return;
+    DATA_BLOB in = { (DWORD)key.size(), (BYTE*)key.data() };
+    DATA_BLOB out = { 0, nullptr };
+    if (!CryptProtectData(&in, L"NexusKey", nullptr, nullptr, nullptr, 0, &out)) return;
+    std::string path = saved_key_dpapi_path();
+    FILE* f = fopen(path.c_str(), "wb");
+    if (f) {
+        fwrite(out.pbData, 1, out.cbData, f);
+        fclose(f);
+        SetFileAttributesA(path.c_str(), FILE_ATTRIBUTE_HIDDEN);
+    }
+    LocalFree(out.pbData);
+    DeleteFileA(legacy_key_path().c_str()); /* wipe any legacy plaintext key */
+}
+
+static std::string load_saved_key(void) {
+    /* 1. Try DPAPI-encrypted key first. */
+    {
+        std::string path = saved_key_dpapi_path();
+        FILE* f = fopen(path.c_str(), "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            long sz = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            if (sz > 0 && sz <= 4096) {
+                std::vector<BYTE> enc((size_t)sz);
+                if (fread(enc.data(), 1, (size_t)sz, f) == (size_t)sz) {
+                    DATA_BLOB in = { (DWORD)sz, enc.data() }, out = { 0, nullptr };
+                    if (CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, 0, &out)) {
+                        std::string key((const char*)out.pbData, out.cbData);
+                        LocalFree(out.pbData);
+                        fclose(f);
+                        while (!key.empty() && (key.back() == '\n' || key.back() == '\r' || key.back() == ' '))
+                            key.pop_back();
+                        return key;
+                    }
+                }
+            }
+            fclose(f);
+        }
+    }
+    /* 2. Migrate legacy plaintext key.txt into DPAPI if present. */
+    std::string path = legacy_key_path();
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return std::string();
+    char buf[128] = "";
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    std::string key(buf);
+    while (!key.empty() && (key.back() == '\n' || key.back() == '\r' || key.back() == ' '))
+        key.pop_back();
+    if (!key.empty()) save_key(key);
+    return key;
+}
+
+/* Multi-layer anti-debug and anti-spoof check via shared rr_protect.h. */
+static bool debugger_attached(void) {
+    return rr_protect_check_debugger() != 0 ||
+           rr_protect_hosts_tampered("tickets.thenexus.cc") != 0;
+}
+
+/* ---- cloud sign-in -----------------------------------------------------
+ *
+ * Same endpoint, product and HWID derivation as the overlay, so the two never
+ * disagree about which machine this is. The overlay still runs its own session
+ * check; this one exists so the console can say yes or no before anything is
+ * staged.
+ */
+#define NEXUS_AUTH_HOST L"tickets.thenexus.cc"
+#define NEXUS_AUTH_PATH L"/api/keyauth/client-verify"
+
+/* Derived from the key, exactly as the overlay does it: one key is one device
+ * everywhere, and a different key is a different device on the same PC. A
+ * machine fingerprint made the cloud refuse a second key ("already activated
+ * with another key") and made one key unusable on a second PC.
+ */
+static std::string hwid_for_key(const std::string& key) {
+    if (!key.empty()) {
+        unsigned __int64 h1 = 0xCBF29CE484222325ull, h2 = 0x84222325CBF29CE4ull;
+        for (const unsigned char* q = (const unsigned char*)key.c_str(); *q; ++q) {
+            h1 = (h1 ^ *q) * 0x100000001B3ull;
+            h2 = (h2 + *q) * 0x100000001B3ull;
+        }
+        char id[96];
+        snprintf(id, sizeof id, "NXR-K%016llX%016llX", h1, h2);
+        return id;
+    }
+    return std::string();
+}
+
+/* The machine token, used only as the second identity. */
+static std::string machine_id(void) {
+    char raw[512] = "";
+    HANDLE tok = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        DWORD need = 0;
+        GetTokenInformation(tok, TokenUser, nullptr, 0, &need);
+        if (need) {
+            BYTE* buf = (BYTE*)malloc(need);
+            if (buf && GetTokenInformation(tok, TokenUser, buf, need, &need)) {
+                LPSTR sid = nullptr;
+                if (ConvertSidToStringSidA(((PTOKEN_USER)buf)->User.Sid, &sid)) {
+                    strncat_s(raw, sizeof raw, sid, _TRUNCATE);
+                    LocalFree(sid);
+                }
+            }
+            free(buf);
+        }
+        CloseHandle(tok);
+    }
+    DWORD serial = 0;
+    if (GetVolumeInformationA("C:\\", nullptr, 0, &serial, nullptr, nullptr, nullptr, 0)) {
+        char tmp[24];
+        snprintf(tmp, sizeof tmp, "|%08X", serial);
+        strncat_s(raw, sizeof raw, tmp, _TRUNCATE);
+    }
+    char guid[128] = "";
+    DWORD gl = sizeof guid;
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid",
+                     RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, guid, &gl) == ERROR_SUCCESS)
+        strncat_s(raw, sizeof raw, guid, _TRUNCATE);
+
+    unsigned __int64 h1 = 0xCBF29CE484222325ull, h2 = 0x84222325CBF29CE4ull;
+    for (const unsigned char* q = (const unsigned char*)raw; *q; ++q) {
+        h1 = (h1 ^ *q) * 0x100000001B3ull;
+        h2 = (h2 + *q) * 0x100000001B3ull;
+    }
+    char id[96];
+    snprintf(id, sizeof id, "NXR-%016llX%016llX", h1, h2);
+    return id;
+}
+
+static bool json_flag(const std::string& body, const char* name) {
+    std::string needle = std::string("\"") + name + "\":";
+    size_t at = body.find(needle);
+    if (at == std::string::npos) return false;
+    at += needle.size();
+    while (at < body.size() && (body[at] == ' ' || body[at] == '\t')) ++at;
+    return body.compare(at, 4, "true") == 0;
+}
+
+static std::string json_text(const std::string& body, const char* name) {
+    std::string needle = std::string("\"") + name + "\":\"";
+    size_t at = body.find(needle);
+    if (at == std::string::npos) return std::string();
+    at += needle.size();
+    size_t end = body.find('"', at);
+    if (end == std::string::npos) return std::string();
+    return body.substr(at, end - at);
+}
+
+static std::string http_post(const wchar_t* path, const std::string& body) {
+    std::string out;
+    HINTERNET session = WinHttpOpen(L"NexusLoader/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return out;
+    HINTERNET conn = WinHttpConnect(session, NEXUS_AUTH_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!conn) { WinHttpCloseHandle(session); return out; }
+    HINTERNET req = WinHttpOpenRequest(conn, L"POST", path, nullptr, WINHTTP_NO_REFERER,
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!req) { WinHttpCloseHandle(conn); WinHttpCloseHandle(session); return out; }
+    /* Enforce strict TLS 1.2/1.3 certificate validation (no CA bypass). */
+    DWORD tls_flags = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+    WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls_flags, sizeof tls_flags);
+    WinHttpSetTimeouts(req, 4000, 4000, 10000, 12000);
+    LPCWSTR hdr = L"Content-Type: application/json\r\n";
+    if (WinHttpSendRequest(req, hdr, (DWORD)-1L, (LPVOID)body.data(), (DWORD)body.size(),
+                           (DWORD)body.size(), 0) &&
+        WinHttpReceiveResponse(req, nullptr)) {
+        DWORD status = 0, slen = sizeof status;
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &slen, WINHTTP_NO_HEADER_INDEX);
+        if (status == 200) {
+            DWORD avail = 0;
+            char buf[1024];
+            while (WinHttpQueryDataAvailable(req, &avail) && avail) {
+                DWORD got = 0;
+                if (!WinHttpReadData(req, buf, sizeof buf - 1, &got) || !got) break;
+                buf[got] = 0;
+                out.append(buf, got);
+                if (out.size() > 8192) break;
+            }
+        }
+    }
+    WinHttpCloseHandle(req);
+    WinHttpCloseHandle(conn);
+    WinHttpCloseHandle(session);
+    return out;
+}
+
+/* Which identity this key used last time, so a normal login does not present
+ * the wrong one first and trip the owner's HWID alert on the server.
+ */
+static unsigned key_tag(const std::string& key) {
+    unsigned h = 0x811C9DC5u;
+    for (unsigned char c : key) { h ^= c; h *= 0x01000193u; }
+    return h;
+}
+
+static bool id_cache_machine(const std::string& key) {
+    char path[MAX_PATH];
+    rr_data_path("id.txt", path, sizeof path);
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    char tag[32] = "", mode[32] = "", line[96];
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "tag=%31s", tag) == 1) continue;
+        if (sscanf(line, "mode=%31s", mode) == 1) continue;
+    }
+    fclose(f);
+    char want[32];
+    snprintf(want, sizeof want, "%08X", key_tag(key));
+    return !_stricmp(tag, want) && !_stricmp(mode, "machine");
+}
+
+static void id_cache_store(const std::string& key, bool machine) {
+    char path[MAX_PATH];
+    rr_data_path("id.txt", path, sizeof path);
+    FILE* f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "tag=%08X\nmode=%s\n", key_tag(key), machine ? "machine" : "key");
+    fclose(f);
+}
+
+/* Returns true when the cloud accepts the key. `message` carries the reason.
+ *
+ * Two identities, same order as the overlay: the key-derived one first, so one
+ * key works on any PC and a PC may use any key; then the machine token, which
+ * is what a seat bound before this change expects.
+ */
+static bool verify_key(const std::string& key, std::string& message, std::string& latest) {
+    char pc[80] = "PC";
+    DWORD pcn = sizeof pc;
+    GetComputerNameA(pc, &pcn);
+
+    bool prefer_machine = id_cache_machine(key);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        bool use_machine = prefer_machine ? (attempt == 0) : (attempt == 1);
+        std::string id = use_machine ? machine_id() : hwid_for_key(key);
+        std::string body = "{\"key\":\"" + key + "\",\"hwid\":\"" + id +
+                           "\",\"pcName\":\"" + pc + "\",\"product\":\"robrun\"," +
+                           "\"client_version\":\"1.0\",\"sigalg\":\"ecdsa-p256\"}";
+        std::string reply = http_post(NEXUS_AUTH_PATH, body);
+        latest = json_text(reply, "latest_version");
+        if (reply.empty()) {
+            message = "cloud unreachable - check the connection";
+            return false;
+        }
+        if (json_flag(reply, "maintenance")) {
+            message = json_text(reply, "message");
+            if (message.empty()) message = "maintenance";
+            return false;
+        }
+        if (!json_flag(reply, "matched") && !json_flag(reply, "success")) {
+            message = json_text(reply, "message");
+            if (message.empty()) message = "invalid licence key";
+            return false;
+        }
+        if (json_flag(reply, "hwid_required") || json_flag(reply, "wrong_product")) {
+            message = json_text(reply, "message");
+            if (message.empty()) message = "this key cannot be activated here";
+            return false;
+        }
+        if (json_flag(reply, "hwid_conflict") || json_flag(reply, "hwid_mismatch")) {
+            message = json_text(reply, "message");
+            if (message.empty()) message = "this key is bound to another PC";
+            continue;                       /* try the other identity */
+        }
+        /* I-030 fail-closed: with a key pinned, only a verified signature
+         * passes. Without a pinned key the reply is accepted only under the
+         * explicit NEXUS_ALLOW_UNSIGNED build flag, with a printed warning -
+         * never silent. Any other outcome is rejected. */
+        {
+            std::string sig = json_text(reply, "sig");
+            std::string sig_payload = json_text(reply, "sig_payload");
+            int sv = verify_ecdsa_p256(sig_payload.c_str(), sig.c_str());
+            if (sv == 1) {
+                /* verified */
+            } else if (sv < 0 && NEXUS_ALLOW_UNSIGNED) {
+                /* Once per process: the identity loop above can retry with a
+                 * second machine identity, and a per-attempt warning read as
+                 * console spam. The condition itself is unchanged - an
+                 * unsigned reply is still only accepted under the explicit
+                 * build flag, and still never silently. */
+                static bool warned_unsigned = false;
+                if (!warned_unsigned) {
+                    warned_unsigned = true;
+                    out("%s[warn] unsigned server reply accepted (NEXUS_ALLOW_UNSIGNED, no signing key pinned)\n", kDim);
+                }
+            } else {
+                message = (sv < 0) ? "no server signing key pinned" : "server signature verification failed";
+                return false;
+            }
+        }
+        id_cache_store(key, use_machine);
+        return true;
+    }
+    return false;
+}
+
+/* ---- updater -----------------------------------------------------------
+ *
+ * The published build is fetched over HTTPS and swapped in after this process
+ * exits: the running image becomes <name>.upd_<tick>.old, the new one takes
+ * its place, and it starts again. Same scheme as the reference client, so a
+ * failed download never leaves a half-written executable.
+ */
+static bool fetch_file_ex(const wchar_t* url, const std::wstring& out_path,
+                          size_t min_bytes, bool require_pe,
+                          const std::string& auth_key, const std::string& auth_hwid,
+                          std::string* out_sha256, size_t* out_size) {
+    std::wstring u(url);
+    const wchar_t* p = wcsstr(u.c_str(), L"://");
+    if (!p) return false;
+    p += 3;
+    const wchar_t* slash = wcschr(p, L'/');
+    std::wstring host(p, slash ? (size_t)(slash - p) : wcslen(p));
+    std::wstring path(slash ? slash : L"/");
+
+    HINTERNET session = WinHttpOpen(L"NexusLoader/1.5", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+    DWORD tls_flags = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+    WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls_flags, sizeof tls_flags);
+
+    HINTERNET conn = WinHttpConnect(session, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!conn) { WinHttpCloseHandle(session); return false; }
+    HINTERNET req = WinHttpOpenRequest(conn, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!req) { WinHttpCloseHandle(conn); WinHttpCloseHandle(session); return false; }
+    WinHttpSetTimeouts(req, 5000, 5000, 20000, 30000);
+
+    std::wstring hdrs;
+    if (!auth_key.empty())  hdrs += L"X-Nexus-Key: " + utf8_to_wide(auth_key) + L"\r\n";
+    if (!auth_hwid.empty()) hdrs += L"X-Nexus-HWID: " + utf8_to_wide(auth_hwid) + L"\r\n";
+
+    std::wstring tmp_path = out_path + L".part";
+    bool ok = false;
+    if (WinHttpSendRequest(req, hdrs.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdrs.c_str(),
+                           hdrs.empty() ? 0 : (DWORD)-1L, nullptr, 0, 0, 0) &&
+        WinHttpReceiveResponse(req, nullptr)) {
+        DWORD status = 0, len = sizeof status;
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
+
+        /* Optional server-supplied SHA-256 header for integrity verification. */
+        wchar_t want_sha_w[128] = L"";
+        DWORD sha_bytes = sizeof want_sha_w;
+        std::string want_sha;
+        if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CUSTOM, L"X-File-SHA256",
+                                want_sha_w, &sha_bytes, WINHTTP_NO_HEADER_INDEX)) {
+            want_sha = wide_to_utf8(want_sha_w);
+            for (char& c : want_sha) c = (char)tolower((unsigned char)c);
+        }
+
+        FILE* f = (status == 200) ? _wfopen(tmp_path.c_str(), L"wb") : nullptr;
+        if (f) {
+            size_t total = 0;
+            DWORD avail = 0;
+            char buf[16384];
+            while (WinHttpQueryDataAvailable(req, &avail) && avail) {
+                DWORD got = 0;
+                if (!WinHttpReadData(req, buf, sizeof buf, &got) || !got) break;
+                fwrite(buf, 1, got, f);
+                total += got;
+            }
+            fclose(f);
+
+            bool valid = total >= min_bytes;
+            if (valid && require_pe) {
+                char head[2] = { 0, 0 };
+                FILE* chk = _wfopen(tmp_path.c_str(), L"rb");
+                if (chk) { fread(head, 1, 2, chk); fclose(chk); }
+                valid = (head[0] == 'M' && head[1] == 'Z');
+            }
+            std::string actual_sha;
+            if (valid && !sha256_file(tmp_path, actual_sha)) valid = false;
+            if (valid && !want_sha.empty() && actual_sha != want_sha) valid = false;
+
+            if (valid) {
+                ok = MoveFileExW(tmp_path.c_str(), out_path.c_str(),
+                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+                if (ok && out_sha256) *out_sha256 = actual_sha;
+                if (ok && out_size) *out_size = total;
+            }
+            if (!ok) DeleteFileW(tmp_path.c_str());
+        }
+    }
+    WinHttpCloseHandle(req);
+    WinHttpCloseHandle(conn);
+    WinHttpCloseHandle(session);
+    return ok;
+}
+
+static bool fetch_file(const wchar_t* url, const std::string& out_path, size_t* out_size) {
+    return fetch_file_ex(url, utf8_to_wide(out_path), 100u * 1024u, true, "", "", nullptr, out_size);
+}
+
+/* (Dead code removed 2026-12-07, AUD-22: download_base_url /
+ * cache_dir_for_version / ensure_artifact had zero callers — the audit
+ * flagged ensure_artifact as dead, and download_base_url carried the
+ * second Nexus.ini origin override [loader] download_base.) */
+
+/* Dotted numeric compare, so "1.10.0" beats "1.9.9". */
+static int version_cmp(const std::string& a, const std::string& b) {
+    size_t i = 0, j = 0;
+    while (i < a.size() || j < b.size()) {
+        long x = 0, y = 0;
+        while (i < a.size() && isdigit((unsigned char)a[i])) x = x * 10 + (a[i++] - '0');
+        while (j < b.size() && isdigit((unsigned char)b[j])) y = y * 10 + (b[j++] - '0');
+        if (x != y) return x < y ? -1 : 1;
+        while (i < a.size() && !isdigit((unsigned char)a[i])) ++i;
+        while (j < b.size() && !isdigit((unsigned char)b[j])) ++j;
+    }
+    return 0;
+}
+
+/* Pinned update origin. The [loader] update_url override from Nexus.ini is
+ * gone (I-030 follow-up / AUD-22): the ini sits next to the exe in a
+ * user-writable folder, and a local edit could repoint the elevated loader
+ * at any host. */
+static std::wstring update_url(void) {
+    return L"https://tickets.thenexus.cc/api/bot/release/download?product=robrun&file=Nexus.exe";
+}
+
+/* Returns true when this process should stop so the swap can happen. */
+static bool try_update(const std::string& latest) {
+    if (latest.empty() || version_cmp(latest, NEXUS_VERSION) <= 0) return false;
+    out("%s  >%s updating to %s\n", kAccent, kReset, latest.c_str());
+
+    char home[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return false;
+    char staged[MAX_PATH];
+    snprintf(staged, sizeof staged, "%s\\Nexus.new", home);
+    size_t size = 0;
+    if (!fetch_file(update_url().c_str(), staged, &size)) {
+        warn("update download failed - continuing on this build");
+        return false;
+    }
+
+    wchar_t self[MAX_PATH * 2];
+    GetModuleFileNameW(nullptr, self, _countof(self));
+    wchar_t swap[MAX_PATH * 3];
+    swprintf_s(swap, L"%s.upd_%lu.old", self, (unsigned long)GetTickCount());
+
+    /* The batch gets a random name inside a restrictive temp dir and the
+     * write handle is held until CreateProcess: the old fixed
+     * <home>\swap.bat sat 300 ms at a predictable path in a
+     * user-writable directory — a replace window any local user could hit
+     * to run arbitrary commands elevated (I-031/AUD-05). */
+    const std::wstring dir = make_temp_dir();
+    if (dir.empty()) return false;
+    unsigned rbat = next_random();
+    if (!rbat) return false;             /* RNG unavailable: fail closed */
+    wchar_t bat[MAX_PATH * 2];
+    swprintf_s(bat, L"%s\\s%06x.bat", dir.c_str(), rbat & 0xFFFFFF);
+    HANDLE hbat = CreateFileW(bat, GENERIC_WRITE, 0 /* no sharing */,
+                              nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hbat == INVALID_HANDLE_VALUE) return false;
+    int fd = _open_osfhandle((intptr_t)hbat, _O_WRONLY | _O_TEXT);
+    if (fd == -1) { CloseHandle(hbat); return false; }
+    FILE* bf = _fdopen(fd, "w");
+    if (!bf) { _close(fd); return false; }
+    fwprintf(bf,
+             L"@echo off\r\n"
+             L"ping -n 3 127.0.0.1 >nul\r\n"
+             L":wait\r\n"
+             L"move /y \"%ls\" \"%ls\" >nul 2>&1\r\n"
+             L"if errorlevel 1 ( ping -n 2 127.0.0.1 >nul & goto wait )\r\n"
+             L"move /y \"%hs\" \"%ls\" >nul 2>&1\r\n"
+             L"start \"\" \"%ls\"\r\n"
+             L"del \"%%~f0\"\r\n"
+             L"rmdir \"%s\"\r\n",
+             self, swap, staged, self, self, dir.c_str());
+    fclose(bf);   /* flushes; the descriptor's HANDLE stays open below */
+
+    wchar_t cmd[MAX_PATH * 3];
+    swprintf_s(cmd, L"cmd.exe /c \"%ls\"", bat);
+    std::vector<wchar_t> mutable_cmd(cmd, cmd + wcslen(cmd) + 1);
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(hbat);
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    ok("updated - restarting");
+    return true;
+}
+
+/* Reads a line with backspace support and echoes masked characters (Nexus prompt style). */
+static std::string prompt_secret(const char* label) {
+    out("%s%s%s%s %s> %s%s%s", pad_str().c_str(), kGreen, kBold, label, kGreenLo, kReset, kBold, kText);
+    std::string s;
+    for (;;) {
+        int c = _getch();
+        if (c == '\r' || c == '\n') break;
+        if (c == 8 || c == 127) {
+            if (!s.empty()) { s.pop_back(); out("\b \b"); }
+            continue;
+        }
+        if (c == 3 || c == 27) { out("%s\n", kReset); exit(1); } /* Ctrl+C or Esc */
+        if ((int)s.size() < 96 && c >= 32) { s.push_back((char)c); out("\xE2\x80\xA2"); }
+    }
+    out("%s\n", kReset);
+    return s;
+}
+
+/* ---- result polling ---------------------------------------------------- */
+
+bool read_payload(HINSTANCE inst, int id, std::vector<unsigned char>& out);
+
+int wmain(int argc, wchar_t** argv) {
+    con_init();
+    banner();
+
+    /* Refuse a debugger unless the operator asked for one. Cheap, and it stops
+     * the usual "open it in x64dbg and patch the branch" first attempt.
+     */
+    bool allow_debug = false;
+    for (int i = 1; i < argc; ++i)
+        if (!wcscmp(argv[i], L"--allow-debug")) allow_debug = true;
+    if (!allow_debug && debugger_attached()) {
+        fail("a debugger is attached - start again without one");
+        out("\n  press any key to close (%d s)\n", 5);
+        Sleep(5000);
+        _getch();
+        return 1;
+    }
+
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    std::vector<unsigned char> overlay, mapper, driver, wv2;
+    std::vector<unsigned char> icons, rtcore;
+    if (!read_payload(inst, IDR_PAYLOAD_OVERLAY, overlay) ||
+        !read_payload(inst, IDR_PAYLOAD_MAPPER, mapper) ||
+        !read_payload(inst, IDR_PAYLOAD_DRIVER, driver) ||
+        !read_payload(inst, IDR_PAYLOAD_WV2, wv2) ||
+        !read_payload(inst, IDR_PAYLOAD_ICONS, icons) ||
+        !read_payload(inst, IDR_PAYLOAD_RTCORE, rtcore)) {
+        fail("this build is incomplete: a payload blob is missing");
+        out("\n  press any key to close (%d s)\n", 5);
+        Sleep(5000);
+        _getch();
+        return 1;
+    }
+
+    /* Key: command line, then Nexus.ini, then the prompt. */
+    std::wstring wkey;
+    for (int i = 1; i < argc; ++i) {
+        if (!wcsncmp(argv[i], L"--key=", 6)) wkey = argv[i] + 6;
+    }
+    const wchar_t* source = wkey.empty() ? nullptr : L"command line";
+    if (wkey.empty()) { wkey = ini_key(); if (!wkey.empty()) source = L"Nexus.ini"; }
+    if (wkey.empty()) {
+        std::string saved = load_saved_key();
+        if (!saved.empty()) {
+            wkey.assign(saved.begin(), saved.end());
+            source = L"the data folder";
+        }
+    }
+
+    std::string key;
+    if (!wkey.empty()) {
+        key.assign(wkey.begin(), wkey.end());
+        char line[96];
+        char narrow[64];
+        WideCharToMultiByte(CP_ACP, 0, source, -1, narrow, sizeof narrow, nullptr, nullptr);
+        snprintf(line, sizeof line, "key loaded from %s", narrow);
+        ok(line);
+    } else {
+        key = prompt_secret("Enter key");
+        if (key.empty()) {
+            fail("no key entered");
+            out("\n%s%sPress any key to close.%s\n", pad_str().c_str(), kDim, kReset);
+            _getch();
+            return 1;
+        }
+    }
+
+    /* Kernel transport. Already mapped after the first launch in a boot. */
+    step("checking the kernel transport");
+    if (driver_present()) {
+        ok("transport already loaded");
+    } else if (blocklist_enabled() || hvci_enabled()) {
+        /* First run on a fresh PC: Windows refuses the mapper's carrier.
+         * The reboot below is only safe when the condition that brought us
+         * here was actually cleared; otherwise RunOnce restarts the loader
+         * into this same branch and the machine reboots forever
+         * (I-032/AUD-06). The attempt counter bounds the loop even when
+         * the registry write reports success but the setting does not
+         * stick (e.g. policy-managed HVCI). */
+        step("preparing the kernel transport (first run)");
+        bool hvci_cleared = true;
+        if (hvci_enabled()) {
+            if (disable_hvci()) ok("Memory Integrity (HVCI) disabled");
+            else {
+                hvci_cleared = false;
+                out("%s  could not disable Memory Integrity - it must be off for the mapper%s\n", kYellow, kReset);
+            }
+        }
+        bool blocklist_cleared = disable_blocklist();
+        if (!blocklist_cleared) {
+            fail("could not disable the vulnerable-driver blocklist - run Nexus as administrator");
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        ok("vulnerable-driver blocklist disabled");
+        if (!hvci_cleared) {
+            /* HVCI is still on: a reboot would land right back here. Stop
+             * instead and tell the user to turn Memory Integrity off by
+             * hand (Settings > Windows Security > Core isolation). */
+            fail("Memory Integrity is still on - turn it off in Windows Security (Core isolation), then run Nexus again");
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        int tries = install_attempts();
+        if (tries >= 3) {
+            /* Same guard the mapping-failure path uses: never reboot a
+             * fourth time from this branch. */
+            fail("the kernel transport still needs a reboot after 3 attempts - run Nexus as administrator and check Windows Security");
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        set_install_attempts(tries + 1);
+        if (!schedule_resume())
+            out("%s  could not schedule the restart - run Nexus again after the reboot%s\n", kYellow, kReset);
+        out("%s  first run - Windows needs one reboot to load the driver%s\n", kDim, kReset);
+        reboot_silent();
+        return 0;
+    } else {
+        /* EAC's driver denies the vulnerable-driver load while the game runs
+         * (measured: kd2 0xC0000022 with the game up, STATUS_SUCCESS once it
+         * closed). The launcher maps first, then waits for the game.
+         */
+        if (game_running()) {
+            step("close ROB RUN - Easy Anti-Cheat blocks the driver while the game is open");
+            out("%s  the launcher maps the driver, then waits for the game to be started again%s\n", kDim, kReset);
+            while (game_running()) Sleep(1000);
+            ok("game closed - mapping the driver");
+        }
+        reset_transport_registry();
+        const std::wstring dir0 = make_temp_dir();
+        if (dir0.empty()) { fail("could not create a staging folder"); return 1; }
+        unsigned rmap = next_random();
+        if (!rmap) { fail("random generator unavailable"); return 1; }
+        wchar_t name[64];
+        swprintf_s(name, L"%s\\k%06x.exe", dir0.c_str(), rmap & 0xFFFFFF);
+        std::wstring map_path = name;
+        /* kd2 ignores its argument and always maps kernel-mode.sys from its own
+         * directory; a random dXXXXXX.sys name makes it print
+         * "kernel-mode.sys is missing" and exit 1 (measured in the QA VM). */
+        std::wstring drv_path = dir0 + L"\\kernel-mode.sys";
+        /* The mapper loads its signed carrier from its own directory. Without
+         * RTCore64.sys beside the extracted kd2 copy the map always fails. */
+        std::wstring rt_path = dir0 + L"\\RTCore64.sys";
+        if (!write_blob(map_path, mapper) || !write_blob(drv_path, driver) ||
+            !write_blob(rt_path, rtcore)) {
+            fail("could not stage the mapper in %TEMP%");
+            discard(dir0);
+            return 1;
+        }
+        step("mapping the transport");
+        /* NtLoadDriver needs SeLoadDriverPrivilege ENABLED in the mapping
+         * process token; an elevated token carries it disabled unless asked.
+         * Children inherit the enabled state, so kd2 sees it too.
+         */
+        if (!enable_privilege(L"SeLoadDriverPrivilege"))
+            warn("could not enable SeLoadDriverPrivilege");
+        HANDLE map = nullptr;
+        if (!spawn(map_path, L"\"" + drv_path + L"\"", dir0, &map)) {
+            fail("the mapper would not start (not elevated?)");
+            discard(map_path); discard(drv_path); discard(dir0);
+            return 1;
+        }
+        DWORD wait = WaitForSingleObject(map, 30000);
+        DWORD code = 1;
+        GetExitCodeProcess(map, &code);
+        CloseHandle(map);
+        discard(map_path);
+        discard(drv_path);
+        DeleteFileW(rt_path.c_str());
+        discard(dir0);
+        if (!driver_present()) {
+            /* One automatic repair boot; the second failure gets a short line
+             * and the process exits instead of opening a dialog. */
+            int tries = install_attempts();
+            if (tries < 3) {
+                set_install_attempts(tries + 1);
+                schedule_resume();
+                reboot_silent();
+                return 0;
+            }
+            if (wait == WAIT_TIMEOUT)
+                fail("driver mapping timed out - close the game and run Nexus again");
+            else {
+                char msg[96];
+                snprintf(msg, sizeof msg, "driver did not load (mapper exit %lu) - close the game and run Nexus again",
+                         (unsigned long)code);
+                fail(msg);
+            }
+            out("\n  press any key to close (%d s)\n", 5);
+            Sleep(5000);
+            _getch();
+            return 1;
+        }
+        ok("transport loaded");
+        set_install_attempts(0);
+    }
+
+    /* The overlay goes into a random folder and the copy is removed once the
+     * image is mapped; only the running process keeps it.
+     */
+    const std::wstring dir = make_temp_dir();
+    if (dir.empty()) { fail("could not create a staging folder"); return 1; }
+    unsigned rov = next_random();
+    if (!rov) { fail("random generator unavailable"); return 1; }
+    wchar_t name[64];
+    swprintf_s(name, L"%s\\s%06x.exe", dir.c_str(), rov & 0xFFFFFF);
+    std::wstring overlay_path = name;
+    /* WebView2 resolves its shim by name from the image directory. */
+    std::wstring wv2_path = dir + L"\\WebView2Loader.dll";
+    if (!write_blob(overlay_path, overlay) || !write_blob(wv2_path, wv2)) {
+        fail("could not stage the overlay in %TEMP%");
+        discard(dir);
+        return 1;
+    }
+
+    step("signing in");
+    std::string latest;
+    {
+        std::string reason;
+        if (!verify_key(key, reason, latest)) {
+            fail(reason.c_str());
+            /* A rejected key is not worth keeping: delete it so the next launch
+             * prompts instead of retrying an expired/invalid/blocked key.
+             */
+            delete_saved_key();
+            warn("saved key cleared - the next launch asks for one");
+            /* The seat message is the one failure a customer can act on, so say
+             * what to do with it instead of leaving the JSON wording alone.
+             */
+            if (reason.find("PC(s)") != std::string::npos ||
+                reason.find("HWID") != std::string::npos) {
+                out("%s    this key is locked to another PC - reset its HWID on the"
+                    " dashboard, or use a key that has not been activated yet%s\n",
+                    kDim, kReset);
+            }
+            discard(overlay_path);
+            discard(wv2_path);
+            discard(dir);
+            out("\n  press any key to close (%d s)\n", 5);
+        Sleep(5000);
+            _getch();
+            return 1;
+        }
+    }
+    ok("key accepted");
+    save_key(key);
+
+    if (try_update(latest)) {
+        /* The swap script waits for this process to exit. */
+        Sleep(300);
+        return 0;
+    }
+
+    /* --no-loader would skip br_start_menu() as well, and then F1 has no menu
+     * to show. The overlay's own console phase is what starts the menu thread,
+     * so it runs here too - headless, with the key already preset, which is the
+     * path START.bat has always used.
+     */
+    std::wstring args = L"--close-console";
+    std::string akey(key.begin(), key.end());
+    args += L" --key=";
+    args.append(akey.begin(), akey.end());
+    /* Give the overlay the game pid: its watcher thread then closes the
+     * overlay AND the menu when the game exits, instead of leaving both
+     * floating on the desktop (the in-process check only runs after the
+     * reader thread starts, so the sign-in window survived a game exit). */
+    if (!g_game_pid) game_running();
+    if (g_game_pid) {
+        wchar_t pidb[24];
+        swprintf_s(pidb, L" --pid=%lu", (unsigned long)g_game_pid);
+        args += pidb;
+    }
+
+    switch (install_icons(icons)) {
+    case 2: ok("game icons installed"); break;
+    case 0: warn("icon pack missing - vector glyphs only"); break;
+    default: break;   /* already installed: stay quiet */
+    }
+
+    wait_for_game();
+
+    /* Stop the previous instance BEFORE spawning the new one. Spawning first made
+     * the child lose the single-instance race and exit 0, which the alive check
+     * then reported as "overlay exited during start-up".
+     */
+    if (overlay_running()) {
+        if (stop_overlay()) {
+            for (int i = 0; i < 30 && overlay_running(); ++i) Sleep(100);
+            warn("stopped the previous overlay - starting the bundled build");
+        }
+    }
+
+    HANDLE proc = nullptr;
+    if (!spawn(overlay_path, args, dir, &proc)) {
+        fail("the overlay would not start");
+        discard(dir);
+        return 1;
+    }
+
+    /* An overlay that is already up owns the single-instance mutex, so a second
+     * copy exits within milliseconds. That is success, not a failure.
+     */
+    if (overlay_running()) {
+        discard(overlay_path);
+        discard(wv2_path);
+        ok("overlay already running - using the instance that is up");
+        out("\n");
+        std::string rule(kGreenLo);
+        for (int i = 0; i < kWidth; ++i) rule += "\xE2\x94\x80";
+        line_out(rule);
+        out("%s%s%sF1%s      %sToggle menu%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
+        out("%s%s%sINSERT%s  %sToggle overlay%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
+        out("%s%s%sEND%s     %sQuit overlay%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
+        out("\n");
+        CloseHandle(proc);
+        return 0;
+    }
+
+    /* Confirm it is really up before the copies are removed: a silent exit here
+     * means a missing dependency, not a licence problem.
+     */
+    bool alive = false;
+    for (int i = 0; i < 20; ++i) {
+        Sleep(250);
+        DWORD code = 0;
+        if (!GetExitCodeProcess(proc, &code) || code != STILL_ACTIVE) {
+            /* Our child finished, which happens when it lost the single-instance
+             * race to a copy that was already starting. The window is the test.
+             */
+            for (int k = 0; k < 12 && !overlay_running(); ++k) Sleep(250);
+            alive = overlay_running();
+            break;
+        }
+        if (i == 8) { alive = true; break; }   /* 2 s in, still running */
+    }
+
+    discard(overlay_path);
+    discard(wv2_path);
+
+    if (!alive) {
+        DWORD code = 0;
+        GetExitCodeProcess(proc, &code);
+        if (code == 2) {
+            /* The overlay asked for the transport to be repaired. Mapping
+             * happened above; a remaining exit 2 means the registry still holds
+             * the previous boot's key, so reboot once and resume through RunOnce.
+             */
+            int tries = install_attempts();
+            if (tries < 3) {
+                set_install_attempts(tries + 1);
+                schedule_resume();
+                reboot_silent();
+                CloseHandle(proc);
+                return 0;
+            }
+        }
+        char why[128];
+        snprintf(why, sizeof why, "the overlay exited during start-up (exit %lu, window %s)",
+                 (unsigned long)code, FindWindowA("NxWnd", nullptr) ? "present" : "absent");
+        fail(why);
+        CloseHandle(proc);
+        discard(dir);
+        out("\n%s%sPress any key to close.%s\n", pad_str().c_str(), kDim, kReset);
+        _getch();
+        return 1;
+    }
+
+    ok("overlay active");
+    set_install_attempts(0);
+    out("\n");
+    {
+        std::string rule(kGreenLo);
+        for (int i = 0; i < kWidth; ++i) rule += "\xE2\x94\x80";
+        line_out(rule);
+    }
+    out("%s%s%sF1%s      %sToggle menu%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
+    out("%s%s%sINSERT%s  %sToggle overlay%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
+    out("%s%s%sEND%s     %sQuit overlay%s\n", pad_str().c_str(), kGreenHi, kBold, kReset, kText, kReset);
+    out("\n");
+    out("%s%sRunning. Close this console and the overlay keeps going.%s\n", pad_str().c_str(), kDim, kReset);
+    CloseHandle(proc);
+    return 0;
+}
+
+static const unsigned char kStreamKey[16] = {
+    0x4e, 0x58, 0x2d, 0x52, 0x52, 0x2d, 0x31, 0x39,
+    0x64, 0x33, 0x66, 0x61, 0x37, 0x63, 0x30, 0x35
+};
+
+static void rc4_crypt(const unsigned char* k, size_t klen, unsigned char* d, size_t n) {
+    unsigned char s[256];
+    for (int i = 0; i < 256; ++i) s[i] = (unsigned char)i;
+    unsigned j = 0;
+    for (int i = 0; i < 256; ++i) {
+        j = (unsigned)(j + s[i] + k[i % klen]) & 0xFF;
+        unsigned char t = s[i]; s[i] = s[j]; s[j] = t;
+    }
+    unsigned i = 0;
+    j = 0;
+    for (size_t p = 0; p < n; ++p) {
+        i = (i + 1) & 0xFF;
+        j = (j + s[i]) & 0xFF;
+        unsigned char t = s[i]; s[i] = s[j]; s[j] = t;
+        d[p] ^= s[(s[i] + s[j]) & 0xFF];
+    }
+}
+
+static unsigned crc32_calc(const unsigned char* d, size_t n) {
+    unsigned c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; ++i) {
+        c ^= d[i];
+        for (int k = 0; k < 8; ++k) c = (c >> 1) ^ (0xEDB88320u & (unsigned)(-(int)(c & 1)));
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+bool read_payload(HINSTANCE inst, int id, std::vector<unsigned char>& out) {
+    HRSRC r = FindResourceW(inst, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
+    if (!r) return false;
+    DWORD size = SizeofResource(inst, r);
+    HGLOBAL h = LoadResource(inst, r);
+    const unsigned char* data = h ? (const unsigned char*)LockResource(h) : nullptr;
+    if (!data || size < 16) return false;
+    out.assign(data, data + size);
+    unsigned char key[24];
+    memcpy(key, kStreamKey, 16);
+    memcpy(key + 16, out.data(), 8);
+    out.erase(out.begin(), out.begin() + 8);
+    rc4_crypt(key, sizeof key, out.data(), out.size());
+    if (out.size() < 8) return false;
+    size_t body = out.size() - 4;
+    unsigned want = (unsigned)out[body] | ((unsigned)out[body + 1] << 8) |
+                    ((unsigned)out[body + 2] << 16) | ((unsigned)out[body + 3] << 24);
+    if (crc32_calc(out.data(), body) != want) return false;
+    out.resize(body);
+    return !out.empty();
+}

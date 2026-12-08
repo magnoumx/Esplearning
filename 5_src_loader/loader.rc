@@ -1,0 +1,11 @@
+#include "brand_resources.h"
+
+1 ICON "brand\\brand.ico"
+1 24 "loader.manifest"
+
+IDR_PAYLOAD_OVERLAY RCDATA "payload\overlay.enc"
+IDR_PAYLOAD_MAPPER  RCDATA "payload\mapper.enc"
+IDR_PAYLOAD_DRIVER  RCDATA "payload\driver.enc"
+IDR_PAYLOAD_WV2     RCDATA "payload\wv2.enc"
+IDR_PAYLOAD_ICONS   RCDATA "payload\icons.enc"
+IDR_PAYLOAD_RTCORE  RCDATA "payload\\carrier.enc"
