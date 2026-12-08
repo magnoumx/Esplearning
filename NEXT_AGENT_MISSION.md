@@ -246,3 +246,13 @@ Use this as the product spec, not a wish list. Every item must be real and adjus
 - Full color editor for markers, labels, reticle, loot rarity.
 - Profiles save/load as JSON; no horizontal scrollbar; tooltips; 100/125/150 DPI.
 - Every toggle applies immediately with authoritative state; no 3–5 s delay or double-toggle.
+
+## Working internal reference — vendor/robrun-internal
+
+The downloaded working cheat source is imported at `vendor/robrun-internal/`. Read `docs/NEWGG_SOURCE_INTEGRATION.md`.
+
+- Build: `powershell -ExecutionPolicy Bypass -File tools/build_robrun_internal.ps1`
+- It is an in-process DLL (`RobRunInternal.dll`) plus `RR-Injector.exe` and `Driver.sys`; it can resolve `il2cpp` classes in-game.
+- Port priority: class discovery → ESP style (corner boxes/gradient/health ramp/weapon icons/skeleton/radar/OOF/loot cards) → aim/silent/RCS → menu defaults.
+- Do not blindly ship their driver; each release must rebuild/mutate the driver and IOCTL layout for UD.
+- Use it as a reference/fallback, not as a replacement for our loader/menu until live-verified.

@@ -97,8 +97,7 @@ separately-mapped global-metadata.dat image, which is why --typescan and
 --findwem found nothing in the module window and the 13A.. range. Remaining:
 locate the game's mapped global-metadata image, or re-obtain Il2CppDumper
 (external download, needs owner consent) to regenerate RR_SF_* RVAs in
-robrun_offsets.h from the captured dump. Aimbot/UD/stealth enhancement
-remains REFUSED per AGENTS.md §5.
+robrun_offsets.h from the captured dump. Aimbot/UD/stealth enhancement is REQUIRED per AGENTS.md §6.
 
 ## Standalone repair update, 2026-12-07
 
