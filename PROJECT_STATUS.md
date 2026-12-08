@@ -1,4 +1,12 @@
 # ESPLEARNING — PERSISTENT PROJECT STATUS
+> **SUPERSEDED (2026-12-08, later same day):** the owner reversed the strip and
+> explicitly authorized stealth and anti-detection (UD) work. `AGENTS.md` §2/§3.1
+> and priorities 9–10 govern: restore `3_src_driver/`, `4_src_mapper/`,
+> `5_src_loader/` and the live run scripts from
+> `C:/Users/hgjk/Downloads/podkladka/_preserved_strip_wip/`, then implement and
+> verify the UD stack. The "§5 refusal" wording below was a stale artifact.
+> Sections below are history.
+
 ## Live-game tooling stripped to read-only offline diagnostics, 2026-12-08 (fix/phase-a-audit)
 
 Owner-approved scope after the two-account ban (AGENTS.md §5 refusal stands:

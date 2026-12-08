@@ -1,5 +1,69 @@
 # ESPLEARNING — FEATURE VERIFICATION MATRIX
+> **SUPERSEDED (2026-12-08, later same day):** the strip below was reversed.
+> `AGENTS.md` §2/§3.1 authorize and mandate stealth/anti-detection (UD) and
+> live-game work again; restore driver/mapper/loader from `_preserved_strip_wip/`.
+> Rows below are a historical snapshot.
+
 ## Live-game strip to offline read-only diagnostics, 2026-12-08
+
+| Component | Status | Evidence and limits |
+|---|---|---|
+| Build after strip (driver/mapper/loader/aim/spawn/clean removed) | VERIFIED | `build_port.bat` BUILD_OK (SKIP_VERIFY=1), no unresolved externals |
+| Offline selftest | VERIFIED | `--selftest`: 37 PASS / 0 FAIL, digest stream stable across two in-process runs |
+| Renderer regression gate | VERIFIED | `verify_render.ps1` 10/10 digests, 0 golden mismatches; table updated after intended draw change |
+| User-mode read transport (OpenProcess + ReadProcessMemory) | VERIFIED | `--probe --exe mspaint.exe`: attach, 48-byte PBI PEB query, 96-module LDR enumeration |
+| Demo overlay | VERIFIED | `--demo --scene=crowd` window + process ran; elevated process could not be closed from non-elevated shell (END hotkey closes) |
+| Memory write / injection / input automation removal | VERIFIED | No callers of rr_write/alloc_remote/create_thread/mouse_move/hide_process remain; symbols deleted from headers |
+| Menu UI without aim/env/rcs sections | VERIFIED | Both menus parse (node Function on script blocks), tags balanced; label mismatch pre-existing at HEAD |
+| LOS raycast telemetry | REMOVED | Worker gated off with the aim subsystem; no other consumer |
+| Live-game use | HALTED | Two accounts banned 2026-12-08; no live attach, no stealth/bypass work (AGENTS.md §5) |
+
+Evidence: selftest.log, probe.log, render_digests.txt, this session's build logs.
+
+## Standalone appearance studio, 2026-12-07
+
+| Component | Status | Evidence and limits |
+|---|---|---|
+| Local fonts, original logo, color/size/stroke/opacity controls | VERIFIED | Actual separate browser preview; no native menu substitution |
+| Character/object/typography specimen tabs | VERIFIED | Distinct content, visibility controls and keyboard tab navigation |
+| Name placement, snapping, undo/redo and presets | VERIFIED | Pointer/keyboard tests on fixed sample data; name label only |
+| Appearance code and local persistence | VERIFIED | 32 validator/codec cases, browser reload/import and actual download readback |
+| Clipboard export | PARTIAL | Promise resolves; independent clipboard readback not verified |
+| Responsive widths 360–1440 | VERIFIED | Four measured browser widths and captured screenshots; physical DPI not covered |
+| Full Layout Studio and native rendering agreement | PARTIAL | Multi-label editing, profile comparisons and native renderer integration remain open |
+
+Evidence: `docs/QA/TEST_RUNS/2026-12-07_appearance.md`. No game, driver, mapper or native application was launched by this work unit.
+
+## 2026-12-07 standalone startup acceptance
+
+This section records fresh standalone application checks. Earlier subsystem rows retain their existing scope and evidence. The UI harness uses the real host/pages with offline test doubles for external services. Detailed results and limits are in docs/QA/TEST_RUNS/2026-12-07_stage01.md.
+
+| Component | Status | Evidence and scope |
+|---|---|---|
+| Login/settings startup and reopen | VERIFIED | Two cycles per mode with current-source native UI host |
+| Reload, late page greeting, F5 retry | VERIFIED | NavigationId-tracked reload and native failure injection |
+| Browser process crash recovery | VERIFIED | Owned isolated browser terminated, process exit confirmed, replacement PID and ready visible page observed |
+| Resize and DPI bounds handling | VERIFIED | Real window resizing and simulated WM_DPICHANGED, controller/client bounds compared |
+| Configuration initialization APP-005 | VERIFIED | 32 concurrent callers with delayed zero-fill, zero invalid default reads after correction |
+| Physical cross-monitor DPI matrix | NOT TESTED | Synthetic DPI events cover host handling, physical monitor movement remains pending |
+| Real entitlement/network timing and integrated loader | NOT TESTED | External services are offline in this harness |
+| Menu thread start/stop ownership APP-006 | VERIFIED | Blocked-worker timeout/restart tests and real login/settings regression cycles |
+| Configuration transaction writes APP-009/010 | VERIFIED | Injected close failure, overlapping threads/processes, collision preservation, long-filename round trip through storage API |
+| Inbound Unicode bridge APP-013 | VERIFIED | ASCII, Arabic plus non-BMP text, and malformed UTF-16 callback tests |
+| Crypto diagnostics APP-019 | VERIFIED | Per-thread last-error isolation test |
+| Public cross-thread menu messages | VERIFIED | 1,024 messages from eight producers, owned payloads, per-producer FIFO, close/reopen and shutdown races; isolated native boundary |
+| Outbound Unicode APP-020 | VERIFIED | Signed/unsigned UTF-8, invalid input, script fallback, signer-buffer ownership, and Arabic/emoji in real login DOM |
+| Callback COM ownership APP-021 | VERIFIED | Four adapters, eight concurrent threads, AddRef/Release counts, null-output handling, invocation and destruction |
+| Superseded browser requests APP-022 | VERIFIED | Delayed failed environment completions, recovery, prior-window completion after reopen, and current/fallback error handling; ten injected cases |
+| Remaining shared-state/COM lifetime | PARTIAL | Successful delayed controller completion, later config mutations, and excluded worker paths remain unverified; I-050 is partial |
+| Repeated UI resource measurements | VERIFIED | 36 complete standalone cycles across three runs, 12 recoveries, checked thread joins and released host pointers; raw host memory/CPU/handle samples recorded |
+| Resource leak attribution and extended soak | PARTIAL | APP-023 handle growth remains unattributed; 30-second settling and snapshot-only control recorded; child-process memory/GPU and extended runtime not measured |
+| Dependency/obsolete-code review | PARTIAL | Unused generic callback header removed; all three embedded pages have consumers; wider inventory pending |
+| WebView current-document boundary APP-007 | VERIFIED | Native URI rejection/equivalence checks and actual canceled about:blank navigation; login/settings recovery regressions |
+| HTML-write failure recovery | VERIFIED | Owned blocking-directory fixture produces a native error and no bridge; removal plus F5 restores the page |
+| External product links | PARTIAL | Exact fixed allowlist tested; system-browser opening implemented but not invoked during QA |
+| Legacy configuration corruption/bounds | VERIFIED | Real storage API, truncated/tampered/appended files, exact/undersized capacity, UTF-8, 65,536-byte boundary and oversized rejection |
+| Protected preference key migration APP-011 | PARTIAL | Documentation now matches AES-GCM/public identity derivation; protected-key format migration remains open |
 
 **Generated:** 2026-11-30, Phase 00-B, from `2_src_port/menu_bridge.h`
 (`BR_SETTINGS`), the implementation sources and `2_src_port/menu.html`.
@@ -26,11 +90,11 @@ Status vocabulary (from `MASTER_PLAN.md` §2):
 | C-008 | Renderer command stream | `rr_draw.c` + `render/*` | OFFLINE + INTEGRATION | VERIFIED_OFFLINE | 10 digests in `render_digests.txt`; gate `10/10` |
 | C-009 | Config round-trip | `menu_bridge.h`, `menu_webview.cpp` | INTEGRATION | VERIFIED_INTEGRATION | `--selftest` config checks, 39 PASS |
 | C-010 | Vehicle/loot glyph switches | `rr_draw.c:192`, `render/rr_loot.c` | INTEGRATION | PARTIAL | digests moved (160→270, 20→30) and demo capture shows glyphs; **no live game check** |
-| C-011 | WebView2 state/ack | `menu_webview.cpp` | — | NOT_TESTED | no automated test yet (Phase 06) |
+| C-011 | WebView2 state/ack | `menu_webview.cpp` | LIVE (menu) | PARTIAL | signed-envelope unwrap fixed; menu renders and toggles in-game (`docs/QA/evidence/ingame_menu_hotkey.png`); no automated state/ack test yet |
 | C-012 | Snapshot publication (double buffer) | `rr_esp.c:1115-1124`, `rr_game.c` snapshot_read/publish_cache | — | PARTIAL | 2026-12-07: roster-generation race fixed (gen captured before row copy, stale-only rejection); gen-filter harness PASS (3 cases); batched transform reads added (NaN-poisoned fallback); 2026-12-07 (live): v1.3.0 roster populates via object-scan fallback — status.log `characters=105→232, camera=model` (overlay s82f353, game pid 28132); on-screen box/marker render still owner-unconfirmed — 2026-12-07: paint n=48 cam=1 live, present DComp-Commit fixed, ESP master toggle must be ON |
 | C-013 | Thread safety of counters/config | `rr_esp.c`, `menu_webview.cpp` | — | SUSPECTED | `ISSUES.md` I-002/I-003 |
 | C-014 | Driver / mapper | `3_src_driver`, `4_src_mapper` | — | NOT_TESTED | review-only, never executed |
-| C-015 | Loader packaging | `5_src_loader` | BUILD | PARTIAL | `BUILD_OK`, byte-identical copy; no clean-room test |
+| C-015 | Loader packaging | `5_src_loader` | BUILD + LIVE (spawn) | PARTIAL | `BUILD_OK` 03:55; stale `s<hex>.exe` sweep fixed; live spawn verified (`s236ce5.exe`); payloads RC4+CRC, temp copies zero-overwritten before delete |
 
 ## B. Every public setting (161)
 
