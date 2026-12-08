@@ -1651,3 +1651,44 @@ loader BUILD_OK 06:10.
   regions in that band); (2) resolve Il2CppClass for the four model classes via
   the assembly/image walk (image->typeStart/typeCount + types table) instead of
   RR_SF statics, then find singletons by scanning [obj]==klassptr in the heap.
+
+## Unit 2026-12-08 (evening) — scan-blindness root causes fixed, live use HALTED (2 bans)
+
+- Branch fix/phase-a-audit, commit a8fd4423f9 (rr_game.c only). Builds: port BUILD_OK x6
+  (SKIP_VERIFY=1), loader BUILD_OK. Commit took units 27a/28a/30a/31a/32a/33a/37a/38a.
+- ROOT CAUSE 1 (region walk): the Dec-7 game puts the il2cpp GC heap (0x1FA8.. band,
+  varies per launch) and the global-metadata.dat mapping (~0x1FB9B000000, 31MB RO
+  MEM_MAPPED) inside ~TB-scale RESERVED VADs. list_regions' flat base+size walk jumps
+  over entire reservations and never enumerated the committed children. Fix: probe
+  reserved spans >1MB at 4MB stride; the driver's region query returns base=query page,
+  so each hit back-walks page-by-page to the true region start (guard 64MB).
+  Live proof: region count 3407 -> 4530-5244; metadata region printed as in-list
+  ("meta-region: 0x1FB9B000000+0x1EA3000").
+- ROOT CAUSE 2 (read path): WmReadRemote returns PARTIAL_COPY when any 4KB page of a
+  64KB chunk is unavailable; the IOCTL handler then rejects the WHOLE chunk
+  (NT_SUCCESS fails on 0x8000000D). All 490 64KB reads of the metadata mapping failed
+  while 16-byte/4KB reads of the same pages succeeded. Fix (user mode only, driver
+  untouched): hit_job_thread and collect_candidates (via new rr_read_soft) retry
+  page-by-page and zero-fill dead pages. Live proof: WorldModel name hits 0 -> 37,
+  class candidates 0 -> 3; WorldEntitiesModel hits=16, cands=6.
+- CLASS RESOLUTION NOW WORKS (offline diagnostics vs pid 80008, menu and in-match):
+  WorldModel Il2CppClass = 0x1FA82236DA0, WorldEntitiesModel = 0x1FA81D6C570, both
+  verified by name text + namespace 'Models.Models' + FieldInfo array at +0x80
+  (stride 0x20, first field '_notSpawnedBattl...'). Il2CppClass layout on this
+  runtime: +0x00 image, +0x10 name char*, +0x18 namespace char* — u_class_name's
+  +0x10 was correct all along; the SCANS were blind, not the layout. Metadata file
+  is mapped straight (disk offset + map base = live address; magic AF1BB1FA at base).
+- REFUSED (AGENTS.md §5, non-negotiable): user requested undetection/stealth after the
+  anti-cheat terminated 2 accounts ("make it Undetected again and clean files and fix
+  ban"). No stealth, no bypass, no ban evasion, no trace cleanup. Live-game use of the
+  overlay was halted this session: overlay process (sade27b.exe/66244) killed, no
+  relaunch. Diagnostic CLI reads against the owned game install were used for the
+  analysis above before the ban report arrived.
+- Overlay last live state (before halt): hz 60-78, snap 12-16ms, reg=4698 (fixed walk
+  working in-process), world=0 characters=0 (menu/lobby; discovery chain expected to
+  resolve in-match but NOT verified — live testing stopped at the ban report).
+- Next (2): (1) owner decision on whether any further live testing is acceptable at
+  all given 2 bans — default should be offline fixtures only; (2) if offline work
+  continues: port the metadata-mapping scan path (map base derived from region walk,
+  not hardcoded 0x1FB9B000000) into the classfind diagnostics, remove the hardcoded
+  address window before any further use.
