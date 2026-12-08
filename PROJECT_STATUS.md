@@ -1571,3 +1571,45 @@ loader BUILD_OK 06:10.
 - Next: (1) owner live test of the rebuilt chain (login, ESP roster, overlay
   close-with-game); (2) deploy worker.js with the owner (Cloudflare), then
   Worker P-256 key pinning to flip ALLOW_UNSIGNED flags (I-030).
+
+## 2026-12-08 (LIVE "0 players at launch" + menu lag — root causes fixed, rebuilt, deployed; branch fix/phase-a-audit)
+
+- Scope: two user-reported live symptoms on the rebuilt chain; game pid 63836
+  ran throughout (main menu at diagnosis time). Full evidence:
+  docs/QA/TEST_RUNS/2026-12-08_live_roster_lag.md.
+- Menu lag root cause: the 8-thread discovery sweeps ran at NORMAL thread
+  priority — up to ~3.5 cores taken from the game/menu exactly while the
+  roster is empty (the state that runs them continuously); a hung instance
+  burned 497.9 s CPU in 321 s wall. Fixed: all sweep bodies
+  (char_scan_thread/world_sweep_thread/battle_scan_worker) run
+  BELOW_NORMAL and restore the prior level (pool-thread reuse in the
+  internal build). Warm menu start measured 3.4–4.5 s.
+- 0-players root causes (layered, all fixed):
+  (1) stale world anchor held forever kept the character heap fallback gated
+  (the working path on this client — served n=181..232 with world=0) →
+  g_world_rejects counter, 10 strikes drop the anchor + immediate rescan;
+  (2) cold-start gate opened only after six 20 s failing world sweeps → now
+  after one (wmiss>=2); (3) --pid= link never matched (overlay parsed
+  "--pid " only) → close-with-game watcher dead; (4) driver-less re-attach
+  churn loop → rr_drv_ready() required; (5) user's concurrent WIP fixed the
+  killer — rr_module aborted the whole LDR walk on one transient flink read
+  ("GameAssembly.dll not found" mid-match).
+- Driver exonerated live: --writetest 4/4 (self-reads/writes/batch), --chaindiag
+  enumerated the game's regions (root=0x0 in main menu = expected 0), --drvcheck
+  open=1 with matching keys. The 12-hour "wedged driver" impression was a
+  stale-embed overlay (staged hash a79b6552… ≠ built) + a freed match-era
+  address tested after the match ended (7.5 GB → 2.1 GB). kd2 cannot remap
+  while EAC runs (0xC0000022, known).
+- Verification: builds 49–54 all BUILD_OK with the digest gate ACTIVE
+  (10/10, no SKIP_VERIFY). Deployed loader+overlay hashes match the fresh
+  build (d47add93…); live overlay attached (g_dev open via cdb globals
+  dump), auth heartbeat green, reader 66–76 Hz with in-flight reads.
+  Main-menu 0 is correct (no world/GOM in menu; chaindiag proves it);
+  in-match roster verification pending the owner entering a match
+  (watcher armed on status.log).
+- Unrelated pre-existing finding: genuine C:\Windows\System32\svchost.exe
+  crash-looping every ~3.2 min for 26+ h (event 1000, offset 0xa462,
+  predates this session) — recommend sfc/DISM separately.
+- Next: (1) owner enters a match → confirm characters>0 within seconds +
+  menu F1 responsiveness; (2) kd2 remap after closing the game, then flip
+  ALLOW_UNSIGNED when the Worker key is pinned.

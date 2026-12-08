@@ -1324,7 +1324,13 @@ static DWORD WINAPI ReadThread(LPVOID p) {
         if (!g_demo && g_rr_pid == 0) {
             if (rr_drv_open()) rr_attach(GAME_EXE);
             if (g_rr_pid) {
+                /* Heartbeat around the first discovery pass: a silent reader
+                 * with a live process was indistinguishable from a dead one
+                 * (the 2026-12-07 stall triage had no evidence). These two
+                 * lines bracket the only unbounded work on this thread. */
+                hklogf("reader: attached pid=%u - discovery starting", g_rr_pid);
                 game_init();
+                hklogf("reader: first discovery pass finished");
                 /* Reflect attach immediately in the menu pill: the periodic
                  * 250-tick update only fires every ~8 s while the roster is
                  * empty (33 ms idle), which left "No game" on screen long
@@ -1404,7 +1410,7 @@ static DWORD WINAPI ReadThread(LPVOID p) {
                 if (!rr_drv_open())
                     hklogf("driver reopen failed");
                 game_reattach_reset();
-                if (rr_attach(g_exe)) {
+                if (rr_attach(g_exe) && rr_drv_ready()) {
                     hklogf("re-attached to pid %u", g_rr_pid);
                     game_init();
                     n = game_snapshot(tmp, RR_MAX_PLAYERS, &cam);
@@ -4025,8 +4031,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         }
     }
     {
-        const char* p = lpCmd ? strstr(lpCmd, "--pid ") : NULL;
-        if (p) {
+        /* Accept both "--pid=123" (what the loader writes) and "--pid 123":
+         * the old space-only match never fired for the loader, so
+         * rr_force_pid/g_watch_pid stayed unset and the overlay relied on
+         * polling instead of the direct pid link. */
+        const char* p = lpCmd ? strstr(lpCmd, "--pid") : NULL;
+        if (p && (p[5] == '=' || p[5] == ' ')) {
             unsigned long v = strtoul(p + 6, NULL, 10);
             if (v) rr_force_pid((uint32_t)v);
         }

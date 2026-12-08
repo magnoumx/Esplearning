@@ -139,6 +139,12 @@ static uint64_t g_inst_lo = 0x13A00000000ULL, g_inst_hi = 0x13E00000000ULL;
  * root) and the reader falls back to object scanning instead of
  * waiting forever on a roster that never arrives. */
 static volatile LONG g_world_misses;
+/* Consecutive roster reads that rejected the current world anchor. A few
+ * rejections are a scene load; a long streak is a freed anchor - and a freed
+ * anchor held forever is the live "0 players after launch" hang: while
+ * g_k_world is set nothing clears g_world, so the character heap fallback
+ * stays gated off and wmiss stays frozen. */
+static volatile LONG g_world_rejects;
 static volatile LONG g_entry_ever_ok;   /* entry chain worked at least once */
 static LONG g_inst_scan_count;   /* worker diagnostics: fallback scan passes */
 
@@ -2337,8 +2343,31 @@ static volatile LONG g_scan_deadline;
 static volatile LONG g_world_cursor;   /* rotating heap position for world sweeps */   /* GetTickCount deadline, 0 = none */
 static volatile LONG g_region_cursor;
 
+/* Discovery sweeps are background work. At normal priority the 8-thread,
+ * 20-second heap passes take cores from the game and the menu - felt as
+ * game and menu lag exactly while the roster is empty (the state that runs
+ * them continuously). Run the sweep bodies below normal and restore the
+ * previous level afterwards: the internal build reuses pool threads, and a
+ * frame-critical job (per-frame transform reads) must not inherit this. */
+static int rr_bg_priority_enter(void) {
+    int prev = GetThreadPriority(GetCurrentThread());
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    return prev;
+}
+static void rr_bg_priority_leave(int prev) {
+    if (prev != THREAD_PRIORITY_ERROR_RETURN)
+        SetThreadPriority(GetCurrentThread(), prev);
+}
+
+static DWORD char_scan_body(SCAN_CTX* s);
 static DWORD WINAPI char_scan_thread(LPVOID param) {
     SCAN_CTX* s = (SCAN_CTX*)param;
+    int prev = rr_bg_priority_enter();
+    DWORD r = char_scan_body(s);
+    rr_bg_priority_leave(prev);
+    return r;
+}
+static DWORD char_scan_body(SCAN_CTX* s) {
     static __declspec(thread) uint8_t buf[0x10000];
     for (uint64_t a = s->lo; a < s->hi; a += sizeof(buf)) {
         LONG deadline = InterlockedCompareExchange(&g_scan_deadline, 0, 0);
@@ -2447,27 +2476,60 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
          * keeps drawing. */
         int wc = cache_from_world();
         if (wc < 0) wc = cache_from_entities();
-        if (wc >= 0) return wc;
-        if (wc == -2) {
+        if (wc >= 0) {
+            InterlockedExchange(&g_world_rejects, 0);
+            return wc;
+        }
+        LONG rejects = InterlockedIncrement(&g_world_rejects);
+        if (wc == -2 && rejects <= 10) {
             /* An incomplete read is not proof that the world was destroyed. */
             if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
             int count = g_ncache;
             if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
             return count;
         }
-        /* Keep the anchor: the roster reader can miss transiently (a scene load
-         * or a teardown) and clearing here made every retry start from zero.
-         * A genuinely recycled pointer is re-validated by cache_from_world.
-         */
-        if (!g_k_world) g_world = 0;
-        if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
-        g_ncache = 0;
-        g_nvehicles = 0;
-        if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
-        return 0;
+        /* Keep the anchor while the rejections could still be a scene load:
+         * the roster reader can miss transiently and clearing here made every
+         * retry start from zero. A genuinely recycled pointer is re-validated
+         * by cache_from_world - and by the drop below when it never stops
+         * failing. */
+        if (rejects <= 10) {
+            if (!g_k_world) g_world = 0;
+            if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
+            g_ncache = 0;
+            g_nvehicles = 0;
+            if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
+            return 0;
+        }
+        /* Ten consecutive rejections: the anchor is a freed object, not a
+         * scene load. Drop it (kept as the re-sweep hint - replacements
+         * allocate nearby), open the fallback gate (wmiss >= 2 also selects
+         * the 20 s scan budget), and rebuild the roster from the heap in this
+         * same call instead of waiting for the next worker cycle. Without
+         * this drop the kept-stale-anchor deadlock never resolves: the heap
+         * fallback only runs when g_world is clear, and only a clear g_world
+         * lets the name sweep run its failing passes that grow wmiss. */
+        InterlockedExchange(&g_world_rejects, 0);
+        dlog("world anchor dead after %ld rejects - dropping 0x%llX",
+             (long)rejects, (unsigned long long)g_world);
+        g_saved_world = g_world;
+        g_world = 0;
+        g_cam_obj = 0;
+        memset(g_motion, 0, sizeof(g_motion));  /* poses belong to the dead scene */
+        InterlockedExchange(&g_world_misses, 2);
+        /* Fall through: the no-world branch below rescans characters now. */
     }
+    /* Cold start (live evidence, two sessions on the current client): the
+     * world name-sweep NEVER finds WorldEntitiesModel (world=0 with wmiss=11
+     * and 101 while the roster is served fine by the character heap scan,
+     * isc=1, n=181..232). The old gate kept that fallback shut behind six
+     * 20-second failing sweeps - two-plus minutes of "0 players" after every
+     * launch, which is exactly the reported symptom. One full-budget sweep
+     * gets the best shot at the world; after it fails, let the character
+     * fallback serve players while shorter 2 s sweeps keep looking in the
+     * background. */
     if (g_k_world && !g_entry_ever_ok &&
-        InterlockedCompareExchange(&g_world_misses, 0, 0) < 6)
+        InterlockedCompareExchange(&g_world_misses, 0, 0) < 2)
         return 0; /* wait for the current world's roster */
     /* World chain broken for this build (see g_world_misses): scan
      * objects directly so the roster still populates. */
@@ -2482,7 +2544,7 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
          * the multi-GB heap and the cursor takes hours to come around. The
          * normal path keeps the short budget because the dictionary read is
          * cheap and does not scan at all. */
-        DWORD deadline = GetTickCount() + (g_world_misses >= 6 ? 20000 : SCAN_BUDGET_MS);
+        DWORD deadline = GetTickCount() + (g_world_misses >= 2 ? 20000 : SCAN_BUDGET_MS);
         InterlockedExchange(&g_scan_deadline, (LONG)deadline);
         for (int k = 0; k < g_nregions; k++) {
             int i = (start + k) % g_nregions;
@@ -3277,8 +3339,15 @@ static int world_candidate_ok(uint64_t w, uint64_t k_char,
     return live > 0;
 }
 
+static DWORD world_sweep_body(WORLD_SWEEP_CTX* c);
 static DWORD WINAPI world_sweep_thread(LPVOID p) {
     WORLD_SWEEP_CTX* c = (WORLD_SWEEP_CTX*)p;
+    int prev = rr_bg_priority_enter();
+    DWORD r = world_sweep_body(c);
+    rr_bg_priority_leave(prev);
+    return r;
+}
+static DWORD world_sweep_body(WORLD_SWEEP_CTX* c) {
     uint8_t buf[0x10000];
     for (;;) {
         int r = InterlockedIncrement(&c->next_region) - 1;
@@ -3365,6 +3434,7 @@ static uint64_t find_world_instance(void) {
      * rotation converge in minutes; the roster fill continues after the
      * wait since the worker loop runs on its own cadence. */
     g_world_scan_deadline = GetTickCount() +
+        (InterlockedCompareExchange(&g_world_misses, 0, 0) >= 1 ? 8000 : 20000);
     if (g_nregions <= 0) { InterlockedIncrement(&g_world_misses); return 0; }
     static LONG sweeps;
     if (InterlockedIncrement(&sweeps) <= 8)
@@ -3526,8 +3596,15 @@ static uint64_t find_views_updater(const BATTLE_SCAN* scan, uint64_t battle) {
     return scene_search(scan, battle, 1);
 }
 
+static DWORD battle_scan_body(BATTLE_SCAN* scan);
 static DWORD WINAPI battle_scan_worker(LPVOID p) {
     BATTLE_SCAN* scan = (BATTLE_SCAN*)p;
+    int prev = rr_bg_priority_enter();
+    DWORD r = battle_scan_body(scan);
+    rr_bg_priority_leave(prev);
+    return r;
+}
+static DWORD battle_scan_body(BATTLE_SCAN* scan) {
     uint64_t battle = scan->battle;
     if (!PL(battle) || rr_u64(battle + RR_OFF_BATTLE_WORLD) != scan->world)
         battle = find_battle_for_world(scan);

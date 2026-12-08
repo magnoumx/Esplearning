@@ -232,6 +232,19 @@ static std::string build_telem_json(BR_Config* b) {
 static void wv_send(const std::string& msg){
     if(!g_wv) return;
     std::wstring w(msg.begin(), msg.end());
+    /* APP-012: no receiver can verify this envelope - the document cannot
+     * hold the HMAC key, and inbound commands must stay raw because the
+     * page originates them. A signing failure therefore only downgrades the
+     * wire format; log it once per process so the mode is never silent.
+     * The full verdict (receiver verification is architecturally
+     * unsupported) is recorded in BUG_TRACKER.md APP-012. */
+    static bool logged_unsigned = false;
+    if (!envelope && !logged_unsigned) {
+        logged_unsigned = true;
+        menu_log("menu message signing failed; sending unsigned", S_OK);
+    }
+
+     * callbacks. */
     HRESULT hr = g_wv->PostWebMessageAsString(w.c_str());
     if (SUCCEEDED(hr)) return;
     /* Web messages can be refused (they need IsWebMessageEnabled and a loaded
