@@ -9098,14 +9098,28 @@ void game_dump_module(const char* path, FILE* f) {
     snprintf(out_path, sizeof out_path, "%s.dump", name);
     FILE* o = fopen(out_path, "wb");
     if (!o) { fprintf(f, "cannot open %s\n", out_path); return; }
-    static uint8_t buf[0x10000];
+    /* Page-granular dump: a 64 KB rr_read of the module image failed flat
+     * (live: "read failed at 0x7FFE68080000" on the first chunk) while 4 KB
+     * and 16 KB reads of the same address succeed - the transfer, not the
+     * pages, is what fails at large sizes. One unreadable page (guard page,
+     * paged-out header) must not abort the whole 9 MB image either: zero-
+     * fill it and log, so offline analysis gets the full VA layout. */
+    static uint8_t buf[0x1000];
     uint64_t written = 0;
+    uint32_t failed_pages = 0;
     for (uint64_t a = base; a < base + size; a += sizeof(buf)) {
         size_t n = (size_t)((base + size - a) < sizeof(buf) ? (base + size - a) : sizeof(buf));
-        if (!rr_read(a, buf, n)) { fprintf(f, "read failed at 0x%llX\n", (unsigned long long)a); break; }
+        if (!rr_read(a, buf, n)) {
+            memset(buf, 0, n);
+            if (n == sizeof(buf)) failed_pages++;
+            if ((failed_pages & 0x3FF) == 1)
+                fprintf(f, "page read failed at 0x%llX (filled 0, %u so far)\n",
+                        (unsigned long long)a, failed_pages);
+        }
         fwrite(buf, 1, n, o);
         written += n;
     }
+    fprintf(f, "pages failed: %u\n", failed_pages);
     fclose(o);
     fprintf(f, "dumped %s: 0x%llX / 0x%X bytes -> %s\n", name,
             (unsigned long long)written, size, out_path);

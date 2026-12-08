@@ -3,6 +3,32 @@
 
 Root cause chain, proven live: (1) the mapped driver image (driver.sys built Dec 6 20:22, predating the wm_drv.c WIP fixes at 20:43) cannot read ANY process other than the caller - single-read IOCTL and batch IOCTL both reject cross-process reads (`--readmem` on explorer/steam/the game: "read failed"; `--writetest` own-pid batch: 256 KB matched). That is why module discovery logged "GameAssembly.dll not found" and the tick loop entered an unrecoverable attach-retry loop. (2) An earlier stall mode (dump 68156) had 3 threads wedged inside NtDeviceIoControlFile; serializing all read IOCTLs behind one critical section (rr_mem.c ioctl_lock) removes the concurrency the driver mishandles. (3) The tick loop now reopens the device (rr_drv_close + rr_drv_open) on "target process lost" instead of retrying against a dead handle forever. With owner approval the driver was rebuilt from the current WIP source (build_driver.bat BUILD_OK, old .sys kept as driver.sys.bak-20261208), loader and AIO rebuilt. Live proof after rebuild: overlay pid 25232 ran 1.5+ h with status.log ticks advancing every ~40 s, hz 77-79 (was 37), ifl/slow watchdog counters at 0, reads of the game's UnityPlayer MZ header succeed, and the "not found" error is gone. Remaining: GameAssembly.dll is not in the watched game instance's module list at this moment (game believed at menu), so world/character discovery has 0 hits; verification continues when a match is live. Status line now carries ifl=/slow= (threads inside an IOCTL / reads over 1 s). Aimbot/UD/stealth work remains REFUSED per AGENTS.md 5.
 
+## Transport fixes committed; game-update offset migration started, 2026-12-08
+
+Commit `6ef59863cc` (fix/phase-a-audit): the 2026-12-08 transport repair
+landed (rr_mem.c ioctl serialization + watchdog + batch fallback + flink
+retry + RR_DEV, rr_esp.c device self-heal + ifl/slow in status.log,
+rr_mem.h stat exports, rr_game.c sweep cursor/budget, PROJECT_STATUS entry).
+Other agents' uncommitted WIP untouched.
+
+Offset migration (Dec 7 18:02 game update): `--dumpmodule=GameAssembly.dll`
+first failed flat ("read failed at 0x7FFE68080000") — a 64 KB rr_read of the
+module fails while 16 KB reads succeed (transfer-size failure, not page
+protection). `game_dump_module` (rr_game.c ~9169) is now page-granular
+(4 KB chunks, failed pages zero-filled and counted, full image still
+written). Rebuilt: `build_port.bat` BUILD_OK (SKIP_VERIFY=1), `build_loader.bat`
+BUILD_OK. Live dump against game pid 63836: 0x9064000/0x9064000 bytes,
+0 failed pages, 13 s, saved as `1_run/GameAssembly.dll.dump`.
+
+Facts for the next unit: class-name strings ("WorldEntitiesModel" etc.) are
+NOT inside GameAssembly.dll (grep over the dump: 0 hits) — they live in the
+separately-mapped global-metadata.dat image, which is why --typescan and
+--findwem found nothing in the module window and the 13A.. range. Remaining:
+locate the game's mapped global-metadata image, or re-obtain Il2CppDumper
+(external download, needs owner consent) to regenerate RR_SF_* RVAs in
+robrun_offsets.h from the captured dump. Aimbot/UD/stealth enhancement
+remains REFUSED per AGENTS.md §5.
+
 ## Standalone repair update, 2026-12-07
 
 Added a separate appearance studio at `design-preview/nexus-appearance.html`, with original logo, local fonts, interactive fixed-data specimens, snapping, undo/redo, presets, persistence and strictly appearance-only codes. Browser checks passed at 1440/980/420/360 widths; actual download/import round trip passed. This is not installed in the native menu or connected to game data. Clipboard readback remains unverified. See `docs/QA/TEST_RUNS/2026-12-07_appearance.md`. Overall project and stages 04/05 remain PARTIAL; stage-02 and release gates remain open.
