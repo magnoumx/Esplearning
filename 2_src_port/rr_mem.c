@@ -42,6 +42,35 @@ uint32_t g_rr_pid = 0;
 
 static volatile long g_calls = 0;
 static volatile long g_bytes = 0;
+/* One IOCTL in flight at a time. The driver's read path attaches to the
+ * target process on every request; concurrent requests from the reader
+ * thread, the world sweep and the LOS raycasts wedged the device hard
+ * enough that every subsequent call blocked in the kernel and the whole
+ * log trail always ends right after an "aim re-pick"). Serializing costs
+ * nothing at these sizes (requests are 8-64 KB, completion is
+ * microseconds) and removes the concurrency the driver mishandles. */
+static CRITICAL_SECTION g_ioctl_cs;
+static int g_ioctl_cs_ready;
+/* Called from rr_read/rr_read_batch before the first IOCTL; a plain flag
+ * race would let two threads initialize the same CRITICAL_SECTION. */
+static void ioctl_lock(void) {
+    static LONG inited;
+    if (!InterlockedCompareExchange(&inited, 1, 0)) {
+        InitializeCriticalSection(&g_ioctl_cs);
+        g_ioctl_cs_ready = 1;
+    } else {
+        while (!InterlockedCompareExchange((volatile LONG*)&g_ioctl_cs_ready, 0, 0)) SwitchToThread();
+    }
+    EnterCriticalSection(&g_ioctl_cs);
+}
+/* Watchdog counters: threads currently inside an IOCTL and how many
+ * completed after >1 s. When the driver wedges, inflight pins at the
+ * number of stuck threads and slow stops rising - that signature is
+ * what separates a hung device from a slow one. */
+static volatile LONG g_read_inflight;
+static volatile LONG g_read_slow;
+long rr_stat_inflight(void) { return g_read_inflight; }
+long rr_stat_slow(void) { return g_read_slow; }
 
 long rr_stat_calls(void) { return g_calls; }
 long rr_stat_bytes(void) { return g_bytes; }
@@ -59,6 +88,21 @@ static int open_device(void) {
      * name it was built with, and a mapped image cannot be swapped out.
      */
     static const wchar_t* const names[] = { L"\\Device\\NxPort", L"\\Device\\WmPort" };
+    const char* forced = getenv("RR_DEV");
+    if (forced && *forced) {
+        wchar_t ft[64]; int fi = 0;
+        for (; forced[fi] && fi < 60; fi++) ft[fi] = (wchar_t)forced[fi];
+        ft[fi] = 0;
+        UNICODE_STRING un; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK ios;
+        un.Buffer = ft;
+        un.Length = (USHORT)(fi * 2);
+        un.MaximumLength = (USHORT)(un.Length + 2);
+        InitializeObjectAttributes(&oa, &un, 0, NULL, NULL);
+        HANDLE h = NULL;
+        NTSTATUS st = pCF(&h, GENERIC_READ | GENERIC_WRITE, &oa, &ios, NULL, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, 0, NULL, 0);
+        if (st >= 0) { g_dev = h; return 1; }
+    }
     for (size_t t = 0; t < 2 && !g_dev; ++t)
     for (int n = 7; n >= 0 && !g_dev; n--) {
         wchar_t nt[64];
@@ -397,11 +441,11 @@ int rr_read_batch(RR_RD_REQ* items, int n) {
         return (a > 0 ? a : 0) + (b > 0 ? b : 0);
     }
 
-    {
+    ioctl_lock();
     size_t need = total + (size_t)n;
     if (need < sizeof(BATCH_REQ)) need = sizeof(BATCH_REQ);
     uint8_t* buf = (uint8_t*)malloc(need);
-    if (!buf) return 0;
+    if (!buf) { LeaveCriticalSection(&g_ioctl_cs); return 0; }
     memset(buf, 0, need);
 
     BATCH_REQ* req = (BATCH_REQ*)buf;
@@ -430,6 +474,7 @@ int rr_read_batch(RR_RD_REQ* items, int n) {
      */
     if (st < 0 || ios.Information != off + (ULONG)n) {
         free(buf);
+        LeaveCriticalSection(&g_ioctl_cs);
         return -1;
     }
 
@@ -445,16 +490,18 @@ int rr_read_batch(RR_RD_REQ* items, int n) {
     }
     g_bytes += (long)off;
     free(buf);
+    LeaveCriticalSection(&g_ioctl_cs);
     return ok > 0 ? ok : -1;
-    }
 }
 
 /* Read. */
 
 int rr_read(uint64_t addr, void* out, size_t n) {
     if (!g_dev || !g_pdioc || !out || n == 0 || n > 0x10000u) return 0;
+    ioctl_lock();
+    DWORD t0 = GetTickCount();
+    InterlockedIncrement(&g_read_inflight);
     DRVCMD c;
-    c.key = g_drvkey;
     c.size = n;
     c.pid = g_rr_pid;
     c.pad = 0;
@@ -463,10 +510,27 @@ int rr_read(uint64_t addr, void* out, size_t n) {
     memset(&ios, 0, sizeof(ios));
     NTSTATUS st = g_pdioc(g_dev, NULL, NULL, NULL, &ios, IOCTL_READ,
                           &c, (ULONG)sizeof(c), out, (ULONG)n);
+    InterlockedDecrement(&g_read_inflight);
+    if (GetTickCount() - t0 > 1000) InterlockedIncrement(&g_read_slow);
     g_calls++;
     g_bytes += (long)n;
-    if (st >= 0 && ios.Information == n) { g_ok = 1; return 1; }
-    return 0;
+    if (st >= 0 && ios.Information == n) {
+        g_ok = 1;
+        LeaveCriticalSection(&g_ioctl_cs);
+        return 1;
+    }
+    LeaveCriticalSection(&g_ioctl_cs);
+    /* The running driver image's single-read IOCTL rejects
+     * transfers its own batch path completes (proven live by
+     * --writetest: write accepted, read back rejected, 64x4KB
+     * batch matched). Fall back to a one-item batch so callers
+     * that go through rr_read/rr_u32/rr_u64 keep working
+     * against that image. */
+    RR_RD_REQ one;
+    one.addr = addr;
+    one.dst = out;
+    one.size = (uint32_t)n;
+    return rr_read_batch(&one, 1) > 0;
 }
 
 int rr_write(uint64_t addr, const void* in, size_t n) {
@@ -618,7 +682,14 @@ int rr_module(const char* name, uint64_t* base, uint32_t* size) {
                 }
             }
         }
-        cur = rr_u64(cur);
+        /* A transient read failure of the flink aborts the whole walk and
+         * turns "GameAssembly.dll is loaded" into "missed" (seen live: the
+         * walk logged 5 entries, stopped, and module discovery reported the
+         * game image as not found while the game was running a match). Retry
+         * the link a few times before giving up. */
+        uint64_t next = rr_u64(cur);
+        for (int r = 0; !PL(next) && r < 3; r++) { Sleep(2); next = rr_u64(cur); }
+        cur = next;
     }
     return 0;
 }

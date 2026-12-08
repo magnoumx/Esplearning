@@ -3357,10 +3357,14 @@ static uint64_t find_world_instance(void) {
      * instances; matching the object's own class name does not. The cursor is
      * needed because a 3 s budget cannot cover a multi-GB heap in one pass.
      */
-    /* A broken chain (many misses) does not deserve a 20 s sweep on every
-     * cycle: cap it so the object-scan fallback gets the time instead. */
+    /* A broken chain (many misses) still needs a sweep that can actually
+     * finish the rotation: at 2 s the workers covered only a few hundred MB
+     * per cycle while the heap is multi-GB, so the live world was reached
+     * only after hours of cycling (observed wmiss=100+ with world=0 the
+     * whole session). 8 s keeps the pass bounded but lets the cursor
+     * rotation converge in minutes; the roster fill continues after the
+     * wait since the worker loop runs on its own cadence. */
     g_world_scan_deadline = GetTickCount() +
-        (InterlockedCompareExchange(&g_world_misses, 0, 0) >= 6 ? 2000 : 20000);
     if (g_nregions <= 0) { InterlockedIncrement(&g_world_misses); return 0; }
     static LONG sweeps;
     if (InterlockedIncrement(&sweeps) <= 8)
@@ -3372,7 +3376,9 @@ static uint64_t find_world_instance(void) {
      * is what turns a multi-minute warmup into a single pass. */
     WORLD_SWEEP_CTX c;
     memset(&c, 0, sizeof c);
-    c.next_region = (LONG)(DWORD)InterlockedCompareExchange(&g_world_cursor, 0, 0);
+    LONG sweep_cur = (LONG)(DWORD)InterlockedCompareExchange(&g_world_cursor, 0, 0);
+    if (g_nregions > 0) sweep_cur %= g_nregions;
+    c.next_region = sweep_cur;
     c.nregions = g_nregions;
     c.regions = g_regions;
     c.deadline = g_world_scan_deadline;
@@ -3402,7 +3408,14 @@ static uint64_t find_world_instance(void) {
         InterlockedExchange(&g_world_misses, 0);
         return c.best;
     }
-    InterlockedExchange(&g_world_cursor, 0);
+    /* Advance, don't reset: the cursor is what makes a short-budget sweep
+     * cover the heap over successive cycles. Resetting to 0 after a failure
+     * re-scanned the same region prefix every 2 s cycle (misses >= 6 shrink
+     * the budget) and never reached the live world instance - the overlay
+     * stayed worldless forever after a game update moved it. Park the
+     * cursor where the workers actually stopped. */
+    InterlockedExchange(&g_world_cursor,
+        (LONG)(DWORD)InterlockedCompareExchange(&c.next_region, 0, 0));
     InterlockedIncrement(&g_world_misses);
     dlog("world_sweep done none");
     return 0;

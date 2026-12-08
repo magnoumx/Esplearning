@@ -1393,6 +1393,16 @@ static DWORD WINAPI ReadThread(LPVOID p) {
                  * below fails and the loop at the top of this function takes
                  * over, so the stale anchors must already be gone by then. */
                 hklogf("target process lost - clearing anchors and re-attaching");
+                /* Reads can fail persistently without the device handle going
+                 * away (observed live: every rr_read returns failure while
+                 * g_dev stays valid, module discovery then reports the game
+                 * image as "not found" and the attach retry loop never
+                 * recovers). Reopen the device and reload the session key so
+                 * a stale handle or a re-mapped driver image is picked up
+                 * instead of retrying against the dead one forever. */
+                rr_drv_close();
+                if (!rr_drv_open())
+                    hklogf("driver reopen failed");
                 game_reattach_reset();
                 if (rr_attach(g_exe)) {
                     hklogf("re-attached to pid %u", g_rr_pid);
@@ -1482,9 +1492,10 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             if (df) {
                 char stx[192];
                 game_status(stx, sizeof(stx));
-                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d status=[%s]\n",
+                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d ifl=%ld slow=%ld status=[%s]\n",
                         (unsigned long)GetTickCount(), (unsigned long)g_rr_pid, n, game_instance_mode(),
-                        (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz, stx);
+                        (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz,
+                        rr_stat_inflight(), rr_stat_slow(), stx);
                 fclose(df);
             }
         }
