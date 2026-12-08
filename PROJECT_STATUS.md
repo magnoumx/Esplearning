@@ -52,10 +52,15 @@ and overlay process ran (PID 45748; process runs elevated per
 requireAdministrator manifest, could not be closed from this non-elevated
 shell — user can close it with the END panic hotkey).
 
+Committed on fix/phase-a-audit: 015d22d (source/docs strip, 19 files),
+e2b4935 + f0295c0 (whole-directory and 1_run deletions, 74 paths).
+
 Known leftovers: one `--demo` overlay process from verification may still be
 running; `rr_los.c` LOS worker is statically gated off (aim-subsystem
 telemetry had no other consumer); label-count mismatch in both menus is
-pre-existing at HEAD (141/139).
+pre-existing at HEAD (141/139). `1_run/kd2.exe` (elevated, running, locked)
+could not be deleted from this shell — owner must close it; all other
+live-game strays removed and preserved in `_preserved_strip_wip/`.
 
 ## Overlay stall + dead reads repair, 2026-12-08 (fix/phase-a-audit)
 
