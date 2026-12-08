@@ -33,7 +33,6 @@ extern "C" {
     X(show_clan, 1, 0, 1) \
     X(show_police, 1, 0, 1) \
     X(show_party, 1, 0, 1) \
-    X(aa_target_party, 0, 0, 1) \
     X(cham_on, 0, 0, 1) \
     X(dist_cop, 0, 0, 2000) \
     X(dist_robber, 0, 0, 2000) \
@@ -44,29 +43,9 @@ extern "C" {
     X(esp_font, 11, 8, 18) \
     X(radar_on, 0, 0, 1) \
     X(radar_range, 150, 25, 500) \
-    X(aa_on, 0, 0, 1) \
-    X(aa_show_fov, 1, 0, 1) \
-    X(aa_fov_px, 150, 30, 600) \
-    X(fov_change, 0, 0, 160) \
-    X(silent_aim, 0, 0, 1) \
-    X(direct_aim, 0, 0, 1) \
-    X(silent_hitchance, 80, 5, 100) \
-    X(show_target_line, 0, 0, 1) \
-    X(aa_key, 0x12, 1, 254) \
     X(hk_overlay, 0x2D, 1, 254) \
     X(hk_menu, 0x70, 1, 254) \
     X(hk_panic, 0x23, 1, 254) \
-    X(aa_smooth, 5, 1, 10) \
-    X(aa_aim_cal, 100, 10, 2000) \
-    X(aa_dist, 0, 0, 1000) \
-    X(aa_target_clan, 0, 0, 1) \
-    X(aa_target_police, 0, 0, 1) \
-    X(aa_multipoint, 0, 0, 1) \
-    X(aa_multipoint_scale, 100, 20, 300) \
-    X(aa_humanize, 0, 0, 100) \
-    X(aa_bone, 0, 0, 9) \
-    X(aa_los_on, 0, 0, 1) \
-    X(aa_closest_first, 0, 0, 1) \
     X(show_loot, 0, 0, 1) \
     X(show_loot_nodes, 0, 0, 1) \
     X(loot_tier_none, 1, 0, 1) \
@@ -93,11 +72,6 @@ extern "C" {
     X(vehicle_shape, 1, 0, 2) \
     X(car_owner, 1, 0, 1) \
     X(hide_local_vehicle, 1, 0, 1) \
-    X(freecam_on, 0, 0, 1) \
-    X(freecam_key, 0x46, 1, 254) \
-    X(freecam_speed, 40, 5, 400) \
-    X(rcs_on, 0, 0, 1) \
-    X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \
     /* Quality and per-element toggles. Every visual the renderer draws that a
      * user may want gone has a switch here rather than a fixed decision. */ \
@@ -130,7 +104,6 @@ extern "C" {
     X(master_world, 0, 0, 1) \
     X(master_radar, 0, 0, 1) \
     X(master_look, 1, 0, 1) \
-    X(master_aim, 0, 0, 1) \
     /* Fight mode: player ESP only, world and radar off. Toggled with F3. */ \
     X(fight_mode, 0, 0, 1) \
     X(hk_fight, 0x72, 1, 254) \
@@ -175,7 +148,6 @@ extern "C" {
     X(show_player_list, 0, 0, 1) \
     X(player_list_key, 0x4C, 1, 254) \
     X(player_list_range, 200, 10, 2000) \
-    X(instant_loot, 0, 0, 1) \
     X(show_misc_world, 1, 0, 1) \
     X(show_medkits, 1, 0, 1) \
     X(show_cop_boxes, 1, 0, 1) \
@@ -185,17 +157,6 @@ extern "C" {
     X(show_buyers, 1, 0, 1) \
     X(show_points, 1, 0, 1) \
     X(hide_empty_containers, 0, 0, 1) \
-    /* Aim behaviour beyond the existing smoothing. */ \
-    /* 0 normal (moves the view), 1 instant lock, 2 silent (cursor snaps on fire
-     * so the shot uses the target without the camera having to settle). */ \
-    X(aa_mode, 0, 0, 2) \
-    X(hk_silent, 0x71, 1, 254) \
-    X(aa_deadzone, 2, 0, 40) \
-    X(aa_prediction, 1, 0, 1) \
-    X(pred_vehicle, 1, 0, 1) \
-    X(pred_camera, 1, 0, 1) \
-    X(pred_network_ms, 0, 0, 300) \
-    X(pred_scale, 100, 10, 300) \
     X(esp_priority, 0, 0, 7) \
     X(show_hitbox, 0, 0, 1) \
     X(plot_panel, 0, 0, 1) \
@@ -204,20 +165,7 @@ extern "C" {
     X(show_buyer_cash, 1, 0, 1) \
     X(hitbox_style, 0, 0, 1) \
     X(text_outline8, 1, 0, 1) \
-    X(no_shake, 0, 0, 1) \
     X(friends_on, 1, 0, 1) \
-    X(triggerbot_on, 0, 0, 1) \
-    X(trigger_key, 0x05, 1, 254) \
-    X(trigger_delay_ms, 60, 0, 500) \
-    X(trigger_fov_px, 60, 4, 800) \
-    X(trigger_hit_chance, 100, 1, 100) \
-    X(trigger_hold, 0, 0, 1) \
-    X(aa_target_soldier, 1, 0, 1) \
-    X(aa_target_prisoner, 1, 0, 1) \
-    X(aa_target_citizen, 0, 0, 1) \
-    X(aa_target_robber, 1, 0, 1) \
-    X(aa_target_cop, 0, 0, 1) \
-    X(show_aim_line, 1, 0, 1) \
 
 typedef struct BR_Config {
     unsigned int magic, version;

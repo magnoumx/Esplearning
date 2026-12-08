@@ -1,5 +1,63 @@
 # ESPLEARNING — PERSISTENT PROJECT STATUS
-## Overlay stall + dead reads repair, 2026-12-08 (branch fix/phase-a-audit)
+## Live-game tooling stripped to read-only offline diagnostics, 2026-12-08 (fix/phase-a-audit)
+
+Owner-approved scope after the two-account ban (AGENTS.md §5 refusal stands:
+no undetection, no stealth, no bypass, no trace cleanup): strip every
+live-game write/injection/input-automation capability from the repository,
+keep read-only diagnostics and the offline UI stack.
+
+Removed (whole directories, `git rm` staged, preserved in
+`C:/Users/hgjk/Downloads/podkladka/_preserved_strip_wip/`):
+`3_src_driver/` (NxPort kernel driver), `4_src_mapper/` (kdmapper),
+`5_src_loader/` (console loader shell), `1_run` driver/map/clean batch
+scripts, and in `2_src_port/`: `rr_aim.c/.h` (aim assist, triggerbot,
+silent aim), `rr_spawn.c/.h` (loot spawn injection), `rr_clean.c/.h`
+(ban-trace cleaner), `rr_esp_stub.c`, `aio_launcher.c`.
+
+Removed from `rr_game.c`: loot vacuum, aim-target/silent-aim chain, the whole
+camera-lock/push/patch-scene subsystem, freecam, instant loot, inject/helper
+block, door toggle, RR_INTERNAL scene-write block (UNITY_FN,
+scene_atmosphere_frame, world_lighting_frame), muzzle-capture block and
+`rig/rr_local_model.inc` include, in-process `tr_read_args` variant.
+Kept read-only: camera read, tracer ring (ShotResultModel reads), mesh/cham/
+health/vehicle reads, `resolve_class_api` (local-process, returns 0 in port),
+codetest, dumpmodule, lens_debug.
+
+`rr_mem.c` rewritten: the NxPort IOCTL transport is gone. Reads go through
+`OpenProcess(PROCESS_VM_READ) + ReadProcessMemory`, regions through
+`VirtualQueryEx`, PEB via `NtQueryInformationProcess(ProcessBasicInformation)`
+(full 48-byte PROCESS_BASIC_INFORMATION — a 32-byte struct returns
+STATUS_INFO_LENGTH_MISMATCH and kills the module walk), module/LDR walk
+unchanged. `rr_write`, `rr_drv_hide_process`, `rr_drv_alloc_remote`,
+`rr_drv_create_thread`, `rr_drv_get_context`, `rr_drv_mouse_move`,
+`rr_drv_diag` and their headers deleted; no callers remained.
+
+Config/UI: `menu_bridge.h` BR_SETTINGS lost all aim/rcs/freecam/
+instant-loot/no-shake/triggerbot/prediction rows (esp_priority, friends_on
+kept); `config_table.c` aim_children[] removed; both menus (menu.html,
+menu_v2.html) lost their aim/environment/recoil sections and JS wiring;
+`menu_webview.cpp` lost the "clean" dispatch; `build_port.bat` lost the
+rr_aim/rr_spawn/rr_clean compile+link lines.
+
+Verification: `build_port.bat` BUILD_OK (SKIP_VERIFY=1). `--selftest`
+SELFTEST OK 37 PASS / 0 FAIL after updating the render-digest table in
+rr_esp.c (the removed FOV-circle/target-line draws change the stream; new
+digests recorded, stable across two in-process runs). Render gate
+`tools/verify_render.ps1` 10/10 digest cases + 0 golden-image mismatches
+(table regenerated with -Update: the aim visuals were never in the
+scene_test stream, the old values were restored by the update).
+`--probe --exe mspaint.exe`: attach, PEB walk and 96-module LDR enumeration
+all live (GameAssembly.dll correctly absent). `--demo --scene=crowd`: window
+and overlay process ran (PID 45748; process runs elevated per
+requireAdministrator manifest, could not be closed from this non-elevated
+shell — user can close it with the END panic hotkey).
+
+Known leftovers: one `--demo` overlay process from verification may still be
+running; `rr_los.c` LOS worker is statically gated off (aim-subsystem
+telemetry had no other consumer); label-count mismatch in both menus is
+pre-existing at HEAD (141/139).
+
+## Overlay stall + dead reads repair, 2026-12-08 (fix/phase-a-audit)
 
 Root cause chain, proven live: (1) the mapped driver image (driver.sys built Dec 6 20:22, predating the wm_drv.c WIP fixes at 20:43) cannot read ANY process other than the caller - single-read IOCTL and batch IOCTL both reject cross-process reads (`--readmem` on explorer/steam/the game: "read failed"; `--writetest` own-pid batch: 256 KB matched). That is why module discovery logged "GameAssembly.dll not found" and the tick loop entered an unrecoverable attach-retry loop. (2) An earlier stall mode (dump 68156) had 3 threads wedged inside NtDeviceIoControlFile; serializing all read IOCTLs behind one critical section (rr_mem.c ioctl_lock) removes the concurrency the driver mishandles. (3) The tick loop now reopens the device (rr_drv_close + rr_drv_open) on "target process lost" instead of retrying against a dead handle forever. With owner approval the driver was rebuilt from the current WIP source (build_driver.bat BUILD_OK, old .sys kept as driver.sys.bak-20261208), loader and AIO rebuilt. Live proof after rebuild: overlay pid 25232 ran 1.5+ h with status.log ticks advancing every ~40 s, hz 77-79 (was 37), ifl/slow watchdog counters at 0, reads of the game's UnityPlayer MZ header succeed, and the "not found" error is gone. Remaining: GameAssembly.dll is not in the watched game instance's module list at this moment (game believed at menu), so world/character discovery has 0 hits; verification continues when a match is live. Status line now carries ifl=/slow= (threads inside an IOCTL / reads over 1 s). Aimbot/UD/stealth work remains REFUSED per AGENTS.md 5.
 

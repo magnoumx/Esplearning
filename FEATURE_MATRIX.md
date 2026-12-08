@@ -1,4 +1,5 @@
 # ESPLEARNING — FEATURE VERIFICATION MATRIX
+## Live-game strip to offline read-only diagnostics, 2026-12-08
 
 **Generated:** 2026-11-30, Phase 00-B, from `2_src_port/menu_bridge.h`
 (`BR_SETTINGS`), the implementation sources and `2_src_port/menu.html`.

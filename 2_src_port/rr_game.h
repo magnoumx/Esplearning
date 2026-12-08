@@ -201,12 +201,8 @@ int  rr_frame_timing(int which);
 /* Pose sampling: 0 fresh, 1 reused, 2 rig changes, 3 oldest reuse (ms),
  * 4 split-tick retries. */
 int  rr_pose_stat(int which);
-/* Requested camera FOV in degrees; 0 restores the game's own value. */
-void game_cam_fov(float degrees);
 /* Drop every cached world address after the game exits. */
 void game_clear(void);
-/* Door toggle: request open/close on the nearest door within 6 m. */
-int  game_door_toggle(uint64_t world, RR_V3 local_pos, int* out_id);
 /* Plot panel data (WP-08). Fields are read from PlotData with the dump
  * offsets; a field that cannot be read stays 0 and is shown as "-".
  */
@@ -232,15 +228,6 @@ int  game_buyer_cash(uint64_t world, int buyer_id);
 /* Nearest plot data for the plot panel. Returns 1 when a plot was found. */
 int  game_nearest_plot(uint64_t world, RR_V3 local_pos, int* out_owner_id,
                        RR_V3* out_pos, float* out_dist);
-/* Free camera: `dir` is the world-space step for this tick, speed scales it. */
-void game_freecam(int on, float speed, float dir[3]);
-int  game_freecam_active(void);
-/* Silent aim: on with a world-space target, off to hand the view back. */
-void game_silent_aim(int on, RR_V3 target);
-/* Instant loot reveal: called once per tick with the current world. */
-void game_instant_loot(int on);
-int  game_instant_loot_tick(uint64_t world);
-
 /* --offsets support: dump one class's Il2CppClass.fields table (name and
  * instance offset per field) and report the module RVA of its static-storage
  * pointer. Both resolve the class at runtime, so they work when a static dump
@@ -248,23 +235,6 @@ int  game_instant_loot_tick(uint64_t world);
 int game_dump_class(const char* name, FILE* out);
 int game_probe_layout(const char* name, FILE* out);
 int game_dump_static(const char* name, FILE* out);
-
-/* Loot vacuum, driven from the addresses game_snapshot's loot entries were
- * validated against.
- *
- *   mode 0 = move each loot position onto the local player (proximity pickup)
- *   mode 1 = set the entry's taken / empty flag
- *   apply 0 = resolve and count only, writing nothing
- *
- * Returns the number of cached entries considered, and reports how many were
- * writable (or would be, with apply 0) and how many were skipped because the
- * cache had aged out. `local_pos_out` may be NULL; it receives the position
- * mode 0 would move loot to (zero when the local player is unknown).
- *
- * Server authority is not modelled here: this changes the client's copy of the
- * loot state, and whether the server accepts any of it depends on the game. */
-int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
-                    int* out_ok, int* out_skipped);
 
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */

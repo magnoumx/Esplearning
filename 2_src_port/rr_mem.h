@@ -1,10 +1,13 @@
-/* rr_mem.h - Driver transport and target-memory access for ROB RUN.
+/* rr_mem.h - Read-only user-mode target-memory access for ROB RUN.
  *
- * The client opens a NxPort device, obtains its session key and exchanges
- * METHOD_BUFFERED IOCTL requests. Helpers locate modules through the target
- * PEB and loader list, including GameAssembly.dll. Windows structure offsets
- * used by those helpers are layout assumptions for the supported x64 build;
- * verify them when changing Windows versions.
+ * Stripped 2026-12-08 from the NxPort IOCTL transport: reads go through
+ * OpenProcess(PROCESS_VM_READ) + ReadProcessMemory, regions through
+ * VirtualQueryEx. The write path, remote allocation, thread creation,
+ * mouse injection, process hiding and the --drvcheck device diagnostics
+ * were removed with the kernel driver. Helpers locate modules through the
+ * target PEB and loader list, including GameAssembly.dll. Windows structure
+ * offsets used by those helpers are layout assumptions for the supported
+ * x64 build; verify them when changing Windows versions.
  */
 #ifndef RR_MEM_H
 #define RR_MEM_H
@@ -16,26 +19,21 @@
 extern "C" {
 #endif
 
-/* Lifecycle. */
-int  rr_drv_diag(char* out, size_t cap);   /* --drvcheck: what the device layer sees */
-int  rr_drv_open(void);          /* 1 = device open and session key loaded   */
+/* Lifecycle. rr_drv_open opens the attached target with read-only rights;
+ * it returns 0 when no target pid is attached yet (diagnostics that do not
+ * need a target still run). */
+int  rr_drv_open(void);
 void rr_drv_close(void);
 int  rr_drv_live(void);          /* 1 = a successful read happened           */
-int  rr_drv_ready(void);         /* 1 = device open and key loaded           */
-
-/* Request process hiding (hide != 0) or restoration (hide == 0) through
- * WM_IO_VEIL. Return 1 if the driver accepts the request, otherwise 0.
- * Callers must check the result; acceptance alone does not verify visibility.
- */
-int  rr_drv_hide_process(uint32_t pid, int hide);
+int  rr_drv_ready(void);         /* 1 = target process handle open           */
 
 /* Raw access: each individual request is limited to 64 KiB. */
 int  rr_read (uint64_t addr, void* out, size_t n);
 
-/* Read up to 64 address/size/destination items per call. Requests exceeding
- * the reply budget are split. Return the successful-item count, zero for an
- * invalid/empty request, or -1 for an incompatible or unsuccessful batch reply.
- * Only successful items are copied; callers can retry with rr_read().
+/* Read up to n address/size/destination items per call. Return the
+ * successful-item count, zero for an invalid/empty request, or -1 when
+ * every item failed. Only successful items are copied; callers can retry
+ * with rr_read().
  */
 typedef struct RR_RD_REQ {
     uint64_t addr;
@@ -44,30 +42,13 @@ typedef struct RR_RD_REQ {
 } RR_RD_REQ;
 int  rr_read_batch(RR_RD_REQ* items, int n);
 extern long g_batch_status, g_batch_info, g_batch_expected;
-int  rr_write(uint64_t addr, const void* in, size_t n);
 
-/* One memory-region descriptor for a target address (WM_IO_REGION). */
+/* One memory-region descriptor for a target address (VirtualQueryEx). */
 typedef struct RR_REGION {
     uint64_t base, size;
     uint32_t state, protect, type;
 } RR_REGION;
 int  rr_query_region(uint64_t addr, RR_REGION* out);
-
-/* Allocate memory in the specified process through WM_IO_ALLOC.
- * protect is a Windows page-protection value, such as 0x04 (read/write),
- * 0x20 (execute/read), or 0x40 (execute/read/write).
- * Return 1 on success and store the target address in *out.
- */
-int  rr_drv_alloc_remote(uint32_t pid, size_t size, uint32_t protect, uint64_t* out);
-int  rr_drv_create_thread(uint32_t pid, uint64_t start, uint64_t arg);
-
-/* Read a thread's user-mode context (read-only in the driver).
- * Returns 0 on success and fills *out, else the driver status. */
-typedef struct RR_THREAD_CTX {
-    uint64_t rip, rsp, rbp, rflags;
-    uint32_t tid, ok;
-} RR_THREAD_CTX;
-long rr_drv_get_context(uint32_t thread_id, RR_THREAD_CTX* out);
 
 /* Small-read helpers return zero on failure. Check rr_ok() to distinguish
  * a failed read from a successfully read zero.
@@ -86,8 +67,6 @@ void     rr_force_pid(uint32_t pid);        /* attach to an exact pid      */
  * -1 if enumeration fails. A failed snapshot is not evidence of absence.
  */
 int      rr_process_visible(uint32_t pid);
-/* Kernel mouse packet injection; 1 when the driver accepted it. */
-int      rr_drv_mouse_move(int dx, int dy, int buttons, int wheel);
 uint64_t rr_image_base(void);               /* PEB->ImageBaseAddress        */
 uint64_t rr_peb(void);                      /* Cached target PEB address. */
 
@@ -110,14 +89,13 @@ int rr_scan(uint64_t start, uint64_t size, const uint8_t* pat, const char* mask,
             uint64_t* hits, int max_hits);
 
 /* Diagnostics. */
-long rr_stat_calls(void);        /* IOCTLs since the last reset              */
+long rr_stat_calls(void);        /* reads since the last reset              */
 long rr_stat_bytes(void);
-long rr_stat_inflight(void);      /* threads currently inside an IOCTL       */
-long rr_stat_slow(void);          /* IOCTLs that took over a second          */
+long rr_stat_inflight(void);      /* threads currently inside a read        */
+long rr_stat_slow(void);          /* reads that took over a second          */
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* RR_MEM_H */
-

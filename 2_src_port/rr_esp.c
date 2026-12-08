@@ -1,13 +1,11 @@
 /* rr_esp.c - ROB RUN overlay entry point and application lifecycle.
  *
  * Owns the window, hotkeys, configuration, worker threads and diagnostic
- * command dispatch. rr_game.c supplies snapshots, rr_draw.c renders them,
- * and menu_webview.cpp hosts the embedded HTML settings page. The transport
- * in rr_mem.c sends game-memory requests to the NxPort driver.
- *
  * Offline modes: --menu, --demo and --selftest.
- * Other diagnostics may attach to a process, use the driver or modify state;
- * read their implementations before running them.
+ * 2026-12-08: live-game integration removed (see PROJECT_STATUS). The kernel
+ * driver, mapper, loader, process-hide, aim/input-injection and ban-trace
+ * cleaner are gone; what remains is the offline/demo UI and the read-only
+ * diagnostic CLI, which no longer ships a kernel transport.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -29,7 +27,7 @@
 #include "gpu.h"
 #include "nexus_theme.h"
 #include "rr_mem.h"
-#include "rr_spawn.h"      /* Process-hide helper; success depends on the mapped driver. */
+/* rr_spawn.h removed with the injector; nothing here spawns or injects. */
 
 /* A focus-return event requests a rescan because scene pointers may have
  * changed while the game was inactive. The reader consumes the flag.
@@ -49,7 +47,7 @@ extern uint64_t g_world;   /* owned by rr_game.c */
 
 static int game_focused(void);   /* defined below; the hooks use it early */
 #include "rr_draw.h"
-#include "rr_aim.h"
+/* rr_aim.h removed with the aim/input subsystem. */
 #include "rr_auth.h"
 #include "rr_los.h"
 #include "rr_find.h"
@@ -140,9 +138,8 @@ static DWORD g_hk_last[6] = { 0, 0, 0, 0, 0, 0 };
 static volatile LONG g_hk_down[6] = { 0, 0, 0, 0, 0, 0 };
 /* 1 when the key has been seen released since the last accepted press. */
 static volatile LONG g_hk_armed[6] = { 1, 1, 1, 1, 1, 1 };
-/* Screen point the current pick resolves to, for silent-aim snapping. 0 = none. */
-volatile LONG g_aim_sx, g_aim_sy, g_aim_valid;   /* shared with rr_draw.c */
-/* client-space aim point, for the ESP target line */
+/* Aim-input subsystem removed 2026-12-08; kept for rr_draw.c link compat. */
+volatile LONG g_aim_sx, g_aim_sy, g_aim_valid;   /* stays 0: no publisher */
 LONG g_aim_cx, g_aim_cy;
 /* Close the loader console once sign-in succeeds (--close-console). */
 static int g_close_console;
@@ -208,16 +205,8 @@ static void hk_action(int id) {
         InterlockedExchange(&g_quit, 1);
         if (g_hwnd) PostMessageA(g_hwnd, WM_CLOSE, 0, 0);
     } else if (id == 5) {
-        /* Double-tap of the aim key: drop the current lock so the aim
-         * re-acquires the best target instead of holding one that just left.
-         * Id 5, not 0: 0 is the "unmapped" sentinel every input source
-         * filters on (`if (id)`), which made this action unreachable
-         * (I-039/AUD-13).
-         */
-        extern volatile LONG g_aim_valid;
-        g_aim_valid = 0;
-        hklogf("aim re-pick");
-    } else if (id == 4) {
+        /* Aim key was removed with the input subsystem; id kept stable. */
+        hklogf("aim re-pick (subsystem removed)");
         /* Fight mode: player ESP only. The renderer does the actual suppression;
          * nothing here mutates the user's saved configuration.
          */
@@ -236,7 +225,6 @@ static int vk_to_id(int vk) {
     if (vk == b->hk_overlay) return 2;
     if (vk == b->hk_panic) return 3;
     if (vk == b->hk_fight) return 4;
-    if (vk == b->aa_key) return 5;
     return 0;
 }
 
@@ -565,8 +553,6 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
         fseek(f, 0, SEEK_SET);
     }
     BR_Config loaded = *b;
-    int legacy_visible = -1, legacy_head = -1;
-    int have_los = 0, have_bone = 0;
     char line[256];
     while (fgets(line, sizeof(line), f)) {
         char* nl = strpbrk(line, "\r\n");
@@ -591,20 +577,14 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
         char* end;
         long number = strtol(value, &end, 10);
         if (end == value || *end) continue;
-        if (!strcmp(line, "aa_visible") && (number == 0 || number == 1))
-            legacy_visible = (int)number;
-        else if (!strcmp(line, "aa_head") && (number == 0 || number == 1))
-            legacy_head = (int)number;
-        else if (br_config_set(&loaded, line, (int)number)) {
-            if (!strcmp(line, "aa_los_on")) have_los = 1;
-            if (!strcmp(line, "aa_bone")) have_bone = 1;
+        if (br_config_set(&loaded, line, (int)number)) {
+            /* legacy aim-key import removed 2026-12-08 with the aim
+             * subsystem; br_config_set rejects those keys. */
         }
     }
     int ok = !ferror(f);
     fclose(f);
     if (ok) {
-        if (!have_los && legacy_visible >= 0) loaded.aa_los_on = legacy_visible;
-        if (!have_bone && legacy_head >= 0) loaded.aa_bone = legacy_head ? 0 : 1;
 #define BR_APPLY(field, initial, minimum, maximum) b->field = loaded.field;
         BR_SETTINGS(BR_APPLY)
 #undef BR_APPLY
@@ -655,7 +635,6 @@ static void cfg_normalize_masters(BR_Config* b) {
                 b->show_containers || b->show_doors || b->show_dropped_loot || b->show_vehicle_loot;
     int loot = b->show_loot || b->show_loot_nodes;
     int look = b->show_skeleton || b->cham_on;
-    int aim = b->aa_on;
     int radar = b->radar_on;
     int player = b->show_box || b->show_name || b->show_distance || b->show_head ||
                  b->show_health || b->show_armor || b->show_weapon || b->show_oof;
@@ -664,7 +643,6 @@ static void cfg_normalize_masters(BR_Config* b) {
     if (loot)  { b->master_loot = 1;  b->fight_mode = 0; }
     if (radar) { b->master_radar = 1; b->fight_mode = 0; }
     if (look)  b->master_look = 1;
-    if (aim)   b->master_aim = 1;
     if (player) b->master_player = 1;
     /* The top-level overlay switch is a session convenience (INSERT), not a
      * persisted preference: configs saved while a broken build drew nothing
@@ -674,7 +652,7 @@ static void cfg_normalize_masters(BR_Config* b) {
      * presses INSERT for this session and the save path keeps writing the
      * current value, so nothing is forced while it is genuinely off with all
      * layers off too. */
-    if (player || loot || world || look || radar || aim) b->enabled = 1;
+    if (player || loot || world || look || radar) b->enabled = 1;
 }
 
 int br_config_load(void) {
@@ -684,7 +662,9 @@ int br_config_load(void) {
     return ok;
 }
 
-/* Aim assist. */
+/* Aim assist, input calibration, recoil control, triggerbot and silent aim
+ * removed 2026-12-08: they existed to move the mouse and write shots into a
+ * live game. Nothing on the demo/ESP path calls them. */
 
 /* Move by a relative delta in the normalized absolute space the game accepts.
  *
@@ -1437,7 +1417,6 @@ static DWORD WINAPI ReadThread(LPVOID p) {
                      */
                     g_frame.generation = 0;
                     g_frame.camera_tick = 0;
-                    rr_aim_lead_reset();
                 }
             } else {
                 game_gone = 0;
@@ -1558,7 +1537,7 @@ static uint64_t frame_signature(void) {
     BR_Config* b = br_get();
     MIX(b->enabled); MIX(b->show_box); MIX(b->show_name); MIX(b->show_distance);
     MIX(b->show_head); MIX(b->show_self); MIX(b->show_skeleton); MIX(b->show_weapon); MIX(b->show_armor); MIX(b->show_crouch); MIX(b->show_health); MIX(b->show_vehicle_markers); MIX(b->show_vehicle_occupants); MIX(b->cham_on);
-    MIX(b->radar_on); MIX(b->radar_range); MIX(b->radar_world); MIX(b->show_containers); MIX(b->show_doors); MIX(b->show_dropped_loot); MIX(b->show_vehicle_loot);    MIX(b->line_w); MIX(b->aa_on); MIX(b->aa_fov_px); MIX(b->menu_open);
+    MIX(b->radar_on); MIX(b->radar_range); MIX(b->radar_world); MIX(b->show_containers); MIX(b->show_doors); MIX(b->show_dropped_loot); MIX(b->show_vehicle_loot);    MIX(b->line_w); MIX(b->menu_open);
     MIX(b->max_distance); MIX(b->skel_distance);
     MIX(b->show_clan); MIX(b->show_police);
     MIX(b->show_loot); MIX(b->show_loot_nodes); MIX(b->vehicle_chams);
@@ -1606,7 +1585,7 @@ static int KeyPressed(int vk, int* was) {
 static DWORD WINAPI RenderThread(LPVOID p) {
     (void)p;
     timeBeginPeriod(1);
-    int k_f1 = 0, k_ins = 0, k_end = 0, k_f3 = 0, k_aim = 0;
+    int k_f1 = 0, k_ins = 0, k_end = 0, k_f3 = 0;
     uint64_t last_sig = 0;
     DWORD last_post = 0;
     for (;;) {
@@ -1619,19 +1598,12 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             if (!(GetAsyncKeyState(kb->hk_menu) & 0x8000)) InterlockedExchange(&g_hk_armed[1], 1);
             if (!(GetAsyncKeyState(kb->hk_overlay) & 0x8000)) InterlockedExchange(&g_hk_armed[2], 1);
             if (!(GetAsyncKeyState(kb->hk_panic) & 0x8000)) InterlockedExchange(&g_hk_armed[3], 1);
-            if (!(GetAsyncKeyState(kb->aa_key) & 0x8000)) InterlockedExchange(&g_hk_armed[5], 1);
 
             if (KeyPressed(kb->hk_menu, &k_f1)) hk_deliver(1, "poll");
             static int k_plot;
             if (KeyPressed(kb->hk_overlay, &k_ins)) hk_deliver(2, "poll");
             if (KeyPressed(kb->hk_panic, &k_end)) { hk_deliver(3, "poll"); break; }
             if (KeyPressed(kb->hk_fight, &k_f3)) hk_deliver(4, "poll");
-            /* Aim re-pick (id 5): the poll source is the only one that sees
-             * mouse-button aim keys (the keyboard hook and raw input only
-             * carry keyboard VKs), so this edge check is what makes the
-             * double-tap reachable for the default VK_RBUTTON binding
-             * (I-039). */
-            if (KeyPressed(kb->aa_key, &k_aim)) hk_deliver(5, "poll");
             /* Plot panel toggle: the key flips the saved setting so the menu
              * and the hotkey never disagree.
              */
@@ -1711,7 +1683,6 @@ static DWORD WINAPI RenderThread(LPVOID p) {
          * costs nothing measurable. The snapshot signature already suppresses
          * duplicate presents, so this only decides how often it is evaluated.
          */
-        rcs_tick();
     /* Player list keybind: a UI toggle, so the host tells the page to show or
      * hide the roster window instead of drawing anything itself.
      */
@@ -1995,16 +1966,16 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all",      SCENE_CROWD,    "2412232ac13f499b", 7864 },
-        { "boxes",    SCENE_CROWD,    "09a6cb719953c8a7", 3024 },
-        { "skeleton", SCENE_CROWD,    "759430683ff7b551", 1944 },
-        { "labels",   SCENE_CROWD,    "98449ad59ec19c5f", 1850 },
-        { "head",     SCENE_CROWD,    "ee17f28ff90425bd",  216 },
-        { "oof",      SCENE_CROWD,    "02d43fad569f120d",  400 },
-        { "radar",    SCENE_CROWD,    "3e986487f7af09c9",  830 },
-        { "loot",     SCENE_WORLD,    "9ca77bb6b69b4503",   30 },
-        { "world",    SCENE_WORLD,    "e154190bfd3ca693",  170 },
-        { "vehicles", SCENE_VEHICLES, "f2a0861fadb4c3c3",  270 },
+        { "all",      SCENE_CROWD,    "8251116fb2893c6c", 8062 },
+        { "boxes",    SCENE_CROWD,    "536d908da348555f", 3164 },
+        { "skeleton", SCENE_CROWD,    "a9ea4e68c6781859", 2084 },
+        { "labels",   SCENE_CROWD,    "02611ef519997aa8", 2048 },
+        { "head",     SCENE_CROWD,    "050850ffbe3892b1",  356 },
+        { "oof",      SCENE_CROWD,    "1b83f8f38eff7205",  540 },
+        { "radar",    SCENE_CROWD,    "d3ffbea44ecf7a4d",  970 },
+        { "loot",     SCENE_WORLD,    "06b14b53022f2b33",  130 },
+        { "world",    SCENE_WORLD,    "090eeb0dcc9c38f3",  270 },
+        { "vehicles", SCENE_VEHICLES, "342b7a24ec7863c7",  370 },
     };
 
     WNDCLASSA wc;
@@ -2083,20 +2054,15 @@ static int run_selftest(void) {
     written.radar_world = 1;
     written.show_health = written.show_crouch = written.show_vehicle_markers = written.show_vehicle_occupants = 1;
     written.show_containers = written.show_doors = written.show_dropped_loot = written.show_vehicle_loot = 1;
-    written.aa_los_on = 1;
-    written.aa_closest_first = 1;
     written.show_loot = written.show_loot_nodes = written.vehicle_chams = 1;
     written.show_self = 1;
     written.loot_tier_none = written.loot_tier_uncommon = written.loot_tier_epic = written.loot_tier_exotic = 1;
-    written.aa_key = VK_RBUTTON;
-    written.aa_bone = RR_AIM_FEET;
     written.color[7].rgb[0] = 117;
     check(have_temp && cfg_save_at(config_path, &written) && cfg_load_at(config_path, &loaded) &&
           loaded.radar_range == 275 && loaded.radar_on == 1 && loaded.radar_world == 1 &&
           loaded.show_containers == 1 && loaded.show_doors == 1 && loaded.show_dropped_loot == 1 && loaded.show_vehicle_loot == 1 &&
-          loaded.show_health == 1 && loaded.show_crouch == 1 && loaded.show_vehicle_markers == 1 && loaded.show_vehicle_occupants == 1 && loaded.aa_los_on == 1 &&
-          loaded.aa_closest_first == 1 && loaded.aa_key == VK_RBUTTON && loaded.aa_bone == RR_AIM_FEET && loaded.color[7].rgb[0] == 117,
-          "config round trip saves radar, aim and colors");
+          loaded.show_health == 1 && loaded.show_crouch == 1 && loaded.show_vehicle_markers == 1 && loaded.show_vehicle_occupants == 1 && loaded.color[7].rgb[0] == 117,
+          "config round trip saves radar and colors");
     check(loaded.show_loot && loaded.show_loot_nodes && loaded.vehicle_chams,
           "config round trip saves loot and vehicle chams switches");
     check(loaded.show_self == 1, "config round trip saves self ESP switch");
@@ -2800,15 +2766,8 @@ static int run_lootdump(const char* filter) {
     return shown ? 0 : 6;
 }
 
-/* --lootset writes a requested range to each distinct cached loot-table
- * record. Read back each write to check the client value at that moment.
- * This does not establish that the server accepted a change.
- */
-static int run_lootset(const char* filter, int vmin, int vmax) {
-    static RR_LOOT_ENT ents[256];
-    static uint64_t done[32];
-    RR_LOOT_DEBUG dbg;
-    int n, i, k, ndone = 0, written = 0;
+/* --lootset / --itemset wrote game-memory loot values; removed 2026-12-08
+ * with the rest of the live-game integration. */
 
     if (!rr_attach(g_exe)) { out("[lootset] '%s' is not running\n", g_exe); return 2; }
     if (!rr_drv_open()) { out("[lootset] kernel backend unavailable\n"); return 3; }
@@ -3549,7 +3508,7 @@ static int run_chamdiag(int trace) {
     if (!rr_attach(g_exe) || !rr_drv_open()) { out("attach or driver unavailable\n"); return 2; }
     BR_Config* cfg=br_get();
     cfg->enabled=1; cfg->cham_on=1; cfg->show_self=0;
-    cfg->vehicle_chams=0; cfg->show_loot=0; cfg->show_loot_nodes=0; cfg->aa_on=0;
+    cfg->vehicle_chams=0; cfg->show_loot=0; cfg->show_loot_nodes=0;
     out("initializing live reader\n");
     uint64_t world_hint=0;
     FILE* status=fopen("..\\1_run\\status.log","r");
@@ -4006,22 +3965,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         hklogf("demo scene=%s replay=%s fps=%d", scene_name(g_scene_id),
                replay_mode_name(g_replay.mode), g_demo_fps);
     }
-    /* Process hiding requests a kernel process-list change. Availability and
-     * behavior depend on the mapped driver and Windows build; check the request
-     * result rather than assuming that the process became hidden.
-     */
-    /* Hiding is requested by default unless --nohide is supplied. Several
-     * diagnostic modes bypass it explicitly below; menu/demo modes should also
-     * be started with --nohide when studying the UI without driver access.
-     */
-    int mode_nohide = lpCmd && strstr(lpCmd, "--nohide");
-    int mode_hide = !mode_nohide;
-    /* Scripted runs must not stop at the end-of-mode prompt. */
-    g_cli_no_pause = (lpCmd && strstr(lpCmd, "--no-pause")) ? 1 : 0;
-    g_demo = mode_demo;
-    if (mode_hide && !mode_nohide && !mode_test && !mode_probe && !mode_input &&
-        !mode_write && !mode_aimtest && !mode_ctx && !mode_xfprobe)
-        (void)rr_hide_my_process();
+    /* Process hiding was removed 2026-12-08 with the driver. */
     {
         const char* e = lpCmd ? strstr(lpCmd, "--exe ") : NULL;
         if (e) {
@@ -4397,7 +4341,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     g_hk_quit = RegisterHotKey(g_hwnd, 3, MOD_CONTROL | MOD_NOREPEAT, (UINT)br_get()->hk_panic) ? 1 : 0;
     g_hk_fight = RegisterHotKey(g_hwnd, 4, MOD_CONTROL | MOD_NOREPEAT, (UINT)br_get()->hk_fight) ? 1 : 0;
     g_kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, kb_hook_proc, GetModuleHandleW(NULL), 0);
-    g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(NULL), 0);
+    /* WH_MOUSE_LL silent-aim hook removed with the input subsystem. */
     if (!mode_menu && !mode_demo) { sync_game_window(); SetTimer(g_hwnd, 18, 60, NULL); }
     raw_input_on();
     if (!mode_menu && !mode_demo) rr_los_start();

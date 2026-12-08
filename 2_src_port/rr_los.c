@@ -39,7 +39,7 @@ static DWORD WINAPI los_worker(LPVOID unused) {
     (void)unused;DWORD last_static=0,last_runtime=0;
     while(InterlockedCompareExchange(&g_running,0,0)) {
         BR_Config* cfg=br_get();
-        if(!cfg->aa_on||!cfg->aa_los_on) { InterlockedExchange((volatile LONG*)&cfg->telem_los_state,0);Sleep(100);continue; }
+        if(1) /* LOS gate removed with aim subsystem 2026-12-08 */ { InterlockedExchange((volatile LONG*)&cfg->telem_los_state,0);Sleep(100);continue; }
         uint64_t world=0,data=0;
         if(!source(&world,&data)) { InterlockedExchange((volatile LONG*)&cfg->telem_los_state,1);Sleep(100);continue; }
         uint64_t current_tree=rr_u64(data+0x18);

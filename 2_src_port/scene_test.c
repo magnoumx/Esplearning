@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
         static const struct { const char* child; int* master; } gates[] = {
             { "show_box", &cfg.master_player }, { "show_containers", &cfg.master_world },
             { "show_loot", &cfg.master_loot }, { "radar_on", &cfg.master_radar },
-            { "aa_on", &cfg.master_aim }, { "show_skeleton", &cfg.master_look },
+            { "show_skeleton", &cfg.master_look },
         };
         for (int i = 0; i < (int)(sizeof gates / sizeof gates[0]); ++i) {
             *gates[i].master = 0;
