@@ -1613,3 +1613,41 @@ loader BUILD_OK 06:10.
 - Next: (1) owner enters a match → confirm characters>0 within seconds +
   menu F1 responsiveness; (2) kd2 remap after closing the game, then flip
   ALLOW_UNSIGNED when the Worker key is pinned.
+
+## Unit 2026-12-08 (afternoon) — RR_SF live verification + il2cpp runtime map (commit 36a31b619b)
+
+- Goal: verify the regenerated RR_SF_* statics (2_src_port/robrun_offsets_new.h) live
+  against the Dec-7 game build before swapping them into robrun_offsets.h.
+- Result: DO NOT SWAP. Both old (0x82448E8/0x823C210/0x82486C0/0x8206828) and new
+  (0x82820F0/0x827EE00/0x8250E00/0x8214E30) RR_SF_* RVAs resolve to Il2CppAssembly*
+  structures (heap 0x2822/0x2832), not game model singletons. Signature proven live:
+  assembly-list global at .data RVA 0x86BB6D0 → 0x28260B08C30 → 16 Il2CppAssembly
+  (stride 0x58) → Il2CppImage { +8 name char* ("Models"), +0x10 assembly backref,
+  +0x18 typeStart, +0x20 typeCount }. Old-cam 0x823C210 derefs to an assembly whose
+  +0 is an Il2CppImage — hence probe's "<bad name>": u_class_name(klass+0x10) read
+  the assembly backref, not a name.
+- Heap layout shift: game heap now 0x2820..0x2840_00000000 (class-name strings,
+  Il2CppClass, images, assemblies all live there); NOT in the GameAssembly module
+  image and NOT at the old fixed 0x13800000000/0x13A00000000 windows. findwem/
+  typescan scans with the derived module window (7FFE..) and hits nothing.
+  g_name_lo/g_inst_lo defaults are stale for this build.
+- Read-failure root cause narrowed: full module re-dump at 15:20 succeeded with 0
+  failed pages (0x9064000/0x9064000). The late single-read failures (pages
+  0x7FFE6E82FD000/FE000/FF000) began right before the game process died —
+  shutdown decommits, not a driver regression. The overlay reads were healthy the
+  whole session (hz 61-78, snap 12-15ms). The earlier page-2 exec-region read
+  failure was live section layout: sections are NOT contiguous; .rdata lives at
+  base+0x67AF000 (region walk), so base+RVA arithmetic is wrong for any
+  RVA ≥ 0x67AF000 — use live_rdata_base + (rva - 0x67AF000).
+- New diagnostics committed: --region=<hex> CLI (48-region walk via WM_IO_REGION);
+  game_probe_layout now logs module readability + first-region protections.
+  RR_SF regeneration artifacts committed (robrun_offsets_new.h, analysis/dump,
+  offsets/robrun_offsets.json).
+- BLOCKED: game pid 63836 exited ~15:39 (status.log pid=0, probe "'ROB RUN.exe'
+  is not running"). All live verification above was captured before exit.
+- Next: (1) owner relaunches the game → re-run --probe/--findwem and fix the
+  scan windows (g_name_lo/g_inst_lo should be derived from the 0x2820.. heap
+  region walk, or extend find_heap_regions to prefer type MEM_PRIVATE large
+  regions in that band); (2) resolve Il2CppClass for the four model classes via
+  the assembly/image walk (image->typeStart/typeCount + types table) instead of
+  RR_SF statics, then find singletons by scanning [obj]==klassptr in the heap.
