@@ -435,6 +435,24 @@ int game_probe_layout(const char* name, FILE* f) {
     fprintf(f, "layout %s window=0x%llX..0x%llX inst=0x%llX..0x%llX\n", name,
             (unsigned long long)g_name_lo, (unsigned long long)g_name_hi,
             (unsigned long long)g_inst_lo, (unsigned long long)g_inst_hi);
+    {   /* --probe evidence: is the module image actually readable right now,
+         * and what protection do its first regions carry? A bare "read
+         * failed" from a scan is ambiguous between a transport fault and a
+         * page protection change (observed live: page 1 readable, page 2+
+         * failing after the game had run a while). */
+        RR_REGION rg;
+        uint8_t mz[2] = {0};
+        int rd = rr_read(g_module, mz, 2);
+        fprintf(f, "  module read: %s (MZ=%02X%02X)\n", rd ? "ok" : "FAILED", mz[0], mz[1]);
+        for (uint64_t a = g_module; a < g_module + 0x10000ULL && g_module;
+             a = rg.base + rg.size) {
+            if (!rr_query_region(a, &rg)) { fprintf(f, "  region q failed at 0x%llX\n", (unsigned long long)a); break; }
+            fprintf(f, "  region 0x%llX+0x%llX state=%lu protect=%08lX type=%lu\n",
+                    (unsigned long long)rg.base, (unsigned long long)rg.size,
+                    (unsigned long)rg.state, (unsigned long)rg.protect, (unsigned long)rg.type);
+            if (!rg.size) break;
+        }
+    }
     {
         /* Always derive from the attached module: the fixed range is stale. */
         uint32_t msz = 0;

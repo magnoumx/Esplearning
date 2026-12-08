@@ -3956,6 +3956,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_objlist = lpCmd && strstr(lpCmd, "--objlist");
     int mode_offsets = lpCmd && strstr(lpCmd, "--offsets");
     int mode_layout = lpCmd && strstr(lpCmd, "--layout");
+    int mode_region = lpCmd && strstr(lpCmd, "--region=");
     int mode_chamdiag = lpCmd && strstr(lpCmd, "--chamdiag");
     int mode_tablescan = lpCmd && strstr(lpCmd, "--tablescan");
     int mode_fullscan = lpCmd && strstr(lpCmd, "--fullscan");
@@ -4080,6 +4081,25 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         int rc2 = run_layout();
         out_close();
         return rc2;
+    }
+    if (mode_region) {
+        out_open("region.log");
+        out("RobRun region dump (--region=<hex>)\n");
+        const char* rs = strstr(lpCmd, "--region=") + 9;
+        uint64_t addr = strtoull(rs, NULL, 16);
+        if (!rr_drv_open()) { out("driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("game not running\n"); out_close(); return 2; }
+        for (int i = 0; i < 48; i++) {
+            RR_REGION rg;
+            if (!rr_query_region(addr, &rg)) { out("  query failed at 0x%llX\n", (unsigned long long)addr); break; }
+            out("  region 0x%llX+0x%llX state=%lu protect=%08lX type=%lu\n",
+                (unsigned long long)rg.base, (unsigned long long)rg.size,
+                (unsigned long)rg.state, (unsigned long)rg.protect, (unsigned long)rg.type);
+            if (!rg.size) break;
+            addr = rg.base + rg.size;
+        }
+        out_close();
+        return 0;
     }
     if (mode_offsets) {
         out_open("offsets.log");

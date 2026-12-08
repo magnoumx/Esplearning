@@ -1,0 +1,11 @@
+{
+  "metadata_version": 39,
+  "unity_version": "unknown",
+  "input_sha256": {
+    "GameAssembly.dll": "31b8ae3934afb20fdc4d384633b746a7b7661c3c95eb72eb41b69321128ffcac"
+  },
+  "source": "dump.cs+script.json",
+  "types": 23033,
+  "fields": 86611,
+  "methods": 568593
+}

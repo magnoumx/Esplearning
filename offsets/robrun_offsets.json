@@ -2,11 +2,11 @@
   "game": "ROB RUN",
   "unity": "unknown",
   "input_sha256": {
-    "GameAssembly.dll": "2dc3326915eb1e62e86dee32d9fd64f8020623f6220de747272cd7ade767b5cf"
+    "GameAssembly.dll": "31b8ae3934afb20fdc4d384633b746a7b7661c3c95eb72eb41b69321128ffcac"
   },
   "metadata_version": 39,
   "pe_preferred_base": "0x180000000",
-  "dump": "C:\\Users\\hgjk\\VantaLab\\dumpcsv",
+  "dump": "analysis\\dump",
   "fields": {
     "RR_OFF_WORLD_ENTITIES": {
       "value": 56,
@@ -25,6 +25,30 @@
       "class": "WorldEntitiesModel",
       "field": "_vehicles",
       "declaration": "private readonly Dictionary<int, VehicleModel> _vehicles"
+    },
+    "RR_OFF_WORLD_VEHICLES": {
+      "value": 96,
+      "class": "WorldModel",
+      "field": "Vehicles",
+      "declaration": "private readonly VehiclesWorldModel <Vehicles>k__BackingField"
+    },
+    "RR_OFF_VWORLD_PARTIES": {
+      "value": 40,
+      "class": "VehiclesWorldModel",
+      "field": "_parties",
+      "declaration": "private readonly IParties _parties"
+    },
+    "RR_OFF_PARTIES_BY_ENTITY": {
+      "value": 24,
+      "class": "Parties",
+      "field": "_partiesByEntity",
+      "declaration": "private readonly Dictionary<int, PartyModel> _partiesByEntity"
+    },
+    "RR_OFF_PARTY_ENTITIES": {
+      "value": 16,
+      "class": "PartyModel",
+      "field": "_entities",
+      "declaration": "private readonly HashSet<int> _entities"
     },
     "RR_OFF_CHAR_ID": {
       "value": 56,
@@ -301,135 +325,147 @@
       "class": "HealthModel",
       "field": "_maxAmount",
       "declaration": "private readonly int _maxAmount"
-    },
-    "RR_OFF_WORLD_VEHICLES": {
-      "value": 96,
-      "class": "WorldModel",
-      "field": "Vehicles",
-      "declaration": "private readonly VehiclesWorldModel <Vehicles>k__BackingField",
-      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
-    },
-    "RR_OFF_VWORLD_PARTIES": {
-      "value": 40,
-      "class": "VehiclesWorldModel",
-      "field": "_parties",
-      "declaration": "private readonly IParties _parties",
-      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
-    },
-    "RR_OFF_PARTIES_BY_ENTITY": {
-      "value": 24,
-      "class": "Parties",
-      "field": "_partiesByEntity",
-      "declaration": "private readonly Dictionary<int, PartyModel> _partiesByEntity",
-      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
-    },
-    "RR_OFF_PARTY_ENTITIES": {
-      "value": 16,
-      "class": "PartyModel",
-      "field": "_entities",
-      "declaration": "private readonly HashSet<int> _entities",
-      "provenance": "resolved 2026-11-30 from VantaLab dumpcsv (fields.csv), metadata 39"
     }
   },
   "missing": [],
   "static_field_globals": {
     "WorldModel": {
-      "rva": 136595688,
-      "votes": 1,
+      "rva": 136847600,
+      "votes": 2,
       "methods_scanned": 20,
       "candidates": [
         {
-          "rva": 136595688,
+          "rva": 136847600,
+          "votes": 2
+        },
+        {
+          "rva": 136452760,
           "votes": 1
         },
         {
-          "rva": 136341544,
+          "rva": 136604552,
           "votes": 1
         },
         {
-          "rva": 136371608,
+          "rva": 135827816,
+          "votes": 1
+        },
+        {
+          "rva": 136298776,
+          "votes": 1
+        },
+        {
+          "rva": 136759528,
+          "votes": 1
+        },
+        {
+          "rva": 136227264,
+          "votes": 1
+        },
+        {
+          "rva": 136802576,
           "votes": 1
         }
       ]
     },
     "BattleCameraModel": {
-      "rva": 136561168,
+      "rva": 136834560,
       "votes": 2,
       "methods_scanned": 17,
       "candidates": [
         {
-          "rva": 136561168,
+          "rva": 136834560,
           "votes": 2
         },
         {
-          "rva": 136292440,
+          "rva": 136632408,
+          "votes": 1
+        },
+        {
+          "rva": 136457616,
+          "votes": 1
+        },
+        {
+          "rva": 141273872,
           "votes": 1
         }
       ]
     },
     "WorldEntitiesModel": {
-      "rva": 136611520,
-      "votes": 56,
+      "rva": 136646144,
+      "votes": 15,
       "methods_scanned": 347,
       "candidates": [
         {
-          "rva": 136611520,
-          "votes": 56
+          "rva": 136646144,
+          "votes": 15
         },
         {
-          "rva": 136610688,
-          "votes": 28
-        },
-        {
-          "rva": 136754464,
-          "votes": 5
-        },
-        {
-          "rva": 136025912,
+          "rva": 136253520,
           "votes": 4
         },
         {
-          "rva": 136451520,
-          "votes": 4
-        },
-        {
-          "rva": 135870512,
-          "votes": 4
-        },
-        {
-          "rva": 135750352,
+          "rva": 136815944,
           "votes": 3
         },
         {
-          "rva": 135776456,
+          "rva": 135969672,
+          "votes": 3
+        },
+        {
+          "rva": 136179624,
+          "votes": 3
+        },
+        {
+          "rva": 136175920,
+          "votes": 3
+        },
+        {
+          "rva": 136181688,
+          "votes": 3
+        },
+        {
+          "rva": 136450504,
           "votes": 3
         }
       ]
     },
     "BattleCharacterModel": {
-      "rva": 136341544,
-      "votes": 1,
+      "rva": 136400432,
+      "votes": 11,
       "methods_scanned": 106,
       "candidates": [
         {
-          "rva": 136341544,
-          "votes": 1
+          "rva": 136400432,
+          "votes": 11
         },
         {
-          "rva": 136371608,
-          "votes": 1
+          "rva": 136646144,
+          "votes": 6
         },
         {
-          "rva": 136609440,
-          "votes": 1
+          "rva": 136847600,
+          "votes": 2
         },
         {
-          "rva": 136367064,
-          "votes": 1
+          "rva": 136227264,
+          "votes": 2
         },
         {
-          "rva": 136561152,
-          "votes": 1
+          "rva": 135823912,
+          "votes": 2
+        },
+        {
+          "rva": 136136592,
+          "votes": 2
+        },
+        {
+          "rva": 136392992,
+          "votes": 2
+        },
+        {
+          "rva": 136546088,
+          "votes": 2
         }
       ]
     }
