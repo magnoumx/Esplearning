@@ -5129,10 +5129,51 @@ static int list_regions(RR_HEAP* out, int max, uint64_t min_bytes) {
         }
         uint64_t next = r.base + r.size;
         if (next <= a) break;
+        if (r.state != 0x1000 && next - r.base > 0x100000ULL && n + 8 < max) {
+            /* Huge reserved VAD (the il2cpp GC heap hides inside a ~66 TB
+             * reservation: 0x1FA8... committed pages live under it). The
+             * flat base+size walk jumps over the whole reservation and
+             * never sees the committed children. Probe inside at a coarse
+             * stride; a query that lands on a sub-region snaps to it and
+             * the normal walk resumes from its end. */
+            uint64_t step = 0x400000ULL;
+            static LONG pv; if (InterlockedIncrement(&pv) <= 4)
+                dlog("probe vad base=0x%llX span=0x%llX",
+                     (unsigned long long)r.base, (unsigned long long)(next - r.base));
+            for (uint64_t probe = r.base + step; probe < next && n + 4 < max; probe += step) {
+                RR_REGION sub;
+                if (!rr_query_region(probe, &sub) || sub.size == 0) continue;
+                if (sub.state != 0x1000 || sub.size < min_bytes || !(sub.protect & 0xEE)
+                    || sub.base <= a) continue;
+                /* The region query reports base = the queried page, so a
+                 * sub-region found by probing starts mid-region: everything
+                 * below the first grid point inside it is invisible. Walk
+                 * page-by-page downward while the pages stay committed with
+                 * the same protection and record the full extent. */
+                uint64_t b = probe, e = sub.base + sub.size;
+                for (uint64_t p = probe; p - r.base > 0x1000ULL; p -= 0x1000ULL) {
+                    RR_REGION up;
+                    if (!rr_query_region(p - 0x1000ULL, &up)) break;
+                    if (up.state != 0x1000 || up.base + up.size < b) break;
+                    if ((up.protect & 0xFF) != (sub.protect & 0xFF)) break;
+                    b = p - 0x1000ULL;
+                    if (probe - b > 0x4000000ULL) break;
+                }
+                if (sub.size > 0x100000ULL) {
+                    static LONG sv; if (InterlockedIncrement(&sv) <= 24)
+                        dlog("probe add 0x%llX+0x%llX",
+                             (unsigned long long)b, (unsigned long long)(e - b));
+                }
+                out[n].base = b;
+                out[n].size = e - b;
+                n++;
+            }
+        }
         a = next;
     }
     return n;
 }
+
 
 /* Keep the region list address-ordered so a rotating cursor stays meaningful
  * across re-enumeration; the VAD walk returns them in no stable order.
@@ -5243,6 +5284,13 @@ typedef struct {
 /* One job per worker over a strided slice of the region list. Spawning and
  * waiting on SCAN_THREADS jobs for every region turned a class lookup into
  * tens of thousands of thread-pool round trips (70 s on a loaded session). */
+static void scan_chunk_partial(const uint8_t* buf, size_t n, HIT_JOB* j, uint64_t a) {
+    for (size_t i = 0; i + (size_t)j->plen <= n; i++) {
+        if (memcmp(buf + i, j->pat, (size_t)j->plen) != 0) continue;
+        LONG k = InterlockedIncrement(&g_nhits) - 1;
+        if (k < MAX_HITS) g_hits[k] = a + i;
+    }
+}
 static DWORD WINAPI hit_job_thread(LPVOID p) {
     HIT_JOB* j = (HIT_JOB*)p;
     uint8_t buf[0x10000 + 128];
@@ -5255,7 +5303,24 @@ static DWORD WINAPI hit_job_thread(LPVOID p) {
             size_t n = (size_t)((reg->base + reg->size - a) < 0x10000
                                     ? (reg->base + reg->size - a) : 0x10000);
             if ((++chunks & 63) == 0) Sleep(1);
-            if (!rr_read(a, buf, n)) continue;
+            if (!rr_read(a, buf, n)) {
+                /* A 64K read over a MAPPED region returns PARTIAL_COPY when
+                 * any single page is out (paged-out section page); the whole
+                 * chunk is then rejected. Retry page-by-page and keep the
+                 * readable pages; matching across a dead page would miss the
+                 * name, so also stop runs at page boundaries. */
+                int any = 0;
+                for (uint64_t q = a; q < a + n; q += 0x1000) {
+                    size_t m = (size_t)((a + n - q) < 0x1000 ? (a + n - q) : 0x1000);
+                    size_t off = (size_t)(q - a);
+                    if (rr_read(q, buf + off, m)) { any = 1; continue; }
+                    if (off > 0) scan_chunk_partial(buf, off, j, a);
+                    memset(buf + off, 0, m);
+                }
+                if (!any) continue;
+                scan_chunk_partial(buf, n, j, a);
+                continue;
+            }
             for (size_t i = 0; i + (size_t)j->plen <= n; i++) {
                 if (memcmp(buf + i, j->pat, (size_t)j->plen) != 0) continue;
                 LONG k = InterlockedIncrement(&g_nhits) - 1;
@@ -5329,7 +5394,7 @@ static void collect_candidates(const char* name) {
         if (g_regions[r].size < 0x1000) continue;
         for (uint64_t a = lo; a < hi; a += sizeof(buf)) {
             size_t sz = (size_t)((hi - a) < sizeof(buf) ? (hi - a) : sizeof(buf));
-            if (!rr_read(a, buf, sz)) continue;
+            if (!rr_read_soft(a, buf, sz)) continue;
             for (size_t i = 0; i + 8 <= sz; i += 8) {
                 uint64_t v;
                 memcpy(&v, buf + i, 8);
@@ -5339,6 +5404,22 @@ static void collect_candidates(const char* name) {
             }
         }
     }
+}
+
+/* Page-granular fallback read: a 64K chunk over a region with any dead page
+ * is rejected wholesale by the driver (PARTIAL_COPY), so scan paths that
+ * need the bulk of the data retry page by page and zero-fill the holes. */
+static int rr_read_soft(uint64_t addr, void* out, size_t n) {
+    if (n == 0) return 0;
+    if (rr_read(addr, out, n)) return 1;
+    uint8_t* dst = (uint8_t*)out;
+    int any = 0;
+    for (size_t off = 0; off < n; off += 0x1000) {
+        size_t m = (n - off) < 0x1000 ? (n - off) : 0x1000;
+        if (rr_read(addr + off, dst + off, m)) { any = 1; continue; }
+        memset(dst + off, 0, m);
+    }
+    return any;
 }
 
 /* Accept candidates with a matching class word, a readable transform
@@ -9074,10 +9155,42 @@ void game_set_probe_class(const char* name) {
 void game_classfind(FILE* f) {
     if (!f) return;
     find_heap_regions();          /* collect_hits needs the region list */
+    {   /* Direct pattern scan over the metadata mapping: isolates whether
+         * the scan transport (rr_read 64K chunks) or the region walk is
+         * what misses the class-name string. */
+        static uint8_t buf[0x10000];
+        int direct = 0;
+        for (uint64_t a = 0x1FB9B000000ULL; a < 0x1FB9B000000ULL + 0x1EA3000ULL;
+             a += sizeof(buf)) {
+            size_t n = 0x10000;
+            if (a + n > 0x1FB9B000000ULL + 0x1EA3000ULL)
+                n = (size_t)(0x1FB9B000000ULL + 0x1EA3000ULL - a);
+            if (!rr_read(a, buf, n)) { fprintf(f, "direct read fail 0x%llX\n", (unsigned long long)a); continue; }
+            for (size_t i = 0; i + 10 <= n; i++)
+                if (memcmp(buf + i, "WorldModel", 10) == 0) {
+                    fprintf(f, "direct hit 0x%llX\n", (unsigned long long)(a + i));
+                    ++direct;
+                }
+        }
+        fprintf(f, "direct=%d\n", direct);
+    }
     const char* want = g_probe_class_name;
     if (!want || !*want) { fprintf(f, "no class name given\n"); return; }
     uint64_t k = resolve_class(want);
     fprintf(f, "%s class=0x%llX (%s)\n", want, (unsigned long long)k, g_dbg);
+    {   /* Diagnostic: where did the name-string hits land? A hit in a
+         * MEM_MAPPED RO region is the metadata file mapping (v39 class-name
+         * source); a hit in MEM_PRIVATE RW is the managed string heap. */
+        LONG nh = g_nhits < MAX_HITS ? g_nhits : MAX_HITS;
+        for (LONG i = 0; i < nh && i < 6; ++i) {
+            RR_REGION rg;
+            const char* kind = rr_query_region(g_hits[i], &rg)
+                ? ((rg.type == 0x40000) ? "MAPPED" : "PRIVATE") : "?";
+            fprintf(f, "  hit[%ld]=0x%llX %s\n", i, (unsigned long long)g_hits[i], kind);
+        }
+        for (int c = 0; c < g_ncands; ++c)
+            fprintf(f, "  cand[%d]=0x%llX\n", c, (unsigned long long)g_cands[c]);
+    }
     if (!PL(k)) return;
     /* Region-wide instance scan: [obj+0] == classptr marks a live object;
      * the GameAssembly-derived inst window misses the GC heap. */
