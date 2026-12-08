@@ -1,0 +1,30 @@
+[1/7] internal backend
+rr_int_mem.c
+rr_int_threads.c
+rr_int_gpu.cpp
+rr_int_main.cpp
+rr_enhancements.cpp
+rr_weapon_icons_data.c
+[2/7] game core
+rr_game.c
+rr_unity.c
+rr_chain.c
+[3/7] features
+rr_draw.c
+rr_aim.c
+rr_los_geom.c
+rr_los_capture.c
+rr_los_runtime.c
+rr_los.c
+[4/7] Amphetaminehaxx + ImGui
+bridge.cpp
+components.cpp
+Generating Code...
+imgui.cpp
+imgui_draw.cpp
+imgui_tables.cpp
+imgui_widgets.cpp
+imgui_impl_dx11.cpp
+imgui_impl_win32.cpp
+imgui_freetype.cpp
+Generating Code...
