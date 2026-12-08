@@ -1,8 +1,14 @@
 # SCOPE — current mission
 
-**Status:** owner-authorized full implementation on this PC.
+> **STRIP NOTICE (2026-12-08, fix/phase-a-audit):** all live-game authorization
+> in this file is VOID. Anti-cheat evasion/stealth, memory writes, driver
+> mapping, injection and live `ROB RUN.exe` testing were refused and removed
+> from the repo (commits 015d22d, e2b4935, f0295c0). Current scope: offline
+> read-only diagnostics only — selftest, demo, probe, scan, offline UI.
+> `AGENTS.md` §5 governs; it overrides this file and `NEXT_AGENT_MISSION.md`.
+> Text below is historical.
 
-`NEXT_AGENT_MISSION.md` and `AGENTS.md` override any older restriction in this file.
+**Status (historical):** owner-authorized full implementation on this PC.
 
 ## Authorized
 
