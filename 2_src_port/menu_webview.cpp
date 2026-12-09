@@ -16,17 +16,21 @@
 #include <string>
 #include <cstdlib>
 #include <new>
+#include <memory>
+#include <vector>
+#include <climits>
+#include <cerrno>
 
 #include "menu_bridge.h"
 #include "rr_friends.h"
 #include "rr_paths.h"
 #include "app_resources.h"
-#include "wv2_cb.h"
 #include "rr_game.h"
 #include "rr_mem.h"
 #include "rr_clean.h"
 #include "rr_unity.h"
 #include "rr_auth.h"
+#include "menu_message_signing.h"
 
 /* Include the COM declarations before the WebView2 SDK header. */
 #include <objbase.h>
@@ -37,13 +41,27 @@
 #include "WebView2EnvironmentOptions.h"
 #include <wrl/client.h>
 #include "wv2_cb_impl.h"
+#include "menu_origin.h"
+#include <wrl/event.h>
+#include <shellapi.h>
 #pragma comment(lib, "WebView2Loader.dll.lib")
+#pragma comment(lib, "shell32.lib")
+#define NEXUS_TRUSTED_SOURCE_GUARD 1
 
 /* Menu window state. */
 static HWND              g_hwnd   = NULL;
 static ICoreWebView2Environment*         g_env  = nullptr;
 static ICoreWebView2*                   g_wv   = nullptr;
 static ICoreWebView2Controller*          g_ctl  = nullptr;
+static std::wstring g_trusted_source;
+
+static bool trusted_webview_source() {
+    if (!g_wv) return false;
+    LPWSTR source = nullptr;
+    HRESULT hr = g_wv->get_Source(&source);
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owned(source, &CoTaskMemFree);
+    return SUCCEEDED(hr) && nx_same_document(source, g_trusted_source);
+}
 
 static HANDLE  g_thread     = NULL;
 static DWORD   g_thread_id  = 0;
@@ -57,12 +75,20 @@ static char g_hwid_hint[32];
 static bool    g_dragging   = false;
 static bool    g_page_ready = false;
 static HRESULT g_start_error = S_OK;
+static DWORD   g_page_started = 0;
+static DWORD   g_menu_started = 0;
 /* Browser-process recovery. ProcessFailed fires when the msedgewebview2 tree
  * dies; a Reload on a dead controller does nothing, so the host rebuilds the
  * environment/controller on the menu thread instead.
  */
 static volatile LONG g_recover;
 static wchar_t g_data_dir[MAX_PATH];
+/* Owned by the menu STA; never reset across window/thread reopen cycles. */
+static UINT64 g_browser_generation;
+static bool browser_request_current(UINT64 generation, HWND owner) {
+    return generation == g_browser_generation && owner && owner == g_hwnd &&
+           !InterlockedCompareExchange(&g_quit, 0, 0);
+}
 static void recover_browser(void);
 static HWND    g_prev_fg = NULL;
 static POINT   g_drag_origin= {0,0};   /* Window position at the start of a drag. */
@@ -77,8 +103,9 @@ static void menu_log(const char* stage, HRESULT hr) {
     char lpath[MAX_PATH];
     rr_log_path("wv2_error.log", lpath, sizeof lpath);
     if (FILE* f = fopen(lpath, "a")) {
-        fprintf(f, "%lu Port menu: %s (0x%08lX)\n",
-                GetTickCount(), stage, static_cast<unsigned long>(hr));
+        DWORD now = GetTickCount();
+        fprintf(f, "%lu Port menu: %s (0x%08lX) elapsed_ms=%lu\n",
+                now, stage, static_cast<unsigned long>(hr), now - g_menu_started);
         fclose(f);
     }
 }
@@ -89,7 +116,17 @@ static void menu_failed(const char* stage, HRESULT hr) {
     InvalidateRect(g_hwnd, NULL, TRUE);
 }
 
+static void menu_loading(const char* stage) {
+    g_page_ready = false;
+    g_start_error = S_OK;
+    g_page_started = GetTickCount();
+    menu_log(stage, S_OK);
+    if (g_hwnd) InvalidateRect(g_hwnd, NULL, TRUE);
+}
+
 static HRESULT navigate_menu(ICoreWebView2* webview) {
+    g_trusted_source.clear();
+    menu_loading(g_login_mode ? "navigate login page" : "navigate settings page");
     HMODULE module = GetModuleHandleW(NULL);
     /* UI-02 stage 1: the V2 skin is the default page. The original page stays
      * compiled in and can be selected with [ui] menu_v2=0 in <home>\Nexus.ini,
@@ -111,29 +148,35 @@ static HRESULT navigate_menu(ICoreWebView2* webview) {
     if (!bytes || size <= 0) return E_FAIL;
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, size, NULL, 0);
     if (!count) return E_FAIL;
-    std::wstring html((size_t)count, L'\0');
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, size, &html[0], count))
-        return E_FAIL;
-
-    /* NavigateToString leaves the document on about:blank, which has no origin.
-     * WebMessageReceived then never fires and every control is inert. Write the
-     * page next to the binary and navigate to it: file:// gives a real origin.
-     */
+    /* The bridge accepts only the selected local resource document. */
     wchar_t dir[MAX_PATH], path[MAX_PATH];
-    GetModuleFileNameW(NULL, dir, _countof(dir));
+    DWORD path_length = GetModuleFileNameW(NULL, dir, _countof(dir));
+    if (!path_length || path_length >= _countof(dir)) return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
     wchar_t* slash = wcsrchr(dir, L'\\');
-    if (slash) *slash = 0;
-    _snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\\%s", dir, g_login_mode ? L"NxLogin.html" : L"NxMenu.html");
-
+    if (!slash) return E_FAIL;
+    *slash = 0;
+    if (_snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\\%s", dir,
+                    g_login_mode ? L"NxLogin.html" : L"NxMenu.html") < 0)
+        return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
     FILE* f = _wfopen(path, L"wb");
-    if (f) {
-        fwrite(bytes, 1, (size_t)size, f);
-        fclose(f);
-        std::wstring url = std::wstring(L"file:///") + path;
-        for (size_t i = 8; i < url.size(); ++i) if (url[i] == L'\\') url[i] = L'/';
-        return webview->Navigate(url.c_str());
+    if (!f) {
+        unsigned long failure = 0;
+        if (_get_doserrno(&failure) || !failure) failure = ERROR_OPEN_FAILED;
+        return HRESULT_FROM_WIN32(failure);
     }
-    return webview->NavigateToString(html.c_str());
+    bool written = fwrite(bytes, 1, (size_t)size, f) == (size_t)size;
+    int close_result = fclose(f);
+    if (!written || close_result) return HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+    wchar_t url[3 * MAX_PATH]{};
+    DWORD url_length = _countof(url);
+    HRESULT hr = UrlCreateFromPathW(path, url, &url_length, 0);
+    if (FAILED(hr)) return hr;
+    std::wstring validated;
+    if (!nx_document_uri(url, validated)) return E_INVALIDARG;
+    g_trusted_source = url;
+    hr = webview->Navigate(g_trusted_source.c_str());
+    if (FAILED(hr)) g_trusted_source.clear();
+    return hr;
 }
 
 /* JSON serialization helpers. */
@@ -144,10 +187,8 @@ static void jcat_int(std::string& s, const char* k, long long v, bool first=fals
  * only free text in the payload: one quote in it made every state frame
  * unparseable, which the page reports as "Bad state payload".
  */
-static void jcat_str(std::string& s, const char* k, const char* v) {
-    s += ",\"";
-    s += k;
-    s += "\":\"";
+static void jcat_value(std::string& s, const char* v) {
+    s += "\"";
     for (const char* p = v ? v : ""; *p; ++p) {
         unsigned char c = (unsigned char)*p;
         switch (c) {
@@ -162,6 +203,13 @@ static void jcat_str(std::string& s, const char* k, const char* v) {
         }
     }
     s += "\"";
+}
+
+static void jcat_str(std::string& s, const char* k, const char* v) {
+    s += ",\"";
+    s += k;
+    s += "\":";
+    jcat_value(s, v);
 }
 
 static std::string build_state_json(BR_Config* b) {
@@ -200,7 +248,7 @@ static std::string build_telem_json(BR_Config* b) {
     s += ",\"roster\":[";
     {
         RR_PLAYER snap[RR_TELEM_ROSTER_MAX];
-        int n = game_snapshot(snap, RR_TELEM_ROSTER_MAX, nullptr);
+        int n = rr_players_published(snap, RR_TELEM_ROSTER_MAX);
         int written = 0;
         for (int i = 0; i < n && written < RR_TELEM_ROSTER_MAX; ++i) {
             const RR_PLAYER* p = &snap[i];
@@ -229,9 +277,28 @@ static std::string build_telem_json(BR_Config* b) {
     return s;
 }
 
+/* WebView message encoding. */
+static bool wide_message(const std::string& value, std::wstring& result) {
+    if (value.empty()) { result.clear(); return true; }
+    if (value.size() > INT_MAX) {
+        SetLastError(ERROR_BUFFER_OVERFLOW);
+        return false;
+    }
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                   value.data(), (int)value.size(), nullptr, 0);
+    if (!size) return false;
+    result.resize((size_t)size);
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                              value.data(), (int)value.size(), &result[0], size) != 0;
+}
+
 static void wv_send(const std::string& msg){
-    if(!g_wv) return;
-    std::wstring w(msg.begin(), msg.end());
+    if (!g_wv || !trusted_webview_source()) return;
+
+    /* Sign message with HMAC-SHA256 (Phase 1A integration) */
+    size_t env_len = 0;
+    char* envelope = sign_message(msg.c_str(), &env_len);
+
     /* APP-012: no receiver can verify this envelope - the document cannot
      * hold the HMAC key, and inbound commands must stay raw because the
      * page originates them. A signing failure therefore only downgrades the
@@ -244,22 +311,32 @@ static void wv_send(const std::string& msg){
         menu_log("menu message signing failed; sending unsigned", S_OK);
     }
 
+    /* Own the signer's reusable buffer before calling COM, which may pump
      * callbacks. */
+    std::string payload = envelope && env_len ? std::string(envelope, env_len) : msg;
+    std::wstring w;
+    if (!wide_message(payload, w)) {
+        menu_log("decode outbound menu message", HRESULT_FROM_WIN32(GetLastError()));
+        return;
+    }
+
     HRESULT hr = g_wv->PostWebMessageAsString(w.c_str());
     if (SUCCEEDED(hr)) return;
+
     /* Web messages can be refused (they need IsWebMessageEnabled and a loaded
      * document). Script execution is the fallback and reaches the same handler.
      */
     static int logged;
     if (logged < 4) { logged++; menu_log("web message failed, using script", hr); }
+
     std::string js = "window.__nxRx && window.__nxRx(";
-    js += "\"";
-    for (char c : msg) {
-        if (c == '"' || c == '\\') js += '\\';
-        js += c;
+    jcat_value(js, payload.c_str());
+    js += ");";
+    std::wstring wjs;
+    if (!wide_message(js, wjs)) {
+        menu_log("decode menu script fallback", HRESULT_FROM_WIN32(GetLastError()));
+        return;
     }
-    js += "\");";
-    std::wstring wjs(js.begin(), js.end());
     g_wv->ExecuteScript(wjs.c_str(), nullptr);
 }
 
@@ -282,7 +359,55 @@ static void wv_nudge(const char* why) {
 /* Public post for other modules: the overlay's hotkey layer uses it to drive
  * UI-only state (the player list window) without owning the WebView.
  */
-void br_menu_post(const char* msg) { if (msg && *msg) wv_send(msg); }
+static SRWLOCK g_posts_lock = SRWLOCK_INIT;
+static std::vector<std::string>* g_posts = nullptr;
+static DWORD g_posts_owner = 0;
+
+static void open_menu_posts() {
+    auto* fresh = new (std::nothrow) std::vector<std::string>;
+    if (!fresh) {
+        OutputDebugStringA("Nexus could not allocate the menu message queue\n");
+        return;
+    }
+    AcquireSRWLockExclusive(&g_posts_lock);
+    auto* previous = g_posts;
+    g_posts = fresh;
+    g_posts_owner = GetCurrentThreadId();
+    ReleaseSRWLockExclusive(&g_posts_lock);
+    delete previous;
+}
+
+static void close_menu_posts() {
+    AcquireSRWLockExclusive(&g_posts_lock);
+    auto* previous = g_posts;
+    g_posts = nullptr;
+    g_posts_owner = 0;
+    ReleaseSRWLockExclusive(&g_posts_lock);
+    delete previous;
+}
+
+static void drain_menu_posts() {
+    std::vector<std::string> pending;
+    AcquireSRWLockExclusive(&g_posts_lock);
+    if (g_posts) pending.swap(*g_posts);
+    ReleaseSRWLockExclusive(&g_posts_lock);
+    for (const auto& message : pending) wv_send(message);
+}
+
+void br_menu_post(const char* msg) {
+    if (!msg || !*msg) return;
+    AcquireSRWLockExclusive(&g_posts_lock);
+    if (g_posts) {
+        try {
+            bool wake = g_posts->empty();
+            g_posts->emplace_back(msg);
+            if (wake) PostThreadMessageW(g_posts_owner, WM_NULL, 0, 0);
+        } catch (const std::bad_alloc&) {
+            OutputDebugStringA("Nexus could not copy a menu message\n");
+        }
+    }
+    ReleaseSRWLockExclusive(&g_posts_lock);
+}
 
 /* Integer setting fields are resolved by name through the shared schema. */
 /* Low-level mouse hook. WebView2's render child swallows button-down and the
@@ -375,13 +500,25 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
 {
     (void)sender;(void)ctx;
     if(!args) return S_OK;
+    LPWSTR source = nullptr;
+    HRESULT source_result = args->get_Source(&source);
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> message_source(source, &CoTaskMemFree);
+    if (FAILED(source_result) || !nx_same_document(source, g_trusted_source)) return S_OK;
     LPWSTR w = nullptr;
     if(FAILED(args->TryGetWebMessageAsString(&w)) || !w) return S_OK;
-    std::string msg;
-    for(const wchar_t* p=w; *p; ++p){
-        if(*p<128) msg+=(char)*p;
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> message_text(w, &CoTaskMemFree);
+    int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, NULL, 0, NULL, NULL);
+    if (!bytes) {
+        menu_log("decode menu message as UTF-8", HRESULT_FROM_WIN32(GetLastError()));
+        return S_OK;
     }
-    CoTaskMemFree(w);
+    std::string msg((size_t)bytes, '\0');
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, &msg[0], bytes, NULL, NULL)) {
+        menu_log("decode menu message as UTF-8", HRESULT_FROM_WIN32(GetLastError()));
+        return S_OK;
+    }
+    message_text.reset();
+    msg.resize((size_t)bytes - 1);
     BR_Config* b = br_get();
 
     /* Split the message at the first colon into command and body. */
@@ -464,8 +601,7 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
                 HANDLE h = CreateThread(NULL, 0, [](LPVOID) -> DWORD {
                     int ok = br_config_save();
                     const char* msg = ok ? "toast:ok|Settings saved" : "toast:err|Could not save CoreRR.cfg";
-                    if (char* dup = _strdup(msg))
-                        PostMessageW(g_hwnd, WM_APP + 8, 0, (LPARAM)dup);
+                    br_menu_post(msg);
                     InterlockedExchange(&saving, 0);
                     return 0;
                 }, NULL, 0, NULL);
@@ -484,37 +620,31 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
         }
     }
     else if (cmd == "clean") {
-        /* Runs a few seconds (DHCP renew); the work happens on a thread so the
-         * menu keeps painting, and the report comes back as a toast line.
-         */
-        static volatile LONG running;
-        if (InterlockedCompareExchange(&running, 1, 0) == 0) {
-            static char mask[64];
-            memset(mask, 0, sizeof mask);
-            strncpy_s(mask, sizeof(mask) - 1, body.c_str(), _TRUNCATE);
-            wv_send("toast:info|Cleaning environment...");
-            HANDLE h = CreateThread(NULL, 0, [](LPVOID arg) -> DWORD {
-                static char report[6000];
-                rr_clean_run((const char*)arg, report, sizeof(report));
-                char first[200];
-                size_t i = 0;
-                while (report[i] && report[i] != '\n' && i + 1 < sizeof(first)) {
-                    first[i] = report[i];
-                    ++i;
-                }
-                first[i] = 0;
-                if (char* dup = _strdup(report))
-                    PostMessageW(g_hwnd, WM_APP + 7, 0, (LPARAM)dup);
-                std::string tmsg = std::string("toast:ok|") + first;
-                if (char* tdup = _strdup(tmsg.c_str()))
-                    PostMessageW(g_hwnd, WM_APP + 8, 0, (LPARAM)tdup);
-                InterlockedExchange(&running, 0);
+        /* Run off the UI thread: the cleaner closes the game and Steam, deletes
+         * locked caches and schedules a reboot. The report is posted back to the
+         * Environment tab when every step has finished. */
+        static volatile LONG cleaning = 0;
+        if (InterlockedCompareExchange(&cleaning, 1, 0) == 0) {
+            std::string* mask = new std::string(body.empty() ? "auto" : body);
+            HANDLE h = CreateThread(NULL, 0, [](LPVOID pv) -> DWORD {
+                std::string* m = (std::string*)pv;
+                char report[65536] = {0};
+                rr_clean_run(m->c_str(), report, sizeof report);
+                std::string msg = "clean:";
+                msg += report[0] ? report : "clean finished";
+                br_menu_post(msg.c_str());
+                delete m;
+                InterlockedExchange(&cleaning, 0);
                 return 0;
             }, mask, 0, NULL);
             if (h) CloseHandle(h);
-            else InterlockedExchange(&running, 0);
+            else {
+                delete mask;
+                InterlockedExchange(&cleaning, 0);
+                br_menu_post("clean:cleaner could not start");
+            }
         } else {
-            wv_send("toast:warn|Clean already running");
+            br_menu_post("clean:cleaner is already running");
         }
     }
     else if(cmd=="drag"){
@@ -557,6 +687,11 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
         if (!g_page_ready) menu_log("embedded menu ready", S_OK);
         g_page_ready = true;
         g_start_error = S_OK;
+        /* A page may finish after a timeout hid its controller. Restore the
+         * surface only while the user has the host window open. */
+        if (g_ctl && IsWindowVisible(g_hwnd) && InterlockedCompareExchange(&g_visible, 0, 0))
+            g_ctl->put_IsVisible(TRUE);
+        InvalidateRect(g_hwnd, NULL, TRUE);
         if (!g_mouse_hook) {
             g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(NULL), 0);
             if (g_login_mode) g_login_key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, login_key_proc, GetModuleHandleW(NULL), 0);
@@ -564,21 +699,8 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
         }
         wv_send("state:" + build_state_json(b));
         wv_send("telem:" + build_telem_json(b));
-        /* The page has finished loading; remove the temporary copy from disk so
-         * nothing readable sits next to the overlay. navigate_menu() rewrites it
-         * on a browser recovery, so this does not break the reload path.
-         */
-        wchar_t self[MAX_PATH];
-        if (GetModuleFileNameW(nullptr, self, _countof(self))) {
-            wchar_t* slash = wcsrchr(self, L'\\');
-            if (slash) {
-                *slash = 0;
-                _snwprintf_s(self, _countof(self), _TRUNCATE, L"%s\\%s", self,
-                             g_login_mode ? L"NxLogin.html" : L"NxMenu.html");
-                SetFileAttributesW(self, FILE_ATTRIBUTE_NORMAL);
-                DeleteFileW(self);
-            }
-        }
+        /* Reload and renderer recovery navigate to this file again. Keep the
+         * generated page available while the browser can still reference it. */
     }
     return S_OK;
 }
@@ -588,6 +710,29 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
 /* Window messages and dragging. */
 static LRESULT WINAPI wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l){
     switch(m){
+    case WM_SIZE:
+        if (g_ctl) {
+            RECT bounds;
+            GetClientRect(h, &bounds);
+            g_ctl->put_Bounds(bounds);
+        }
+        return 0;
+    case WM_MOVE:
+        if (g_ctl) g_ctl->NotifyParentWindowPositionChanged();
+        break;
+    case WM_DPICHANGED: {
+        const RECT* suggested = reinterpret_cast<const RECT*>(l);
+        SetWindowPos(h, NULL, suggested->left, suggested->top,
+                     suggested->right - suggested->left, suggested->bottom - suggested->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (w == VK_F5 && FAILED(g_start_error)) {
+            recover_browser();
+            return 0;
+        }
+        break;
     case WM_DESTROY: PostQuitMessage(0); break;
     /* Browser tree died: rebuild environment -> controller -> page. */
     case WM_APP + 9:
@@ -596,23 +741,7 @@ static LRESULT WINAPI wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l){
             recover_browser();
         }
         return 0;
-    /* Claim the activation, otherwise the first click only activates the window
-     * and the page never sees a button-down.
-     */
-    case WM_APP + 7: {
-        char* text = (char*)l;
-        wv_send(std::string("clean:") + text);
-        free(text);
-        return 0;
-    }
-    case WM_APP + 8: {
-        char* text = (char*)l;
-        if (text) {
-            wv_send(text);
-            free(text);
-        }
-        return 0;
-    }
+    /* WM_APP+7/+8 (clean report/toast relay) removed with rr_clean. */
     case WM_MOUSEACTIVATE: return MA_ACTIVATE;
     /* Poll the physical button instead of trusting delivery.
      *
@@ -672,9 +801,10 @@ static LRESULT WINAPI wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l){
             SetTextColor(dc, RGB(0xEE, 0xF5, 0xEF));
             SetBkMode(dc, TRANSPARENT);
             const wchar_t* text = FAILED(g_start_error)
-                ? L"Nexus could not open WebView2. See wv2_error.log."
+                ? L"Nexus could not load the menu.\nPress F5 to retry. Details in wv2_error.log."
                 : L"Loading Nexus...";
-            DrawTextW(dc, text, -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+            rect.top += ((rect.bottom - rect.top) > 60) ? ((rect.bottom - rect.top) - 60) / 2 : 0;
+            DrawTextW(dc, text, -1, &rect, DT_CENTER | DT_WORDBREAK);
         }
         EndPaint(h, &paint);
         return 0;
@@ -747,7 +877,56 @@ static void install_view_subclass(void) {
 }
 
 
-static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller) {
+static HRESULT install_browser_policy(ICoreWebView2* view, UINT64 generation, HWND owner) {
+    auto navigation = Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
+        [generation, owner](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            if (!args) return E_POINTER;
+            LPWSTR uri = nullptr;
+            HRESULT hr = args->get_Uri(&uri);
+            std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owned(uri, &CoTaskMemFree);
+            bool allowed = browser_request_current(generation, owner) && sender == g_wv &&
+                           SUCCEEDED(hr) && nx_same_document(uri, g_trusted_source);
+            if (!allowed) return args->put_Cancel(TRUE);
+            return S_OK;
+        });
+    EventRegistrationToken token{};
+    HRESULT hr = view->add_NavigationStarting(navigation.Get(), &token);
+    if (FAILED(hr)) return hr;
+    auto frame = Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
+        [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            return args ? args->put_Cancel(TRUE) : E_POINTER;
+        });
+    hr = view->add_FrameNavigationStarting(frame.Get(), &token);
+    if (FAILED(hr)) return hr;
+    auto popup = Microsoft::WRL::Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+        [generation, owner](ICoreWebView2* sender, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+            if (!args) return E_POINTER;
+            HRESULT hr = args->put_Handled(TRUE);
+            if (FAILED(hr)) return hr;
+            LPWSTR uri = nullptr;
+            hr = args->get_Uri(&uri);
+            std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owned(uri, &CoTaskMemFree);
+            if (browser_request_current(generation, owner) && sender == g_wv &&
+                trusted_webview_source() && SUCCEEDED(hr) && nx_external_menu_link(uri)) {
+                // Existing product links open outside the native bridge.
+                auto result = (INT_PTR)ShellExecuteW(owner, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL);
+                if (result <= 32) menu_log("open external product link", E_FAIL);
+            }
+            return S_OK;
+        });
+    hr = view->add_NewWindowRequested(popup.Get(), &token);
+    if (FAILED(hr)) return hr;
+    Microsoft::WRL::ComPtr<ICoreWebView2Settings> settings;
+    hr = view->get_Settings(&settings);
+    if (FAILED(hr) || !settings) return FAILED(hr) ? hr : E_FAIL;
+    hr = settings->put_AreHostObjectsAllowed(FALSE);
+    if (SUCCEEDED(hr)) hr = settings->put_AreDefaultScriptDialogsEnabled(FALSE);
+    return hr;
+}
+
+static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller,
+                                UINT64 generation, HWND owner) {
+    menu_log("browser controller completed", hr);
     if (FAILED(hr) || !controller) {
         menu_failed("create browser controller", hr);
         return S_OK;
@@ -766,7 +945,14 @@ static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller)
     install_view_subclass();
     hr = g_ctl->get_CoreWebView2(&g_wv);
     if (SUCCEEDED(hr) && g_wv) {
-        auto handler = MakeMsgCb([](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) {
+        hr = install_browser_policy(g_wv, generation, owner);
+        if (FAILED(hr)) {
+            g_ctl->put_IsVisible(FALSE);
+            menu_failed("install browser security policy", hr);
+            return S_OK;
+        }
+        auto handler = MakeMsgCb([generation, owner](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) {
+            if (!browser_request_current(generation, owner) || sender != g_wv) return S_OK;
             return msg_cb(sender, args, nullptr);
         });
         EventRegistrationToken token{};
@@ -775,8 +961,9 @@ static HRESULT controller_ready(HRESULT hr, ICoreWebView2Controller* controller)
          * the page instead of waiting for the user to notice.
          */
         {
-            auto failed = MakeFailCb([](ICoreWebView2* sender,
+            auto failed = MakeFailCb([generation, owner](ICoreWebView2* sender,
                                        ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
+                if (!browser_request_current(generation, owner) || sender != g_wv) return S_OK;
                 COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
                 if (args) args->get_ProcessFailedKind(&kind);
                 if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
@@ -821,18 +1008,31 @@ static void browser_start_failed(HRESULT hr, bool allow_retry) {
 }
 
 static void start_webview(const wchar_t* data_dir, bool allow_retry) {
-    if (data_dir) wcsncpy_s(g_data_dir, MAX_PATH, data_dir, _TRUNCATE);
-    auto handler = MakeEnvCb([allow_retry](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+    g_trusted_source.clear();
+    const UINT64 generation = ++g_browser_generation;
+    const HWND owner = g_hwnd;
+    menu_loading("request browser environment");
+    if (data_dir && data_dir != g_data_dir) wcsncpy_s(g_data_dir, MAX_PATH, data_dir, _TRUNCATE);
+    auto handler = MakeEnvCb([allow_retry, generation, owner](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+        if (!browser_request_current(generation, owner)) return S_OK;
+        menu_log("browser environment completed", hr);
         if (FAILED(hr) || !env) {
             browser_start_failed(FAILED(hr) ? hr : E_FAIL, allow_retry);
             return S_OK;
         }
         g_env = env;
         g_env->AddRef();
-        auto controller = MakeCtlCb(controller_ready);
-        hr = env->CreateCoreWebView2Controller(g_hwnd, controller);
+        auto controller = MakeCtlCb([generation, owner](HRESULT result, ICoreWebView2Controller* value) -> HRESULT {
+            if (!browser_request_current(generation, owner)) {
+                if (value) value->Close();
+                return S_OK;
+            }
+            return controller_ready(result, value, generation, owner);
+        });
+        hr = env->CreateCoreWebView2Controller(owner, controller);
         controller->Release();
-        if (FAILED(hr)) menu_failed("request browser controller", hr);
+        if (FAILED(hr) && browser_request_current(generation, owner))
+            menu_failed("request browser controller", hr);
         return S_OK;
     });
     /* Pin the device scale factor to 1. Without it the browser renders at the
@@ -860,7 +1060,8 @@ static void start_webview(const wchar_t* data_dir, bool allow_retry) {
         nullptr, data_dir, options.Get(), handler);
 
     handler->Release();
-    if (FAILED(hr)) browser_start_failed(hr, allow_retry);
+    if (FAILED(hr) && browser_request_current(generation, owner))
+        browser_start_failed(hr, allow_retry);
 }
 
 /* Runs on the menu thread. The old controller/webview belong to a dead browser
@@ -869,7 +1070,8 @@ static void start_webview(const wchar_t* data_dir, bool allow_retry) {
  */
 static void recover_browser(void) {
     menu_log("recovering browser", S_OK);
-    if (g_ctl) { g_ctl->Release(); g_ctl = nullptr; }
+    ++g_browser_generation;
+    if (g_ctl) { g_ctl->Close(); g_ctl->Release(); g_ctl = nullptr; }
     if (g_wv) { g_wv->Release(); g_wv = nullptr; }
     if (g_env) { g_env->Release(); g_env = nullptr; }
     g_page_ready = false;
@@ -880,10 +1082,18 @@ static void recover_browser(void) {
 
 /* Menu window thread. */
 static DWORD WINAPI menu_thread(LPVOID){
+    g_menu_started = GetTickCount();
+    menu_loading("menu thread started");
+    g_view_hooked = false;
+    g_dragging = false;
+    InterlockedExchange(&g_recover, 0);
     /* Initialize COM on this thread before creating WebView2. A failed COM
      * initialization can leave the host window visible with no rendered page.
      */
     HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+
+    /* Initialize message signing on menu startup (Phase 1A) */
+    msg_signing_init();
     if (FAILED(com)) { menu_log("initialize COM", com); return 1; }
     WNDCLASSEXW wc={0};
     wc.cbSize=sizeof(wc); wc.style=CS_CLASSDC;
@@ -974,10 +1184,11 @@ static DWORD WINAPI menu_thread(LPVOID){
 
     BR_Config* b = br_get();
     DWORD last_telem=0;
-    DWORD shown_at = 0;
+    open_menu_posts();
 
     MSG msg; ZeroMemory(&msg,sizeof(msg));
-    while(msg.message!=WM_QUIT && !g_quit){
+    while(msg.message!=WM_QUIT && !InterlockedCompareExchange(&g_quit, 0, 0)){
+        if (g_wv && g_page_ready) drain_menu_posts();
         if(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)){
             TranslateMessage(&msg); DispatchMessageW(&msg); continue;
         }
@@ -1061,7 +1272,6 @@ static DWORD WINAPI menu_thread(LPVOID){
         }
         if (!IsWindowVisible(g_hwnd)) {
             menu_log(g_login_mode ? "show login" : "show menu", S_OK);
-            shown_at = GetTickCount();
             g_prev_fg = GetForegroundWindow();
             SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
@@ -1086,11 +1296,11 @@ static DWORD WINAPI menu_thread(LPVOID){
 
         DWORD now=GetTickCount();
         { static DWORD try_at; if (!g_view_hooked && now - try_at > 120) { try_at = now; install_view_subclass(); } }
-        if (!g_page_ready && SUCCEEDED(g_start_error) && now - shown_at > 15000) {
+        if (!g_page_ready && SUCCEEDED(g_start_error) && now - g_page_started > 15000) {
             if (g_ctl) g_ctl->put_IsVisible(FALSE);
             menu_failed("wait for embedded menu", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         }
-        if(g_wv && now-last_telem>500){
+        if(g_wv && now-last_telem>1000){
             last_telem=now;
             {
                 /* telem-spy: one sample proves the roster is populated. */
@@ -1137,70 +1347,104 @@ static DWORD WINAPI menu_thread(LPVOID){
         MsgWaitForMultipleObjectsEx(0, NULL, 15, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 
+    ++g_browser_generation;
+    g_trusted_source.clear();
+    close_menu_posts();
+    if (g_mouse_hook) { UnhookWindowsHookEx(g_mouse_hook); g_mouse_hook = NULL; }
+    if (g_login_key_hook) { UnhookWindowsHookEx(g_login_key_hook); g_login_key_hook = NULL; }
     if(g_ctl){ g_ctl->Close(); g_ctl->Release(); g_ctl=nullptr; }
     if(g_wv){ g_wv->Release(); g_wv=nullptr; }
     if(g_env){ g_env->Release(); g_env=nullptr; }
     DestroyWindow(g_hwnd);
     g_hwnd = NULL;
     UnregisterClassW(L"NxMenuWnd",GetModuleHandleW(NULL));
+
+    /* Shutdown message signing on menu close (Phase 1A) */
+    msg_signing_shutdown();
     CoUninitialize();
     return 0;
 }
 
 /* Public menu bridge. */
 static BR_Config g_br_inst;
-static volatile LONG g_br_inited = 0;
+static INIT_ONCE g_br_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK initialize_bridge(PINIT_ONCE, PVOID, PVOID*) {
+    ZeroMemory(&g_br_inst,sizeof(g_br_inst));
+    g_br_inst.magic=BR_MAGIC; g_br_inst.version=BR_VERSION;
+#define BR_DEFAULT(field, initial, minimum, maximum) g_br_inst.field = initial;
+    BR_SETTINGS(BR_DEFAULT)
+#undef BR_DEFAULT
+    g_br_inst.menu_open = 1;
+    static const unsigned char pal[BR_COLOR_COUNT][3] = {
+        { 96,176,255},{255, 86, 86},{ 86,160,255},{110,255,175},
+        {255,213,102},{160,166,175},{255,255,255},{214,226,240},
+        {178,192,208},{160,190,255},{190,170,255},{255,209,102},
+        {205,214,224},{186,134,255},{197,167,255},
+        {110,230,140},{255,196, 84},{255, 96, 96},
+        {255, 86, 86},{120,255,140},{220,232,255},
+    };
+    for(int i=0;i<BR_COLOR_COUNT;i++){
+        g_br_inst.color[i].rgb[0]=pal[i][0];
+        g_br_inst.color[i].rgb[1]=pal[i][1];
+        g_br_inst.color[i].rgb[2]=pal[i][2];
+    }
+    return TRUE;
+}
 
 BR_Config* br_get(void){
-    if(InterlockedCompareExchange(&g_br_inited,1,0)==0){
-        ZeroMemory(&g_br_inst,sizeof(g_br_inst));
-        g_br_inst.magic=BR_MAGIC; g_br_inst.version=BR_VERSION;
-#define BR_DEFAULT(field, initial, minimum, maximum) g_br_inst.field = initial;
-        BR_SETTINGS(BR_DEFAULT)
-#undef BR_DEFAULT
-        g_br_inst.menu_open = 1;
-        static const unsigned char pal[BR_COLOR_COUNT][3] = {
-            { 86,168,255},{255, 86, 86},{120,255,140},{ 86,255,246},
-            {158,158,158},{255,255,255},{255,255,255},{255,255,255},
-            {255,255,255},{255,255,255},{255,255,255},{120,255,140},
-            {255,176, 66},{139, 92,246},{220,220,220},
-            {110,230,140},{255,196, 84},{255, 96, 96},
-            {255, 86, 86},{120,255,140},{150,150,150},
-        };
-        for(int i=0;i<BR_COLOR_COUNT;i++){
-            g_br_inst.color[i].rgb[0]=pal[i][0];
-            g_br_inst.color[i].rgb[1]=pal[i][1];
-            g_br_inst.color[i].rgb[2]=pal[i][2];
-        }
-    }
+    InitOnceExecuteOnce(&g_br_once, initialize_bridge, nullptr, nullptr);
     return &g_br_inst;
 }
 
-int br_start_login(void){
-    if (g_thread) return 0;
-    g_login_mode = 1;
+/* Menu thread lifecycle. */
+static SRWLOCK g_menu_lifecycle_lock = SRWLOCK_INIT;
+
+static int start_menu_thread(int login_mode) {
+    AcquireSRWLockExclusive(&g_menu_lifecycle_lock);
+    if (g_thread) {
+        DWORD state = WaitForSingleObject(g_thread, 0);
+        if (state != WAIT_OBJECT_0) {
+            int result = state == WAIT_TIMEOUT && !InterlockedCompareExchange(&g_quit, 0, 0) ? 0 : 1;
+            if (result) menu_log("menu restart refused while thread is stopping",
+                                 HRESULT_FROM_WIN32(state == WAIT_FAILED ? GetLastError() : ERROR_BUSY));
+            ReleaseSRWLockExclusive(&g_menu_lifecycle_lock);
+            return result;
+        }
+        CloseHandle(g_thread);
+        g_thread = NULL;
+        g_thread_id = 0;
+    }
+    g_login_mode = login_mode;
     g_login_done = 0;
-    rr_auth_hwid(g_hwid_hint, sizeof g_hwid_hint);
-    g_quit = 0;
+    if (login_mode) rr_auth_hwid(g_hwid_hint, sizeof g_hwid_hint);
+    InterlockedExchange(&g_quit, 0);
     g_thread = CreateThread(NULL, 8u*1024u*1024u, menu_thread, NULL, 0, &g_thread_id);
-    return g_thread ? 0 : 1;
+    int result = g_thread ? 0 : 1;
+    if (result) menu_log("create menu thread", HRESULT_FROM_WIN32(GetLastError()));
+    ReleaseSRWLockExclusive(&g_menu_lifecycle_lock);
+    return result;
 }
 
-int br_start_menu(void){
-    if(g_thread) return 0;
-    g_login_mode = 0;
-    g_quit=0;
-    g_thread=CreateThread(NULL,8u*1024u*1024u,menu_thread,NULL,0,&g_thread_id);
-    return g_thread?0:1;
-}
+int br_start_login(void) { return start_menu_thread(1); }
+int br_start_menu(void) { return start_menu_thread(0); }
+
 void br_stop_menu(void){
-    if(!g_thread) return;
-    g_quit=1;
-    if (g_mouse_hook) { UnhookWindowsHookEx(g_mouse_hook); g_mouse_hook = NULL; }
-    if (g_login_key_hook) { UnhookWindowsHookEx(g_login_key_hook); g_login_key_hook = NULL; }
-    if(g_hwnd) PostMessageW(g_hwnd,WM_NULL,0,0);
-    WaitForSingleObject(g_thread,3000);
-    CloseHandle(g_thread); g_thread=NULL;
+    AcquireSRWLockExclusive(&g_menu_lifecycle_lock);
+    if (g_thread) {
+        InterlockedExchange(&g_quit, 1);
+        PostThreadMessageW(g_thread_id, WM_NULL, 0, 0);
+        DWORD state = WaitForSingleObject(g_thread, 3000);
+        if (state == WAIT_OBJECT_0) {
+            CloseHandle(g_thread);
+            g_thread = NULL;
+            g_thread_id = 0;
+        } else {
+            menu_log("menu thread shutdown pending",
+                     HRESULT_FROM_WIN32(state == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError()));
+        }
+    }
+    ReleaseSRWLockExclusive(&g_menu_lifecycle_lock);
 }
 void br_request_toggle(void){
     br_set_menu_visible(!InterlockedCompareExchange(&g_visible, 0, 0));
