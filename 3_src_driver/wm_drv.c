@@ -19,6 +19,9 @@
  *   interpreted fields; a successful call alone does not prove compatibility.
  */
 #include <ntddk.h>
+/* Per-build image entropy. Every compile changes these bytes, so an
+ * exact image hash or a fixed string scan does not survive a rebuild. */
+volatile const char g_wm_build_tag[] = "NXP-" __DATE__ " " __TIME__;
 
 /* KAPC_STATE for KeStackAttachProcess. ntddk.h does not carry it and ntifs.h
  * redefines PEPROCESS as _KPROCESS*, which collides with the _EPROCESS* this
