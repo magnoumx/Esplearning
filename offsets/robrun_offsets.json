@@ -6,7 +6,7 @@
   },
   "metadata_version": 39,
   "pe_preferred_base": "0x180000000",
-  "dump": "analysis\\dump",
+  "dump": "C:\\Users\\hgjk\\AppData\\Local\\Temp\\dumpcsv_27148287",
   "fields": {
     "RR_OFF_WORLD_ENTITIES": {
       "value": 56,
@@ -237,13 +237,13 @@
       "declaration": "private readonly CrouchModel <CrouchModel>k__BackingField"
     },
     "RR_OFF_CHAR_STANCE": {
-      "value": 496,
+      "value": 504,
       "class": "BattleCharacterModel",
       "field": "BattleStanceModel",
       "declaration": "private readonly BattleStanceModel <BattleStanceModel>k__BackingField"
     },
     "RR_OFF_CHAR_PBM": {
-      "value": 600,
+      "value": 608,
       "class": "BattleCharacterModel",
       "field": "PlayerBattleModel",
       "declaration": "private readonly PlayerBattleModel <PlayerBattleModel>k__BackingField"
@@ -330,142 +330,102 @@
   "missing": [],
   "static_field_globals": {
     "WorldModel": {
-      "rva": 136847600,
-      "votes": 2,
+      "rva": 136710160,
+      "votes": 1,
       "methods_scanned": 20,
       "candidates": [
         {
-          "rva": 136847600,
-          "votes": 2
-        },
-        {
-          "rva": 136452760,
+          "rva": 136710160,
           "votes": 1
         },
         {
-          "rva": 136604552,
+          "rva": 136458528,
           "votes": 1
         },
         {
-          "rva": 135827816,
-          "votes": 1
-        },
-        {
-          "rva": 136298776,
-          "votes": 1
-        },
-        {
-          "rva": 136759528,
-          "votes": 1
-        },
-        {
-          "rva": 136227264,
-          "votes": 1
-        },
-        {
-          "rva": 136802576,
+          "rva": 136491904,
           "votes": 1
         }
       ]
     },
     "BattleCameraModel": {
-      "rva": 136834560,
+      "rva": 136675632,
       "votes": 2,
       "methods_scanned": 17,
       "candidates": [
         {
-          "rva": 136834560,
+          "rva": 136675632,
           "votes": 2
         },
         {
-          "rva": 136632408,
-          "votes": 1
-        },
-        {
-          "rva": 136457616,
-          "votes": 1
-        },
-        {
-          "rva": 141273872,
+          "rva": 136468328,
           "votes": 1
         }
       ]
     },
     "WorldEntitiesModel": {
-      "rva": 136646144,
-      "votes": 15,
+      "rva": 136743048,
+      "votes": 56,
       "methods_scanned": 347,
       "candidates": [
         {
-          "rva": 136646144,
-          "votes": 15
+          "rva": 136743048,
+          "votes": 56
         },
         {
-          "rva": 136253520,
+          "rva": 136742216,
+          "votes": 28
+        },
+        {
+          "rva": 136868112,
+          "votes": 5
+        },
+        {
+          "rva": 136162920,
           "votes": 4
         },
         {
-          "rva": 136815944,
+          "rva": 136586272,
+          "votes": 4
+        },
+        {
+          "rva": 135990752,
+          "votes": 4
+        },
+        {
+          "rva": 135879808,
           "votes": 3
         },
         {
-          "rva": 135969672,
-          "votes": 3
-        },
-        {
-          "rva": 136179624,
-          "votes": 3
-        },
-        {
-          "rva": 136175920,
-          "votes": 3
-        },
-        {
-          "rva": 136181688,
-          "votes": 3
-        },
-        {
-          "rva": 136450504,
+          "rva": 135905920,
           "votes": 3
         }
       ]
     },
     "BattleCharacterModel": {
-      "rva": 136400432,
-      "votes": 11,
-      "methods_scanned": 106,
+      "rva": 136458528,
+      "votes": 1,
+      "methods_scanned": 107,
       "candidates": [
         {
-          "rva": 136400432,
-          "votes": 11
+          "rva": 136458528,
+          "votes": 1
         },
         {
-          "rva": 136646144,
-          "votes": 6
+          "rva": 136491904,
+          "votes": 1
         },
         {
-          "rva": 136847600,
-          "votes": 2
+          "rva": 136740968,
+          "votes": 1
         },
         {
-          "rva": 136227264,
-          "votes": 2
+          "rva": 136484072,
+          "votes": 1
         },
         {
-          "rva": 135823912,
-          "votes": 2
-        },
-        {
-          "rva": 136136592,
-          "votes": 2
-        },
-        {
-          "rva": 136392992,
-          "votes": 2
-        },
-        {
-          "rva": 136546088,
-          "votes": 2
+          "rva": 136655680,
+          "votes": 1
         }
       ]
     }

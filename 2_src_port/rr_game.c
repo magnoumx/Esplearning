@@ -831,11 +831,76 @@ static void runtime_load(void) {
 
 /* Validation. */
 
+/* Il2CppClass validation without name strings. Direct name reads (u_class_name)
+ * work on a live class pointer, but the name SCAN that discovers classes from
+ * scratch goes permanently blind once the metadata mapping degrades in a
+ * hours-long session (live 2026-12-08: hits=0 all afternoon while .data slots
+ * and the GC heap stayed readable). Every Il2CppClass also carries a metadata
+ * typedef token at +0x11C (verified live 2026-12-08 on slot-derived class
+ * pointers: BattleCameraModel 0x0200099E, GameModel 0x02000026). IMPORTANT:
+ * dump.cs "TypeDefIndex" values do NOT match these runtime tokens on this
+ * build (BCM prints 7894, runtime reads 0x99E) - never hardcode them from the
+ * dump. Instead the token for each name is LEARNED at runtime from the first
+ * successful name validation, so later sessions with unreadable names still
+ * validate against the cached tokens. The two seeds are live-verified. */
+#define RR_TOK_MAX 16
+static struct { char name[32]; uint32_t token; } g_tok_cache[RR_TOK_MAX] = {
+    { "BattleCameraModel", 0x0200099Eu },
+    { "GameModel",         0x02000026u },
+};
+static int g_tok_n = 2;
+
+static uint32_t class_token_read(uint64_t k) {
+    if (!PL(k)) return 0;
+    return rr_u32(k + 0x11C);
+}
+
+static int class_token_valid(uint32_t tok) {
+    return (tok & 0xFF000000u) == 0x02000000u;
+}
+
+static void class_token_learn(const char* name, uint64_t k) {
+    uint32_t tok = class_token_read(k);
+    if (!name || !*name || !class_token_valid(tok)) return;
+    for (int i = 0; i < g_tok_n; i++)
+        if (!_stricmp(g_tok_cache[i].name, name)) {
+            g_tok_cache[i].token = tok;
+            return;
+        }
+    if (g_tok_n < RR_TOK_MAX) {
+        strncpy(g_tok_cache[g_tok_n].name, name, sizeof(g_tok_cache[0].name) - 1);
+        g_tok_cache[g_tok_n].name[sizeof(g_tok_cache[0].name) - 1] = 0;
+        g_tok_cache[g_tok_n].token = tok;
+        g_tok_n++;
+    }
+}
+
+static int class_token_named(uint64_t k, const char* want) {
+    uint32_t tok = class_token_read(k);
+    if (!class_token_valid(tok)) return 0;
+    for (int i = 0; i < g_tok_n; i++)
+        if (!_stricmp(g_tok_cache[i].name, want))
+            return g_tok_cache[i].token == tok;
+    return 0;
+}
+
+/* Any well-formed typedef token marks a live Il2CppClass; used to sanity
+ * check pointers pulled out of metadata-usage slots. */
+static int class_token_any(uint64_t k) {
+    return class_token_valid(class_token_read(k));
+}
+
 static int class_named(uint64_t k, const char* want) {
     if (!PL(k)) return 0;
     char nm[128];
-    if (!u_class_name(k, nm, sizeof(nm))) return 0;
-    return !_stricmp(nm, want);
+    if (u_class_name(k, nm, sizeof(nm))) {
+        if (_stricmp(nm, want) == 0) {
+            class_token_learn(want, k);
+            return 1;
+        }
+        return 0;   /* name readable but different: authoritative */
+    }
+    return class_token_named(k, want);
 }
 
 /* Leaf class name of an Il2CppClass, for substring classification. */
@@ -1885,14 +1950,20 @@ static unsigned world_gen(void) { static volatile LONG g; return (unsigned)Inter
 /* Publish a staged roster. Takes the cache lock, stamps every row with the new
  * generation and swaps the count in, so a reader can reject rows from an older
  * publication with one comparison.
- */
+/* Set once any roster has been published in this process. Gates the
+ * name-tolerant roster fallback: before the first roster, an empty exact scan
+ * in battle means "the slot-seeded class pointer is a stale/runtime-copy
+ * mismatch" (fullscan evidence 2026-12-08: instance_scan n=0 with the
+ * slot class while a roster existed); after it, empty means "no characters
+ * present" and the slow name pass must not churn the menu/lobby. */
+static int g_ever_roster;
 static void publish_cache(const ENT_CACHE* src, int n) {
     unsigned gen = ++g_roster_gen;
     if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
     for (int i = 0; i < n; ++i) { g_cache[i] = src[i]; g_cache[i].gen = gen; }
     g_ncache = n;
     if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
-    if (n) g_anchor = g_cache[0].obj;
+    if (n) { g_anchor = g_cache[0].obj; g_ever_roster = 1; }
 }
 
 static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
@@ -2190,6 +2261,14 @@ static uint64_t gom_entry(void) {
 static uint64_t g_entry_inst = 0;
 
 static int entry_roots_class(ENTRY_ROOTS* roots) {
+    /* Seeded-world shortcut: with k_world already seeded from the usage slot
+     * and name-validated, the blind UnityEntry resolution below is a
+     * redundant third path - its full-heap scans cost minutes per launch
+     * (live 2026-12-09: discovery churned 3.5+ min, reader blocked, roster
+     * served only after the churn finished). The worker's tolerant world
+     * sweep owns anchoring from here. */
+    if (PL(g_k_world) && class_named(g_k_world, "WorldEntitiesModel"))
+        return 0;
     uint64_t inst = 0;
     /* Cached entry first: the worker re-runs this every few seconds and the GOM
      * walk is only needed once per process. */
@@ -2352,6 +2431,67 @@ static int entry_roots_class(ENTRY_ROOTS* roots) {
          (unsigned long long)bm, (unsigned long long)roots->camera);
     return 1;
 }
+
+/* Anchor chain with no UnityEntry walk, no GOM pointer and no name strings.
+ * GameAssembly .data metadata-usage slots hold the Il2CppClass* of the type
+ * they name once game code has resolved it; they live in the module image,
+ * which stayed readable in every live session even after the metadata mapping
+ * degraded and the name scans went blind for the rest of the day (hits=0 all
+ * afternoon, roster dead until relaunch). Slot RVAs from dump build 27148287
+ * script.json ScriptMetadata: Game.GameModel_TypeInfo = 0x81D55D0; the
+ * BattleCameraModel slot equals RR_SF_BATTLECAMERAMODEL. Field offsets
+ * verified against the same dump: GameModel._battleModel 0x10,
+ * BattleModel.BattleEntitiesModel 0x90, BattleEntitiesModel._worldEntitiesModel
+ * 0x60, BattleModel.BattleCameraModel 0x358. The GameModel instance must have
+ * a BattleModel at +0x10, so in the main menu this chain correctly returns 0
+ * and no roster is published. */
+static int entry_roots_statics(ENTRY_ROOTS* roots) {
+    memset(roots, 0, sizeof(*roots));
+    if (!PL(g_module)) {
+        uint32_t msz = 0; uint64_t mbase = 0;
+        if (rr_module("GameAssembly.dll", &mbase, &msz)) { g_module = mbase; g_module_size = msz; }
+    }
+    if (!PL(g_module)) return 0;
+    /* Battle indicator first: the BattleCameraModel usage slot populates only
+     * once battle code has initialized in this process. In the main menu it
+     * reads 0 and this function returns without touching the heap. The
+     * GameModel instance DOES exist in the menu (its _battleModel field is
+     * null there), so without this gate the instance sweep below would walk
+     * the whole heap on every entry retry while the game idles in its menu -
+     * the same memory-bandwidth storm the retry backoff was added to stop. */
+    static uint64_t k_bcam;
+    if (!class_token_any(k_bcam)) {
+        uint64_t kc = rr_u64(g_module + RR_SF_BATTLECAMERAMODEL);
+        if (class_token_any(kc)) k_bcam = kc;
+    }
+    if (!PL(k_bcam)) return 0;
+    if (!PL(g_k_cam)) g_k_cam = k_bcam;
+    static uint64_t k_gamemodel;
+    if (!class_token_any(k_gamemodel)) {
+        uint64_t k = rr_u64(g_module + 0x81D55D0ull);   /* GameModel_TypeInfo usage slot */
+        if (class_token_any(k)) k_gamemodel = k;
+    }
+    if (!PL(k_gamemodel)) return 0;
+    static uint64_t gm_inst;
+    if (!(PL(gm_inst) && rr_u64(gm_inst) == k_gamemodel))
+        gm_inst = find_instance_parallel(k_gamemodel, 0x10, "BattleModel", 2500);
+    if (!PL(gm_inst)) return 0;
+    uint64_t bm = rr_u64(gm_inst + 0x10);           /* GameModel._battleModel */
+    if (!PL(bm) || !class_named(u_klass(bm), "BattleModel")) return 0;
+    uint64_t be = rr_u64(bm + 0x90);                /* BattleModel.BattleEntitiesModel */
+    if (!PL(be) || !class_named(u_klass(be), "BattleEntitiesModel")) return 0;
+    uint64_t world = rr_u64(be + 0x60);             /* BE._worldEntitiesModel */
+    if (!PL(world) || !class_named(u_klass(world), "WorldEntitiesModel")) return 0;
+    roots->world = world;
+    roots->battle = be;
+    roots->battle_model = bm;
+    uint64_t camera = rr_u64(bm + RR_OFF_BATTLE_CAMERA);
+    if (camera_validate(camera)) roots->camera = camera;
+    dlog("entry_roots_statics world=0x%llX battle=0x%llX bm=0x%llX camera=0x%llX",
+         (unsigned long long)world, (unsigned long long)be,
+         (unsigned long long)bm, (unsigned long long)roots->camera);
+    return 1;
+}
 static int     g_ninst_regions;
 /* The heap fallback is bounded so a scan can never hold the worker (and the
  * world re-check at the top of its loop) for minutes. Regions are visited from
@@ -2426,7 +2566,11 @@ static int name_scan_region(uint64_t lo, uint64_t hi, const char* want) {
         size_t n = (size_t)((hi - a) < sizeof(buf) ? (hi - a) : sizeof(buf));
         n &= ~(size_t)7;
         if (n < 8) break;
-        if (!rr_read(a, buf, n)) break;
+        /* Skip unreadable chunks (guard pages, uncommitted tails), do not
+         * abort the region: a `break` here ended the whole scan at the first
+         * failed 64 KB read, which in practice was almost immediately -
+         * char_scan_body already used continue for the same reason. */
+        if (!rr_read(a, buf, n)) continue;
         for (size_t i = 0; i + 8 <= n; i += 8) {
             uint64_t v;
             memcpy(&v, buf + i, 8);
@@ -2477,6 +2621,7 @@ static DWORD WINAPI battle_scan_worker(LPVOID p);
 static void cache_vehicles(void);
 static void cache_loot(int kind);
 static int views_updater_valid(uint64_t updater, uint64_t battle);
+static int battle_live(void);   /* defined below; gates the roster fallback */
 
 static int instance_scan(uint64_t lo, uint64_t hi) {
     { static LONG o; if (InterlockedIncrement(&o) <= 4)
@@ -2573,6 +2718,31 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
             }
         }
         InterlockedExchange(&g_scan_deadline, 0);
+        /* Name-tolerant fallback (cold start only): the slot-seeded g_k_char
+         * is the class the metadata-usage slot pointed at when battle code
+         * initialized; instances carry their own runtime copies (v1.3.0
+         * reallocates Il2CppClass per scene), so the exact scan can find
+         * nothing while characters exist. The name pass validates objects by
+         * class NAME and fill_entry adopts the instance's own class word as
+         * the new g_k_char, after which the fast exact scan takes over.
+         * Bounded to 4 s per cycle over its own rotating cursor; stops after
+         * a handful of finds - adoption is the goal, completion is not. */
+        if (total == 0 && !g_ever_roster && battle_live() && g_nregions > 0) {
+            static LONG name_cursor;
+            int start2 = (int)((DWORD)name_cursor % (DWORD)g_nregions);
+            DWORD nd = GetTickCount() + 4000;
+            InterlockedExchange(&g_scan_deadline, (LONG)nd);
+            for (int k = 0; k < g_nregions; k++) {
+                int i = (start2 + k) % g_nregions;
+                const RR_HEAP* r = &g_regions[i];
+                if (r->size < 0x1000) continue;
+                if (r->base >= g_module && r->base < g_module + (uint64_t)g_module_size) continue;
+                total += name_scan_region(r->base, r->base + r->size, "BattleCharacterModel");
+                if ((DWORD)GetTickCount() >= nd) { InterlockedExchange(&name_cursor, (LONG)((i + 1) % g_nregions)); break; }
+                if (total >= 8) break;
+            }
+            InterlockedExchange(&g_scan_deadline, 0);
+        }
     } else {
         total = scan_window(lo, hi);
     }
@@ -2600,6 +2770,29 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
 }
 
 static uint64_t find_camera_scan(void);
+
+/* Menu-idle backoff (live 2026-12-08: wmiss grew 1.27/s while the game sat
+ * in its main menu). Three worker sites retried the 8-thread world sweep -
+ * one of them had no timer at all and ran a VAD walk + sweep every ~250 ms
+ * cycle. In the menu there is no WorldEntitiesModel to find, so this was a
+ * permanent heap-streaming storm: it saturated memory bandwidth (the game
+ * lagged) and starved the overlay-owned low-level mouse hook thread (the
+ * whole system's mouse lagged). Battle signal: the BattleCameraModel usage
+ * slot populates only when battle code has initialized in this process, so
+ * it separates "in a match, keep retrying fast" from "in the menu, nothing
+ * to find" without first trusting that any class resolved (g_k_char is 0 on
+ * a degraded-metadata session, which made the old check pin the cadence at
+ * 20 s even while in-world). */
+static int battle_live(void) {
+    if (!PL(g_module)) return 0;
+    return class_token_any(rr_u64(g_module + RR_SF_BATTLECAMERAMODEL));
+}
+
+static DWORD world_retry_ms(void) {
+    if (g_ncache > 0) return 4000;              /* live roster: stay sharp */
+    if (battle_live()) return 4000;             /* in battle: fast retries */
+    return 20000;                              /* menu/lobby: nothing to find */
+}
 
 /* Refresh the roster on a worker thread so long scans do not block
  * position sampling.
@@ -2684,12 +2877,40 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             }
         }
 
-        /* Re-validate the class after a scene change; cheap when it holds. A
-         * miss here is time-boxed (collect_hits) and retried next cycle, so a
-         * cold discovery cannot stall the worker or the read thread. */
-        if (!g_k_char || !class_named(g_k_char, "BattleCharacterModel")) {
-            uint64_t k = resolve_class("BattleCharacterModel");
-            if (k) { g_k_char = k; full = 1; }
+        /* Re-seed the anchor classes from the usage slots every cycle (six
+         * reads): in a fresh process game_init seeds before battle code has
+         * populated them, so without this the classes stay unresolved until
+         * the next game_init - which the reader never re-runs once attached.
+         * When battle code initializes, the slots fill and the classes resolve
+         * on the very next cycle, before any scan. */
+        if (PL(g_module)) {
+            if (!PL(g_k_char)) {
+                uint64_t k = rr_u64(g_module + RR_SF_BATTLECHARACTERMODEL);
+                if (class_token_any(k)) { class_token_learn("BattleCharacterModel", k); g_k_char = k; full = 1; }
+            }
+            if (!PL(g_k_world)) {
+                uint64_t k = rr_u64(g_module + RR_SF_WORLDENTITIESMODEL);
+                if (class_token_any(k)) { class_token_learn("WorldEntitiesModel", k); g_k_world = k; }
+            }
+            if (!PL(g_k_cam)) {
+                uint64_t k = rr_u64(g_module + RR_SF_BATTLECAMERAMODEL);
+                if (class_token_any(k)) { class_token_learn("BattleCameraModel", k); g_k_cam = k; }
+            }
+        }
+
+        /* Re-validate the class after a scene change; cheap when it holds.
+         * The name re-resolution is a full-region 8-thread sweep with no
+         * deadline, so a missing class must not re-arm it every worker cycle
+         * (that was a second sweep storm whenever discovery was blind). The
+         * shared retry cadence stretches it in the menu, and fill_entry
+         * adopts the class by token from the first roster entry anyway. */
+        static DWORD last_class_try;
+        if (!PL(g_k_char) || !class_named(g_k_char, "BattleCharacterModel")) {
+            if (now - last_class_try >= world_retry_ms()) {
+                last_class_try = now;
+                uint64_t k = resolve_class("BattleCharacterModel");
+                if (k) { g_k_char = k; full = 1; }
+            }
         }
 
         /* World objects are recycled during scene changes. Stop publishing the
@@ -7482,20 +7703,61 @@ int game_init(void) {
      * and finds nothing on an empty list. */
     game_phase_set(GAME_PHASE_INIT_CLASSES);
     find_heap_regions();
+    /* Class pointers live inside the target process: when the pid changes
+     * they are stale by definition. Drop them here - and only here - so a
+     * reattach to the same process keeps them (game_reattach_reset no longer
+     * clears them) while a new game process cannot inherit dead pointers. */
+    static uint32_t classes_pid;
+    if (classes_pid != g_rr_pid) {
+        classes_pid = g_rr_pid;
+        g_k_char = 0;
+        g_k_cam = 0;
+        g_k_world = 0;
+        g_k_battle = 0;
+    }
+    /* Seed the anchor classes straight from GameAssembly metadata-usage slots
+     * (live-verified 2026-12-08: BattleCharacterModel slot rva 0x8223120 -> a
+     * class whose name reads back correctly). The slots live in the module
+     * image, which stays readable even when the metadata mapping degrades and
+     * the name scans go blind, so this replaces the blind name scan for the
+     * FIRST resolution. Per-object validation later adopts the runtime-copy
+     * class actually carried by instances (fill_entry / cache_from_world),
+     * which is what the name scan used to provide. Unpopulated slots (menu)
+     * read 0 or a raw metadata index and fail the token check, leaving the
+     * scan path unchanged. */
+    if (!PL(g_module)) {
+        uint32_t msz = 0; uint64_t mbase = 0;
+        if (rr_module("GameAssembly.dll", &mbase, &msz)) { g_module = mbase; g_module_size = msz; }
+    }
+    if (PL(g_module)) {
+        if (!PL(g_k_char)) {
+            uint64_t k = rr_u64(g_module + RR_SF_BATTLECHARACTERMODEL);
+            if (class_token_any(k)) { class_token_learn("BattleCharacterModel", k); g_k_char = k; }
+        }
+        if (!PL(g_k_cam)) {
+            uint64_t k = rr_u64(g_module + RR_SF_BATTLECAMERAMODEL);
+            if (class_token_any(k)) { class_token_learn("BattleCameraModel", k); g_k_cam = k; }
+        }
+        if (!PL(g_k_world)) {
+            uint64_t k = rr_u64(g_module + RR_SF_WORLDENTITIESMODEL);
+            if (class_token_any(k)) { class_token_learn("WorldEntitiesModel", k); g_k_world = k; }
+        }
+    }
     if (!g_k_char || !class_named(g_k_char, "BattleCharacterModel"))
         g_k_char = 0;
     if (!g_k_char) g_k_char = resolve_class("BattleCharacterModel");
     if (!g_k_char) {
-        /* Keep the retry worker alive even without the class: it resolves it
-         * again on its own, so recovery never waits for a menu re-init. */
-        set_status("BattleCharacterModel class not found [%s]", g_dbg);
+        /* Name discovery is blind once the metadata mapping degrades (hours-
+         * long sessions). Do not give up on the roster: the usage-slot chain
+         * can still anchor the world without any name string, and the first
+         * roster entry adopts g_k_char by token in fill_entry. */
+        set_status("BattleCharacterModel name scan blind - using usage-slot chain [%s]", g_dbg);
         if (InterlockedCompareExchange(&g_worker_started, 1, 0) == 0) {
             if (!g_views_ready_event) g_views_ready_event = CreateEventW(NULL, FALSE, FALSE, NULL);
             HANDLE worker = rr_thread_start(scan_worker, NULL);
             if (worker) CloseHandle(worker);
             else InterlockedExchange(&g_worker_started, 0);
         }
-        return 0;
     }
     if (!g_k_cam || !class_named(g_k_cam, "BattleCameraModel")) g_k_cam = 0;
     if (!g_k_cam) g_k_cam = resolve_camera_class("BattleCameraModel");
@@ -9512,8 +9774,22 @@ void game_table_scan(FILE* f) {
 void game_full_scan(FILE* f) {
     if (!f) return;
     find_heap_regions();
-    g_k_char = resolve_class("BattleCharacterModel");
-    g_k_world = resolve_class("WorldEntitiesModel");
+    if (!PL(g_module)) {
+        uint32_t msz = 0; uint64_t mbase = 0;
+        if (rr_module("GameAssembly.dll", &mbase, &msz)) { g_module = mbase; g_module_size = msz; }
+    }
+    if (PL(g_module)) {
+        if (!PL(g_k_char)) {
+            uint64_t k = rr_u64(g_module + RR_SF_BATTLECHARACTERMODEL);
+            if (class_token_any(k)) g_k_char = k;
+        }
+        if (!PL(g_k_world)) {
+            uint64_t k = rr_u64(g_module + RR_SF_WORLDENTITIESMODEL);
+            if (class_token_any(k)) g_k_world = k;
+        }
+    }
+    if (!PL(g_k_char)) g_k_char = resolve_class("BattleCharacterModel");
+    if (!PL(g_k_world)) g_k_world = resolve_class("WorldEntitiesModel");
     fprintf(f, "k_char=0x%llX k_world=0x%llX regs=%d\n",
             (unsigned long long)g_k_char, (unsigned long long)g_k_world, g_nregions);
     if (!PL(g_k_char)) { fprintf(f, "no char class\n"); return; }
