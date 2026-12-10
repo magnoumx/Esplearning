@@ -15,6 +15,11 @@ for %%P in (
     "C:\Program Files\Microsoft Visual Studio\18\Professional"
     "C:\Program Files\Microsoft Visual Studio\2022\Community"
     "C:\Program Files\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files\Microsoft Visual Studio\2022\BuildTools"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Community"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Enterprise"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 ) do if not defined VS if exist "%%~P\VC\Auxiliary\Build\vcvars64.bat" set "VS=%%~P"
 if not defined VS (
     echo [ERROR] vcvars64.bat not found - edit the VS detection above.
@@ -23,6 +28,15 @@ if not defined VS (
 )
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 ( echo VCVARS_FAIL & exit /b 1 )
+
+rem Ensure Windows SDK paths are in INCLUDE/LIB (vcvars may miss them on WDK-only installs)
+set "WINSDK_INC=C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0"
+set "WINSDK_LIB=C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0"
+if exist "%WINSDK_INC%\um\windows.h" (
+    set "INCLUDE=%WINSDK_INC%\ucrt;%WINSDK_INC%\um;%WINSDK_INC%\shared;%WINSDK_INC%\winrt;%WINSDK_INC%\cppwinrt;%INCLUDE%"
+    set "LIB=%WINSDK_LIB%\ucrt\x64;%WINSDK_LIB%\um\x64;%LIB%"
+    set "PATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64;%PATH%"
+)
 
 set "WV2=%~dp0WebView2SDK"
 if not exist "%WV2%\include\WebView2.h" (
@@ -44,6 +58,9 @@ echo [2/9] rr_game.c
 cl %CFLAGS% /c rr_game.c /Fo:rr_game.obj || goto fail
 echo [3/9] rr_mem.c
 cl %CFLAGS% /c rr_mem.c /Fo:rr_mem.obj || goto fail
+cl %CFLAGS% /c rr_gdrv.c /Fo:rr_gdrv.obj || goto fail
+cl %CFLAGS% /c rr_ksld.c /Fo:rr_ksld.obj || goto fail
+cl %CFLAGS% /c rr_orelia.c /Fo:rr_orelia.obj || goto fail
 echo [4/9] rr_unity.c
 cl %CFLAGS% /c rr_unity.c /Fo:rr_unity.obj || goto fail
 echo [5/9] rr_chain.c
@@ -58,11 +75,11 @@ cl %CFLAGS% /c render\rr_loot.c /Fo:rr_loot.obj || goto fail
 cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes.obj || goto fail
 
 cl %CFLAGS% /c render\rr_plates.c /Fo:rr_plates.obj || goto fail
-cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof.obj rr_test_config.obj || goto fail
+cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof.obj || goto fail
 cl %CFLAGS% /c render\rr_test_config.c /Fo:rr_test_config.obj || goto fail
 
 cl %CFLAGS% /c rr_paths.c /Fo:rr_paths.obj || goto fail
-cl %CFLAGS% /c rr_icons.c /Fo:rr_icons.obj || goto fail
+cl %CFLAGS% /c rr_icons.c /Fo:rr_icons.obj || goto fail
 cl %CFLAGS% /c rr_icon_pack.c /Fo:rr_icon_pack.obj || goto fail
 
 cl %CFLAGS% /c rr_scene.c /Fo:rr_scene.obj || goto fail
@@ -71,6 +88,7 @@ cl %CFLAGS% /c rr_replay.c /Fo:rr_replay.obj || goto fail
 cl %CFLAGS% /c rr_frame.c /Fo:rr_frame.obj || goto fail
 cl %CFLAGS% /c rr_render.c /Fo:rr_render.obj || goto fail
 cl %CFLAGS% /c rr_aim.c /Fo:rr_aim.obj || goto fail
+cl %CFLAGS% /c menu_message_signing.c /Fo:menu_message_signing.obj || goto fail
 cl %CFLAGS% /c rr_auth.c /Fo:rr_auth.obj || goto fail
 cl %CFLAGS% /c rr_los_geom.c /Fo:rr_los_geom.obj || goto fail
 cl %CFLAGS% /c rr_los_capture.c /Fo:rr_los_capture.obj || goto fail
@@ -86,6 +104,7 @@ cl %CFLAGS% /c rr_classscan.c /Fo:rr_classscan.obj || goto fail
 cl %CFLAGS% /c rr_find.c /Fo:rr_find.obj || goto fail
 cl %CFLAGS% /c rr_clean.c /Fo:rr_clean.obj || goto fail
 cl %CFLAGS% /c rr_friends.c /Fo:rr_friends.obj || goto fail
+cl %CFLAGS% /c rr_stealth.c /Fo:rr_stealth.obj || goto fail
 echo [9/9] resources + link
 rem A running overlay locks both the local output and the 1_run copy, so the
 rem link and the copy failed silently and every "fix" looked like it did nothing.
@@ -94,17 +113,20 @@ rem cannot stop it and both app.res and the exe stay locked. Elevate the kill.
 rem Plain kill first: the overlay is usually the same user. The elevated form
 rem below prompts for UAC on every build when nothing is running, which in a
 rem scripted session queues invisible consent dialogs and stalls the build.
-taskkill /F /IM RobRunPort.exe >nul 2>&1
-if errorlevel 1 powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/c','taskkill /F /IM RobRunPort.exe' -Verb RunAs -Wait -WindowStyle Hidden" >nul 2>&1
-ping -n 3 127.0.0.1 >nul
+tasklist /FI "IMAGENAME eq RobRunPort.exe" 2>nul | find /I "RobRunPort.exe" >nul
+if not errorlevel 1 (
+    taskkill /F /IM RobRunPort.exe >nul 2>&1
+    if errorlevel 1 powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/c','taskkill /F /IM RobRunPort.exe' -Verb RunAs -Wait -WindowStyle Hidden" >nul 2>&1
+    ping -n 3 127.0.0.1 >nul
+)
 del /q /f app.res >nul 2>&1
 rc /nologo /fo app.res app.rc || goto fail
 link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunPort.new.exe /MAP:RobRunPort.map ^
-  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj ^
+  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_gdrv.obj rr_ksld.obj rr_orelia.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj menu_message_signing.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
- rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj ^
+ rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj rr_stealth.obj ^
   gpu.obj menu_webview.obj app.res ^
-  kernel32.lib user32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib ws2_32.lib iphlpapi.lib ^
+  kernel32.lib user32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib ws2_32.lib iphlpapi.lib psapi.lib ntdll.lib ^
   d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib d3dcompiler.lib dbghelp.lib ^
   /LIBPATH:"%WV2%\lib\x64" WebView2Loader.dll.lib || goto fail
 

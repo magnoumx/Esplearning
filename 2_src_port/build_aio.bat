@@ -16,6 +16,10 @@ for %%P in (
     "C:\Program Files\Microsoft Visual Studio\2022\Professional"
     "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
     "C:\Program Files\Microsoft Visual Studio\2022\BuildTools"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Community"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Enterprise"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 ) do if not defined VS if exist "%%~P\VC\Auxiliary\Build\vcvars64.bat" set "VS=%%~P"
 if not defined VS (
     echo [ERROR] vcvars64.bat not found - install the MSVC C++ workload
@@ -25,6 +29,15 @@ if not defined VS (
 )
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 ( echo VCVARS_FAIL & exit /b 1 )
+
+rem Ensure Windows SDK paths are in INCLUDE/LIB/PATH
+set "WINSDK_INC=C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0"
+set "WINSDK_LIB=C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0"
+if exist "%WINSDK_INC%\um\windows.h" (
+    set "INCLUDE=%WINSDK_INC%\ucrt;%WINSDK_INC%\um;%WINSDK_INC%\shared;%WINSDK_INC%\winrt;%WINSDK_INC%\cppwinrt;%INCLUDE%"
+    set "LIB=%WINSDK_LIB%\ucrt\x64;%WINSDK_LIB%\um\x64;%LIB%"
+    set "PATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64;%PATH%"
+)
 
 rem Payload inputs must exist before the resource compiler runs.
 for %%F in ("..\1_run\kd2.exe" "..\1_run\kernel-mode.sys" "..\1_run\RobRunPort.exe" "..\1_run\WebView2Loader.dll") do (
