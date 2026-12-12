@@ -3928,7 +3928,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     if (!lpCmd || (!strstr(lpCmd, "--selftest") && !strstr(lpCmd, "--probe") &&
                    !strstr(lpCmd, "--writetest") && !strstr(lpCmd, "--drvcheck") &&
                    !strstr(lpCmd, "--inject="))) {
-        HANDLE once = CreateMutexW(NULL, FALSE, L"Local\\NxPortOverlayOnce");
+        /* Per-build name so the public one is not a signature; same salt as the
+         * window class keeps two builds from colliding by accident. */
+#ifdef NX_SALT
+        wchar_t once_name[64];
+        swprintf_s(once_name, _countof(once_name), L"Local\\Dsm%08XOnce", (unsigned)NX_SALT);
+        HANDLE once = CreateMutexW(NULL, FALSE, once_name);
+#else
+        HANDLE once = CreateMutexW(NULL, FALSE, L"Local\\DsmOverlayOnce");
+#endif
         if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowA("NxWnd", NULL);
             if (existing) {

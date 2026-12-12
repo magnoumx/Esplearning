@@ -460,6 +460,20 @@ static void forward_hit_client(int cx, int cy) {
     wv_send(msg);
 }
 
+/* Affinity is a window property, so it must be re-applied whenever the menu
+ * setting changes rather than only at creation. */
+static void nx_apply_streamproof(void) {
+    if (!g_hwnd || g_login_mode) return;
+    int on = br_config_get(br_get(), "streamproof");
+    if (getenv("NX_STREAMPROOF") && getenv("NX_STREAMPROOF")[0] == '0') on = 0;
+    if (on) {
+        if (!SetWindowDisplayAffinity(g_hwnd, (DWORD)0x00000011))
+            SetWindowDisplayAffinity(g_hwnd, WDA_MONITOR);
+    } else {
+        SetWindowDisplayAffinity(g_hwnd, WDA_NONE);
+    }
+}
+
 static void forward_hit(POINT screen_pt) {
     if (!g_hwnd || !IsWindowVisible(g_hwnd)) return;
     HWND target = WindowFromPoint(screen_pt);
@@ -541,6 +555,7 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
             unsigned long seq = (c3 == std::string::npos) ? 0UL : strtoul(rest.substr(c3 + 1).c_str(), nullptr, 10);
             int ok = br_config_set(b, keyName.c_str(), v);
             int stored = br_config_get(b, keyName.c_str());
+            if (keyName == "streamproof") nx_apply_streamproof();
             char ack[192];
             snprintf(ack, sizeof ack, "ack:%s:%d:%d:%lu", keyName.c_str(), ok, stored, seq);
             wv_send(ack);
@@ -1141,11 +1156,9 @@ static DWORD WINAPI menu_thread(LPVOID){
         NULL,NULL,wc.hInstance,NULL);
     if (g_hwnd && !g_login_mode) {
         /* Streamproof: hide the overlay from capture APIs (OBS/Game Bar/
-         * screenshots). NX_STREAMPROOF=0 shows it again for debugging. */
-        if (!getenv("NX_STREAMPROOF") || getenv("NX_STREAMPROOF")[0] != '0') {
-            if (!SetWindowDisplayAffinity(g_hwnd, (DWORD)0x00000011))
-                SetWindowDisplayAffinity(g_hwnd, WDA_MONITOR);
-        }
+         * screenshots). It is a menu setting (default on); NX_STREAMPROOF=0
+         * still forces it off for debugging runs. */
+        nx_apply_streamproof();
     }
     if (g_hwnd && g_login_mode) {
         /* Scale the CSS box by the screen DPI. Neither GetDpiForSystem nor

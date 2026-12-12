@@ -20,6 +20,7 @@ extern "C" {
  * Each entry is a field, default, minimum and maximum. */
 #define BR_SETTINGS(X) \
     X(enabled, 1, 0, 1) \
+    X(streamproof, 1, 0, 1) \
     X(show_box, 1, 0, 1) \
     X(show_skeleton, 0, 0, 1) \
     X(show_name, 1, 0, 1) \

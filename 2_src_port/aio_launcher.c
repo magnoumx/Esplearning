@@ -1349,7 +1349,63 @@ static void overlay_exe_path(wchar_t* exe, size_t cap, wchar_t* dir, size_t dirc
 /* Start one overlay instance. Returns 1 when it is still running after the
  * start-up grace period; a fast exit is reported as a failure because retrying
  * cannot fix a missing WebView2 Runtime or a broken payload. */
+/* A previous run leaves the overlay running on purpose (it must survive a
+ * launcher restart). Its single-instance mutex then makes every new start exit
+ * with code 0 within milliseconds, which used to be reported as "overlay
+ * exited immediately". Locate that live instance first and adopt it. */
+static DWORD overlay_running_pid(const wchar_t* track) {
+    wchar_t want[MAX_PATH * 2];
+    want[0] = 0;
+    FILE* f = _wfopen(track, L"r, ccs=UTF-8");
+    if (!f) return 0;
+    if (fgetws(want, _countof(want), f)) {
+        size_t n = wcslen(want);
+        while (n && (want[n - 1] == L'\n' || want[n - 1] == L'\r' || want[n - 1] == L' ')) want[--n] = 0;
+    }
+    fclose(f);
+    if (!want[0]) return 0;
+
+    const wchar_t* leaf = wcsrchr(want, L'\\');
+    leaf = leaf ? leaf + 1 : want;
+
+    DWORD pid = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (_wcsicmp(pe.szExeFile, leaf) != 0) continue;
+        HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+        if (!proc) continue;
+        wchar_t image[MAX_PATH * 2];
+        DWORD cap = _countof(image);
+        if (QueryFullProcessImageNameW(proc, 0, image, &cap) && _wcsicmp(image, want) == 0)
+            pid = pe.th32ProcessID;
+        CloseHandle(proc);
+        if (pid) break;
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return pid;
+}
+
 static int launch_overlay(OVERLAY* ov) {
+    /* Reuse a live instance from a previous launcher run before starting one. */
+    {
+        wchar_t track[MAX_PATH * 2];
+        path_join(g_workdir, L"masq_overlay.txt", track, _countof(track));
+        DWORD live = overlay_running_pid(track);
+        if (live) {
+            log_add(L"overlay already running (pid %lu); attaching", (unsigned long)live);
+            HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, live);
+            if (proc) {
+                ov->proc = proc;
+                ov->thread = NULL;
+                ov->pid = live;
+                return 1;
+            }
+        }
+    }
     wchar_t exe[MAX_PATH * 2], dir[MAX_PATH * 2], run_dir[MAX_PATH * 2], cmd[MAX_PATH * 4];
     overlay_exe_path(exe, _countof(exe), dir, _countof(dir));
     wcsncpy_s(run_dir, _countof(run_dir), dir, _TRUNCATE);
@@ -1424,6 +1480,24 @@ static int launch_overlay(OVERLAY* ov) {
         GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        /* Code 0 from the child almost always means another overlay already
+         * holds the single-instance mutex and attached this one to it. Adopt
+         * that instance instead of reporting a failure. */
+        if (code == 0) {
+            wchar_t track[MAX_PATH * 2];
+            path_join(g_workdir, L"masq_overlay.txt", track, _countof(track));
+            DWORD live = overlay_running_pid(track);
+            if (live) {
+                HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, live);
+                if (proc) {
+                    ov->proc = proc;
+                    ov->thread = NULL;
+                    ov->pid = live;
+                    log_add(L"overlay already running (pid %lu); attaching", (unsigned long)live);
+                    return 1;
+                }
+            }
+        }
         fail(L"The overlay exited immediately (code %lu).\n\n"
              L"Check that the WebView2 Runtime is installed and that WebView2Loader.dll\n"
              L"is beside the overlay:\n%s",
