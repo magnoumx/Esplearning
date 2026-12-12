@@ -190,7 +190,7 @@ static void cache_cham_rig(ENT_CACHE* e, const ENT_CACHE* previous);
 /* No dedicated tracer toggle in this config generation; a tracer overlaps the
  * box, so it follows the box flag. */
 #define BR_HAS_TRACERS(cfg) ((cfg)->show_box)
-#define br_local_esp_enabled(cfg) ((cfg)->show_box || (cfg)->show_name)
+#define br_local_esp_enabled(cfg) (1) /* discovery must not depend on a menu toggle */
 
 /* Per-character pose cache and its last use time. */
 typedef struct {
@@ -3926,7 +3926,7 @@ static int needs_mesh_pose(const BR_Config* cfg, int seated) {
 #else
     (void)seated;
 #endif
-    return cfg->show_box || cfg->show_skeleton || cfg->cham_on || cfg->aa_on || BR_HAS_TRACERS(cfg);
+    return 1; /* always discover: toggling a feature must not gate the data path */
 }
 
 /* Rig discovery counters. One shot per session, written next to the internal
