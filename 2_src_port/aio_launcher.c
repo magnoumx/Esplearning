@@ -12,7 +12,7 @@
  *   4. Wait until ROB RUN.exe is running, then hold the overlay back until the
  *      game owns a visible window and menu_delay seconds have passed, so the
  *      overlay starts on the main menu instead of during engine start-up.
- *   5. Start RobRunPort.exe (the overlay) from the payload folder and supervise
+ *   5. Start overlay_core.exe (the overlay) from the payload folder and supervise
  *      it: if it has not reported game data within attach_timeout seconds, it
  *      is restarted (reattached) with a clean runtime cache.
  *
@@ -38,6 +38,7 @@
 #include <wchar.h>
 
 #include "aio_resources.h"
+#include "menu_pack.h"
 #include "brand_resources.h"
 #pragma comment(lib, "msimg32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -46,7 +47,7 @@
 
 #define PAYLOAD_DIR_NAME L"payload"
 #define GAME_EXE_NAME    L"ROB RUN.exe"
-#define OVERLAY_EXE      L"RobRunPort.exe"
+#define OVERLAY_EXE      L"overlay_core.exe"
 #define MAPPER_EXE       L"kd2.exe"
 #define DRIVER_IMAGE     L"kernel-mode.sys"
 #define WV2_LOADER       L"WebView2Loader.dll"
@@ -86,8 +87,9 @@ static DWORD g_expected_pid = 0;
 static int g_hide_launcher = 0;
 
 /* Each launch copies the launcher and the overlay to a random name from this
- * pool, so Task Manager never shows RobRunAIO.exe or RobRunPort.exe. */
+ * pool, so Task Manager never shows the shipped names. */
 static int g_masquerade = 1;
+static int sha256_file(const wchar_t* path, char outhex[65]);
 static wchar_t g_ini_path[MAX_PATH * 2];
 static wchar_t g_masq_name[64];
 /* Folder the overlay actually runs from (its own directory), which is where it
@@ -355,13 +357,13 @@ static void create_window(HINSTANCE inst, const wchar_t* title) {
     wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
     wc.hIcon         = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.hbrBackground = NULL;
-    wc.lpszClassName = L"RobRunAioLauncher";
+    wc.lpszClassName = L"NxOverlayLoader";
     RegisterClassW(&wc);
 
     int w = 640, h = 480;
     int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
     int y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
-    g_wnd = CreateWindowExW(WS_EX_APPWINDOW, L"RobRunAioLauncher",
+    g_wnd = CreateWindowExW(WS_EX_APPWINDOW, L"NxOverlayLoader",
                             title ? title : L"The Nexus",
                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                             x, y, w, h, NULL, NULL, inst, NULL);
@@ -484,7 +486,7 @@ static void choose_workdir(void) {
         if (!n)
             fail(L"No writable folder for the payload.\n\n"
                  L"Allow writes beside the launcher, or set LOCALAPPDATA.");
-        _snwprintf_s(cand, _countof(cand), _TRUNCATE, L"%s\\RRAIO\\%s", local, PAYLOAD_DIR_NAME);
+        _snwprintf_s(cand, _countof(cand), _TRUNCATE, L"%s\\TheNexus\\%s", local, PAYLOAD_DIR_NAME);
         ensure_dir(cand);
         if (!dir_writable(cand))
             fail(L"No writable folder for the payload.\n\n"
@@ -574,7 +576,7 @@ static int spawn_masquerade(const wchar_t* cmdline) {
     if (g_ini_path[0])
         wcsncpy_s(ini, _countof(ini), g_ini_path, _TRUNCATE);
     else
-        path_join(dir, L"RobRunAIO.ini", ini, _countof(ini));
+        path_join(dir, L"TheNexus.ini", ini, _countof(ini));
 
     _snwprintf_s(cmd, _countof(cmd), _TRUNCATE,
                  L"\"%s\" --masq --ini \"%s\" --payload \"%s\"%s%s",
@@ -615,7 +617,7 @@ static void load_launcher_ini(void) {
         wcsncpy_s(path, _countof(path), g_ini_path, _TRUNCATE);
     } else {
         exe_dir(dir, _countof(dir));
-        path_join(dir, L"RobRunAIO.ini", path, _countof(path));
+        path_join(dir, L"TheNexus.ini", path, _countof(path));
     }
     FILE* f = _wfopen(path, L"r, ccs=UTF-8");
     if (!f) return;
@@ -732,10 +734,27 @@ static int extract_resource(int id, const wchar_t* name) {
     }
     DWORD size = SizeofResource(NULL, res);
     HGLOBAL glob = LoadResource(NULL, res);
-    void* data = glob ? LockResource(glob) : NULL;
+    unsigned char* data = glob ? (unsigned char*)LockResource(glob) : NULL;
     if (!data || !size) {
         log_add(L"error: embedded resource %d could not be read", id);
         return 0;
+    }
+    /* Packed payload: NXP1 header followed by an XOR stream. The decoded
+     * copy exists only in this process and the extracted file. */
+    unsigned char* decoded = NULL;
+    if (size >= 8 && data[0] == 0x9E && data[1] == 0x8D && data[2] == 0x9F && data[3] == 0x81) {
+        DWORD payload_size = (size - 4) / 2;
+        decoded = (unsigned char*)malloc(payload_size);
+        if (!decoded) {
+            log_add(L"error: cannot allocate %lu bytes for %s", (unsigned long)payload_size, name);
+            return 0;
+        }
+        for (DWORD i = 0; i < payload_size; ++i) {
+            unsigned mixed = (data[4 + i * 2] & 0x0F) | ((unsigned)(data[5 + i * 2] & 0x0F) << 4);
+            decoded[i] = (unsigned char)(mixed ^ MENU_PACK_KEY[i & 7]);
+        }
+        data = decoded;
+        size = payload_size;
     }
 
     wchar_t path[MAX_PATH * 2];
@@ -772,6 +791,7 @@ static int extract_resource(int id, const wchar_t* name) {
     CloseHandle(h);
     if (!ok || written != size) {
         log_add(L"error: could not write %s (0x%08lX)", name, GetLastError());
+        free(decoded);
         return 0;
     }
     char hex[65];
@@ -781,6 +801,7 @@ static int extract_resource(int id, const wchar_t* name) {
         FILE* fm = _wfopen(man, L"wb");
         if (fm) { fwrite(hex, 1, 64, fm); fclose(fm); }
     }
+    free(decoded);
     nx_encrypt_file(path);
     log_add(L"extracted %s (%lu bytes, encrypted at rest)", name, (unsigned long)size);
     return 1;
@@ -890,7 +911,7 @@ static void check_virtualization(int ignore, int report_only) {
          L"     = Disabled.\n"
          L"     (or set EnableVirtualizationBasedSecurity = 0 under\n"
          L"     HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard)\n"
-         L"  3. Turn off Hyper-V, WSL2, Windows Sandbox and Docker Desktop,\n"
+         L"  3. Turn off Hyper-V, WSL2, Windows Sandb0x and Docker Desktop,\n"
          L"     then run:  bcdedit /set hypervisorlaunchtype off\n"
          L"  4. Reboot, then run this launcher again.",
          hv ? L"YES" : L"no",
@@ -909,7 +930,7 @@ typedef NTSTATUS (WINAPI* PFN_NTCREATEFILE)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIB
  * then the Win32 symlink. Reaching the device proves the image is initialized;
  * the Key value proves the transport key is published. */
 static HANDLE open_driver_device(void) {
-    HMODULE nd = GetModuleHandleW(L"ntdll.dll");
+    HMODULE nd = nx_ntdll_module();
     PFN_NTCREATEFILE pCF = nd ? (PFN_NTCREATEFILE)GetProcAddress(nd, "NtCreateFile") : NULL;
     if (pCF) {
         for (int n = 7; n >= 0; --n) {
@@ -984,7 +1005,7 @@ static int driver_hide_process(DWORD pid, int hide) {
     if (!token) return 0;
     HANDLE dev = open_driver_device();
     if (!dev) return 0;
-    HMODULE nd = GetModuleHandleW(L"ntdll.dll");
+    HMODULE nd = nx_ntdll_module();
     PFN_NTDEVICEIOCONTROL p = nd
         ? (PFN_NTDEVICEIOCONTROL)GetProcAddress(nd, "NtDeviceIoControlFile") : NULL;
     if (!p) { CloseHandle(dev); return 0; }
@@ -1555,6 +1576,7 @@ static int parse_path_arg(const wchar_t* cmdline, const wchar_t* name,
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     (void)prev;
     (void)show;
+    if (!nx_user32_init()) return 1;
 
     int ignore_vbs = cmdline && wcsstr(cmdline, L"--ignore-vbs");
     /* --selftest extracts the payload and reports the VBS state, then exits
@@ -1590,7 +1612,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
         if (spawn_masquerade(cmdline)) return 0;
     }
 
-    HANDLE single = CreateMutexW(NULL, TRUE, L"Global\\RobRunAIO");
+    HANDLE single = CreateMutexW(NULL, TRUE, L"Global\\NxOverlayLoader");
     /* The masquerade child owns the mutex; the parent must not report a
      * duplicate instance for it (that made a fresh launch show "already
      * running" while nothing was actually loaded). */
@@ -1614,7 +1636,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     /* Run after the payload folder exists so the findings land in aio.log. */
     check_virtualization(ignore_vbs, selftest);
 
-    log_add(L"settings: menu_delay=%d menu_wait_window=%d attach_timeout=%d "
+    log_add(L"cfg: menu_delay=%d menu_wait_window=%d attach_timeout=%d "
             L"reattach_attempts=%d hide_launcher=%d masquerade=%d",
             g_menu_delay, g_menu_wait_window, g_attach_timeout,
             g_reattach_attempts, g_hide_launcher, g_masquerade);

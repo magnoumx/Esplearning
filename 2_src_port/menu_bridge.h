@@ -262,6 +262,7 @@ int br_config_get(const struct BR_Config* b, const char* key);
  */
 int         br_config_count(void);
 const char* br_config_key(int index);
+const char* br_config_key_for_offset(size_t offset);
 int         br_config_range(const char* key, int* lo, int* hi);
 void br_menu_post(const char* msg);
 int br_start_menu(void);

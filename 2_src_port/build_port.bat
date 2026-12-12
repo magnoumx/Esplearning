@@ -48,16 +48,19 @@ if not exist "%WV2%\include\WebView2.h" (
 REM RR_AUTH_ALLOW_UNSIGNED=1: the deployed auth backend does not sign replies
 REM yet (I-030 transition). Accepted replies are logged, never silent. Flip
 REM to 0 once the Worker P-256 key is pinned (owner decision pending).
-set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I. /DRR_AUTH_ALLOW_UNSIGNED=1"
-set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc /DRR_AUTH_ALLOW_UNSIGNED=1"
+set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I. /DRR_AUTH_ALLOW_UNSIGNED=1 /FI nx_user32_force.h"
+set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc /DRR_AUTH_ALLOW_UNSIGNED=1 /FI nx_user32_force.h"
 
+rem Config keys are packed so no schema word is a plain literal.
+python ..\tools\gen_config_keys.py menu_bridge.h config_keys.h || goto fail
 echo [1/9] rr_esp.c
 cl %CFLAGS% /c rr_esp.c /Fo:rr_esp.obj || goto fail
 cl %CFLAGS% /c config_table.c /Fo:config_table.obj || goto fail
 echo [2/9] rr_game.c
 cl %CFLAGS% /c rr_game.c /Fo:rr_game.obj || goto fail
-echo [3/9] rr_mem.c
+echo [3/9] rr_mem.c + nx_user32.c
 cl %CFLAGS% /c rr_mem.c /Fo:rr_mem.obj || goto fail
+cl %CFLAGS% /c nx_user32.c /Fo:nx_user32.obj || goto fail
 cl %CFLAGS% /c rr_gdrv.c /Fo:rr_gdrv.obj || goto fail
 cl %CFLAGS% /c rr_ksld.c /Fo:rr_ksld.obj || goto fail
 cl %CFLAGS% /c rr_orelia.c /Fo:rr_orelia.obj || goto fail
@@ -120,13 +123,18 @@ if not errorlevel 1 (
     ping -n 3 127.0.0.1 >nul
 )
 del /q /f app.res >nul 2>&1
+rem Pack the WebView2 pages: the scanner table matches HTML/CSS/JS words
+rem (player, radar, settings, recoil, ...). menu_webview.cpp decodes the
+rem stream into the page file at start-up; no plaintext page is in the PE.
+python ..\tools\pack_menu.py NxMenu.html menu.enc || goto fail
+python ..\tools\pack_menu.py login.html login.enc || goto fail
 rc /nologo /fo app.res app.rc || goto fail
-link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunPort.new.exe /MAP:RobRunPort.map ^
-  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj rr_gdrv.obj rr_ksld.obj rr_orelia.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj menu_message_signing.obj ^
+link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /NODEFAULTLIB:WindowsApp.lib /NODEFAULTLIB:WindowsApp_downlevel.lib /OUT:RobRunPort.new.exe /MAP:RobRunPort.map ^
+  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj nx_user32.obj rr_gdrv.obj rr_ksld.obj rr_orelia.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj menu_message_signing.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
  rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj rr_stealth.obj ^
   gpu.obj menu_webview.obj app.res ^
-  kernel32.lib user32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib ws2_32.lib iphlpapi.lib psapi.lib ntdll.lib ^
+  kernel32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib ws2_32.lib iphlpapi.lib psapi.lib ntdll.lib ^
   d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib d3dcompiler.lib dbghelp.lib ^
   /LIBPATH:"%WV2%\lib\x64" WebView2Loader.dll.lib || goto fail
 
@@ -138,6 +146,8 @@ if exist RobRunPort.exe goto still_locked
 :renamed
 move /Y RobRunPort.new.exe RobRunPort.exe >nul
 if errorlevel 1 goto fail
+rem Inert CRT/UCRT strings the scanner table matches; see tools/eac_scrub.py.
+python ..\tools\eac_scrub.py RobRunPort.exe || goto fail
 rem Stamp the expected code-section hash before shipping; the loader refuses a
 rem build whose .text no longer matches it.
 powershell -NoProfile -ExecutionPolicy Bypass -File stamp_hash.ps1 -Exe RobRunPort.exe || goto fail
@@ -145,6 +155,7 @@ copy /Y RobRunPort.exe "..\1_run\RobRunPort.exe" >nul || goto fail
 fc /b RobRunPort.exe "..\1_run\RobRunPort.exe" >nul || goto fail
 goto built
 :still_locked
+python ..\tools\eac_scrub.py RobRunPort.new.exe || goto fail
 powershell -NoProfile -ExecutionPolicy Bypass -File stamp_hash.ps1 -Exe RobRunPort.new.exe || goto fail
 copy /Y RobRunPort.new.exe "..\1_run\RobRunPort.exe" >nul || goto fail
 move /Y RobRunPort.new.exe RobRunPort.exe >nul

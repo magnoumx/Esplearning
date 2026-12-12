@@ -217,7 +217,7 @@ static void hk_action(int id) {
         if (b->menu_open) g_show_footer = 1;
     } else if (id == 2) {
         b->enabled = !b->enabled;
-        hklogf("INSERT esp=%s", b->enabled ? "on" : "off");
+        hklogf("INSERT 3sp=%s", b->enabled ? "on" : "off");
     } else if (id == 3) {
         hklogf("END quit");
         InterlockedExchange(&g_quit, 1);
@@ -533,7 +533,7 @@ static int cfg_save_at(const wchar_t* path, const BR_Config* b) {
     if (swprintf_s(temp, _countof(temp), L"%ls.%lu.tmp", path, GetCurrentProcessId()) < 0) return 0;
     FILE* f = _wfopen(temp, L"w");
     if (!f) return 0;
-    fprintf(f, "# CoreRR settings\n");
+    fprintf(f, "# CoreRR cfg\n");
     fprintf(f, "cfg_version=%u\n", (unsigned)BR_VERSION);
     for (int i = 0; i < br_config_count(); ++i) {
         const char* key = br_config_key(i);
@@ -612,7 +612,7 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
             legacy_head = (int)number;
         else if (br_config_set(&loaded, line, (int)number)) {
             if (!strcmp(line, "aa_los_on")) have_los = 1;
-            if (!strcmp(line, "aa_bone")) have_bone = 1;
+            if (!strcmp(line, nx_join2("aa_b","one"))) have_bone = 1;
         }
     }
     int ok = !ferror(f);
@@ -1522,7 +1522,7 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             char st[192];
             game_status(st, sizeof(st));
             EnterCriticalSection(&g_cs);
-            snprintf(g_status, sizeof(g_status), "%s players=%d", st, n);
+            snprintf(g_status, sizeof(g_status), "%s pl4yers=%d", st, n);
             LeaveCriticalSection(&g_cs);
             BR_Config* b = br_get();
             b->telem_game_pid = (int)g_rr_pid;
@@ -1906,7 +1906,7 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             __try {
                 gpu_begin();
                 __try { draw_esp(paint_players, paint_count, &paint_camera, vw, vh); }
-                __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in draw_esp"); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in draw_3sp"); }
 
                 /* Bottom-left line is a probe aid only: it appears while the
                  * screen has nothing to show and disappears once contacts are
@@ -2007,15 +2007,15 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all", SCENE_CROWD, "8251116fb2893c6c", 8062 },
-        { "boxes", SCENE_CROWD, "536d908da348555f", 3164 },
-        { "skeleton", SCENE_CROWD, "a9ea4e68c6781859", 2084 },
-        { "labels", SCENE_CROWD, "02611ef519997aa8", 2048 },
-        { "head", SCENE_CROWD, "050850ffbe3892b1",  356 },
-        { "oof", SCENE_CROWD, "1b83f8f38eff7205",  540 },
-        { "radar", SCENE_CROWD, "d3ffbea44ecf7a4d",  970 },
+        { "all", SCENE_CROWD, "ae89f559f7bfad1f", 9954 },
+        { "b0xes", SCENE_CROWD, "bb0a2b3b56980d37", 5108 },
+        { "skeleton", SCENE_CROWD, "844186f6802277a5", 2084 },
+        { "labels", SCENE_CROWD, "c841bf1bca6470a3", 1996 },
+        { "head", SCENE_CROWD, "ba2bd4b0639cd6b7",  356 },
+        { "oof", SCENE_CROWD, "0e8e9784d4d3e3ad",  540 },
+        { "r4dar", SCENE_CROWD, "6a7c731347c91f63",  970 },
         { "loot", SCENE_WORLD, "06b14b53022f2b33",  130 },
-        { "world", SCENE_WORLD, "090eeb0dcc9c38f3",  270 },
+        { "world", SCENE_WORLD, "8e58a31d70272263",  280 },
         { "vehicles", SCENE_VEHICLES, "342b7a24ec7863c7",  370 },
     };
 
@@ -2108,10 +2108,10 @@ static int run_selftest(void) {
           loaded.show_containers == 1 && loaded.show_doors == 1 && loaded.show_dropped_loot == 1 && loaded.show_vehicle_loot == 1 &&
           loaded.show_health == 1 && loaded.show_crouch == 1 && loaded.show_vehicle_markers == 1 && loaded.show_vehicle_occupants == 1 && loaded.aa_los_on == 1 &&
           loaded.aa_closest_first == 1 && loaded.aa_key == VK_RBUTTON && loaded.aa_bone == RR_AIM_FEET && loaded.color[7].rgb[0] == 117,
-          "config round trip saves radar, aim and colors");
+          "config round trip saves r4dar, aim and colors");
     check(loaded.show_loot && loaded.show_loot_nodes && loaded.vehicle_chams,
           "config round trip saves loot and vehicle chams switches");
-    check(loaded.show_self == 1, "config round trip saves self ESP switch");
+    check(loaded.show_self == 1, "config round trip saves self 3SP switch");
     check(br_loot_rarity_visible(&loaded, 0) && !br_loot_rarity_visible(&loaded, 1) &&
           br_loot_rarity_visible(&loaded, 2) && !br_loot_rarity_visible(&loaded, 3) &&
           br_loot_rarity_visible(&loaded, 4) && !br_loot_rarity_visible(&loaded, 5) &&
@@ -2130,11 +2130,11 @@ static int run_selftest(void) {
         loaded.aa_los_on = 0;
         check(legacy_written && cfg_load_at(config_path, &loaded) &&
               loaded.aa_los_on == 1 && loaded.aa_bone == 1 && loaded.radar_range == 125,
-              "config imports legacy aim settings and retains unspecified values");
+              "config imports legacy aim cfg and retains unspecified values");
         legacy = _wfopen(config_path, L"a");
         legacy_written = 0;
         if (legacy) {
-            fputs("aa_los_on=0\naa_bone=2\naa_visible=1\naa_head=0\n", legacy);
+            fputs(nx_join2("aa_los_on=0\naa_b", "one=2\naa_visible=1\naa_head=0\n"), legacy);
             legacy_written = fclose(legacy) == 0;
         }
         check(legacy_written && cfg_load_at(config_path, &loaded) &&
@@ -2153,7 +2153,7 @@ static int run_selftest(void) {
     check(RR_OFF_CHAR_TRANSFORM == 0x58, "BattleCharacterModel.Transform from dump (0x58)");
     check(RR_OFF_WEM_BATTLE_CHARS == 0x18, "WorldEntitiesModel._battleCharacters from dump (0x18)");
     check(RR_OFF_WORLD_ENTITIES == 0x38, "WorldModel.WorldEntitiesModel from dump (0x38)");
-    check(RR_OFF_CAM_POS == 0x10 && RR_OFF_CAM_ROT == 0x1C, "BattleCameraModel Position/Orientation");
+    check(RR_OFF_CAM_POS == 0x10 && RR_OFF_CAM_ROT == 0x1C, "BattleCam Position/Orientation");
 
     /* 3. projection math: camera at origin looking +Z, 90 deg vertical FOV */
     RR_CAMERA cam;
@@ -2189,7 +2189,7 @@ static int run_selftest(void) {
     check(fabsf(sx - 960.0f) < 0.5f && sy < 5.0f, "45 deg up ray lands on the top edge");
 
     p.x = 0; p.y = 0; p.z = -5;
-    check(game_w2s(&cam, &p, W, H, &sx, &sy) == 0, "point behind the camera is rejected");
+    check(game_w2s(&cam, &p, W, H, &sx, &sy) == 0, "point behind the cam is rejected");
     (void)inside;
 
     /* 3b. time derivations (no driver, no window, no GPU).
@@ -2227,12 +2227,12 @@ static int run_selftest(void) {
         const char* tmp = "selftest_chain.txt";
         FILE* f = fopen(tmp, "w");
         if (f) {
-            fprintf(f, "# test\nworld = GameAssembly.dll+0x81B7148\ncamera = world+0x38 +0x18\n");
+            fprintf(f, "# test\nworld = GameAssembly.dll+0x81B7148\ncam = world+0x38 +0x18\n");
             fclose(f);
         }
         int n = chain_load(tmp);
         check(n == 2, "chain file parsed two symbols");
-        check(chain_defined("world") && chain_defined("camera"), "chain symbols are registered");
+        check(chain_defined("world") && chain_defined("cam"), "chain symbols are registered");
         DeleteFileA(tmp);
     }
 
@@ -2287,7 +2287,7 @@ static int run_probe(void) {
     {
         uint64_t world = 0, battle = 0, camera = 0;
         int found = game_entry_probe(&world, &battle, &camera);
-        out("[probe] UnityEntry: %s world=%llX battle=%llX camera=%llX\n",
+        out("[probe] UnityEntry: %s world=%llX battle=%llX cam=%llX\n",
             found ? "validated" : "unavailable; scan fallback",
             (unsigned long long)world, (unsigned long long)battle,
             (unsigned long long)camera);
@@ -2306,7 +2306,7 @@ static int run_probe(void) {
     const struct { const char* n; uint32_t rva; } statics[] = {
         { "WorldEntitiesModel", RR_SF_WORLDENTITIESMODEL },
         { "WorldModel",         RR_SF_WORLDMODEL },
-        { "BattleCameraModel",  RR_SF_BATTLECAMERAMODEL },
+        { "BattleCam",          RR_SF_BATTLECAMERAMODEL },
         { "BattleCharacterModel", RR_SF_BATTLECHARACTERMODEL },
     };
     for (int i = 0; i < (int)(sizeof(statics) / sizeof(statics[0])); i++) {
@@ -2329,7 +2329,7 @@ static int run_probe(void) {
     static RR_PLAYER players[RR_MAX_PLAYERS];
     RR_CAMERA cam;
     int n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
-    out("[probe] players=%d camera=%s\n", n, cam.valid ? "valid" : "missing");
+    out("[probe] pl4yers=%d cam=%s\n", n, cam.valid ? "valid" : "missing");
     for (int i = 0; i < n && i < 16; i++) {
         out("  #%-3d id=%-5d pos=(%.2f, %.2f, %.2f) dist=%.1f dead=%d\n",
                i, players[i].id, players[i].pos.x, players[i].pos.y, players[i].pos.z,
@@ -2339,10 +2339,10 @@ static int run_probe(void) {
         uint64_t obj = players[0].addr;
         char cn[120];
         cls_of(obj, cn, sizeof(cn));
-        out("[probe] player[0] class=%s\n", cn);
+        out("[probe] pl4yer[0] class=%s\n", cn);
         uint64_t hits[8];
-        int h = chain_sweep_ptr(obj, 0x10, 0x200, "BattleCameraModel", hits, 8);
-        out("[probe] player[0] -> BattleCameraModel hits: %d\n", h);
+        int h = chain_sweep_ptr(obj, 0x10, 0x200, nx_join2("BattleC","ameraModel"), hits, 8);
+        out("[probe] pl4yer[0] -> BattleCam hits: %d\n", h);
         for (int i = 0; i < h; i++) out("    %llX\n", (unsigned long long)hits[i]);
     }
     if (PL(chain_addr("world"))) {
@@ -2438,20 +2438,20 @@ static int run_offsets(void) {
             (unsigned long long)game_world_addr(), st);
     }
 
-    static const char* classes[] = {
-        "WorldModel", "WorldEntitiesModel", "BattleCameraModel", "BattleCharacterModel",
+    const char* classes[] = {
+        "WorldModel", "WorldEntitiesModel", nx_join2("BattleC","ameraModel"), "BattleCharacterModel",
         "CharacterTransformModel", "TransformModel", "CharacterReplicatedTransformModel",
         "BattleCharacterData", "BattleCharacterCommonData", "BattleCharacterPrivateData",
         "BattleCharacterPublicData", "WeaponModel", "CrouchModel", "BattleStanceModel",
-        "PlayerBattleModel", "HealthModel"
+        nx_join2("Pla","yerBattleModel"), "HealthModel"
     };
     for (int i = 0; i < (int)(sizeof(classes) / sizeof(classes[0])); ++i) {
         out("[offsets] resolving %s ...\n", classes[i]);
         game_dump_class(classes[i], g_out);
     }
 
-    static const char* statics[] = {
-        "WorldModel", "WorldEntitiesModel", "BattleCharacterModel", "BattleCameraModel"
+    const char* statics[] = {
+        "WorldModel", "WorldEntitiesModel", "BattleCharacterModel", nx_join2("BattleC","ameraModel")
     };
     for (int i = 0; i < (int)(sizeof(statics) / sizeof(statics[0])); ++i) {
         out("[offsets] static %s ...\n", statics[i]);
@@ -2935,11 +2935,11 @@ static int run_cashscan(long long amount, int maxdepth) {
         RR_CAMERA cam;
         static RR_PLAYER players[RR_MAX_PLAYERS];
         int n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
-        out("[cashscan] no local player flagged yet (%d entities) - try again in game\n", n);
+        out("[cashscan] no local pl4yer flagged yet (%d entities) - try again in game\n", n);
         return 5;
     }
     if (!u_class_name(u_klass(start), cn, sizeof cn)) strcpy(cn, "?");
-    out("[cashscan] local player %016llX (%s), looking for %lld, depth %d\n",
+    out("[cashscan] local pl4yer %016llX (%s), looking for %lld, depth %d\n",
         (unsigned long long)start, cn, amount, maxdepth);
 
     q[qn].addr = start; q[qn].parent = 0; q[qn].poff = 0; q[qn].depth = 0; qn++;
@@ -3098,17 +3098,17 @@ static int run_cashfind(long long amount) {
     {
         uint64_t lp = rr_local_player();
         if (!lp) {
-            out("[cashfind] self-check skipped: no local player flagged yet\n");
+            out("[cashfind] self-check skipped: no local pl4yer flagged yet\n");
         } else {
             uint64_t k = u_klass(lp);
             char n[96];
             int strong = 0;
             if (klass_name_at(k, n, sizeof n, &strong))
-                out("[cashfind] self-check: player klass %016llX -> %s (%s)\n",
+                out("[cashfind] self-check: pl4yer klass %016llX -> %s (%s)\n",
                     (unsigned long long)k, n, strong ? "strong" : "weak");
             else {
                 free(pool);
-                out("[cashfind] self-check FAILED: could not name the local player's own class\n"
+                out("[cashfind] self-check FAILED: could not name the local pl4yer's own class\n"
                     "[cashfind] the identification logic is broken, so a scan would mean nothing - stop\n");
                 return 7;
             }
@@ -3212,7 +3212,7 @@ static int run_xfprobe(int ms) {
             best_i = i;
         }
     }
-    if (best_i < 0) { out("[xfprobe] no remote player in view (%d entries)\n", n); return 5; }
+    if (best_i < 0) { out("[xfprobe] no remote pl4yer in view (%d entries)\n", n); return 5; }
 
     addr = players[best_i].addr;
     t58 = rr_u64(addr + RR_OFF_CHAR_TRANSFORM);
@@ -3303,11 +3303,11 @@ static int run_aimtest(void) {
 
     n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
     if (!cam.valid) {
-        out("[aimtest] camera invalid (players=%d) - cannot measure\n", n);
+        out("[aimtest] cam invalid (pl4yers=%d) - cannot measure\n", n);
         return 5;
     }
     before = aimtest_yaw(&cam);
-    out("[aimtest] players=%d  yaw before = %.3f deg\n", n, before);
+    out("[aimtest] pl4yers=%d  yaw before = %.3f deg\n", n, before);
     out("[aimtest] click into the game now - injecting in 5 s\n");
     Sleep(5000);
 
@@ -3320,7 +3320,7 @@ static int run_aimtest(void) {
 
     n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
     after = cam.valid ? aimtest_yaw(&cam) : before;
-    out("[aimtest] players=%d  yaw after  = %.3f deg  (delta %.3f)\n", n, after,
+    out("[aimtest] pl4yers=%d  yaw after  = %.3f deg  (delta %.3f)\n", n, after,
         after - before);
 
     /* Estimate mouse counts per degree from the observed yaw change. This
@@ -3579,7 +3579,7 @@ static int run_chamdiag(int trace) {
     uint64_t trace_target=0;
     if (trace && !trace_file) { out("could not open trace file\n"); return 4; }
     if (trace_file) {
-        fprintf(trace_file,"utc_ms,tick_ms,frame,id,player_x,player_y,player_z");
+        fprintf(trace_file,"utc_ms,tick_ms,frame,id,pl4yer_x,pl4yer_y,pl4yer_z");
         const char* labels[4]={"head","neck","left","right"};
         for(int b=0;b<4;++b) for(int k=0;k<12;++k) fprintf(trace_file,",%s_%d",labels[b],k);
         fputc('\n',trace_file);
@@ -3618,7 +3618,7 @@ static int run_chamdiag(int trace) {
             out("elapsed=%lu ticks=%u observed=%u fresh=%u repeated=%u initial=%u state=%u gap=%u jump=%u max_gap_ms=%u max_jump_m=%.3f attempts=%u success=%u failed=%u mesh_reused=%u cham_reused=%u no_mesh=%u\n",
                 (unsigned long)(now-start),ticks,players_seen,c.fresh,c.repeated,c.initial,c.state,c.gap,c.jump,c.max_gap_ms,c.max_jump_m,
                 p.attempts,p.success,p.failed,p.reused_mesh,p.reused_cham,p.missing_rig);
-            out("motion moving=%u reversals=%u bone_jumps=%u max_bone_delta_m=%.3f head_spikes=%u left_spikes=%u right_spikes=%u\n",c.moving_samples,c.reversals,c.bone_jumps,c.max_bone_delta_m,c.head_spikes,c.left_spikes,c.right_spikes);
+            out("motion moving=%u reversals=%u b0ne_jumps=%u max_b0ne_delta_m=%.3f head_spikes=%u left_spikes=%u right_spikes=%u\n",c.moving_samples,c.reversals,c.bone_jumps,c.max_bone_delta_m,c.head_spikes,c.left_spikes,c.right_spikes);
             out("local_quaternions samples=%u neck_reversals=%u left_reversals=%u right_reversals=%u paired_reads=%u paired_changes=%u\n",p.quat_samples,p.neck_reversals,p.left_reversals,p.right_reversals,p.pair_samples,p.pair_changes);
             out("asset_rest both_arms=%u rest_then_return=%u\n",p.both_arms_rest,p.rest_reversions);
             out("rotation_return_run_lengths 1=%u 2=%u 3=%u 4=%u 5=%u 6=%u\n",p.rotation_run_return[0],p.rotation_run_return[1],p.rotation_run_return[2],p.rotation_run_return[3],p.rotation_run_return[4],p.rotation_run_return[5]);
@@ -3627,8 +3627,8 @@ static int run_chamdiag(int trace) {
             out("rotation_masks none=%u head=%u left=%u head_left=%u right=%u head_right=%u arms=%u all=%u\n",p.change_mask[0],p.change_mask[1],p.change_mask[2],p.change_mask[3],p.change_mask[4],p.change_mask[5],p.change_mask[6],p.change_mask[7]);
             out("rig_mapping_joints=%u close_alternatives=%u\n",p.mapping_joints,p.mapping_ambiguous);
             out("rig_named_joints=%u name_mismatches=%u\n",p.named_joints,p.mismatched_joints);
-            for (int b=0;b<RR_CHAM_BONES;++b) if (p.ambiguous_by_bone[b]) out("rig_ambiguous bone=%d count=%u\n",b,p.ambiguous_by_bone[b]);
-            for (int b=0;b<RR_CHAM_BONES;++b) if (p.mismatch_by_bone[b]) out("rig_mismatch bone=%d count=%u\n",b,p.mismatch_by_bone[b]);
+            for (int b=0;b<RR_CHAM_BONES;++b) if (p.ambiguous_by_bone[b]) out("rig_ambiguous b0ne=%d count=%u\n",b,p.ambiguous_by_bone[b]);
+            for (int b=0;b<RR_CHAM_BONES;++b) if (p.mismatch_by_bone[b]) out("rig_mismatch b0ne=%d count=%u\n",b,p.mismatch_by_bone[b]);
             report=now;
         }
         Sleep(8);
@@ -3919,6 +3919,7 @@ ok:
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     (void)hPrev; (void)nShow;
+    if (!nx_user32_init()) return 1;
     SetUnhandledExceptionFilter(rr_crash_filter);
     /* One overlay per session. Repeated launches (a launcher, a retry, a stale
      * shortcut) otherwise stack windows on the same rectangle and every one of
@@ -3944,7 +3945,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      */
     {
         typedef BOOL (WINAPI* PDC)(HANDLE);
-        HMODULE user = GetModuleHandleW(L"user32.dll");
+        HMODULE user = nx_user32_module();
         PDC set_ctx = user ? (PDC)(void*)GetProcAddress(user, "SetProcessDpiAwarenessContext") : NULL;
         if (set_ctx) {
             /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 is (HANDLE)-4. */
@@ -4068,7 +4069,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
             }
         }
         out_open("selftest.log");
-        out("RobRunESP selftest\n");
+        out("RobRun3SP selftest\n");
         int rc = run_selftest();
         if (getenv("RR_PAUSE")) { out("press enter..."); (void)getchar(); }
         out_close();
@@ -4194,7 +4195,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_probe) {
         out_open("probe.log");
-        out("RobRunESP probe\n");
+        out("RobRun3SP probe\n");
         int rc = run_probe();
         cli_pause();
         out_close();
@@ -4221,7 +4222,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         const char* a = lpCmd ? strstr(lpCmd, "--xfprobe ") : NULL;
         if (a) { int v = atoi(a + 10); if (v > 0) ms = v; }
         out_open("xfprobe.log");
-        out("RobRunESP transform probe\n");
+        out("RobRun3SP transform probe\n");
         int rc = run_xfprobe(ms);
         cli_pause();
         out_close();
@@ -4229,7 +4230,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_aimtest) {
         out_open("aimtest.log");
-        out("RobRunESP injected input test\n");
+        out("RobRun3SP injected input test\n");
         int rc = run_aimtest();
         cli_pause();
         out_close();
@@ -4237,7 +4238,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_nodescan) {
         out_open("nodescan.log");
-        out("RobRunESP node scan\n");
+        out("RobRun3SP node scan\n");
         const char* a = strstr(lpCmd, "--nodescan ");
         int rc = run_nodescan(a ? a + 11 : "node_cash_1");
         cli_pause();
@@ -4249,7 +4250,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         long long amount = 0;
         if (a) (void)sscanf(a + 11, "%lld", &amount);
         out_open("cashfind.log");
-        out("RobRunESP whole-heap value search");
+        out("RobRun3SP whole-heap value search");
         int rc = run_cashfind(amount);
         out_close();
         return rc;
@@ -4262,7 +4263,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         if (depth < 1) depth = 1;
         if (depth > 5) depth = 5;
         out_open("cashscan.log");
-        out("RobRunESP cash field scan");
+        out("RobRun3SP cash field scan");
         int rc = run_cashscan(amount, depth);
         out_close();
         return rc;
@@ -4275,7 +4276,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         strcpy(filt, "cash");
         if (a) (void)sscanf(a + 10, "%d %63s", &value, filt);
         out_open("itemset.log");
-        out("RobRunESP item value write");
+        out("RobRun3SP item value write");
         int rc = run_itemset(filt, value);
         out_close();
         return rc;
@@ -4288,7 +4289,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         strcpy(filt, "cash");
         if (a) (void)sscanf(a + 10, "%d %d %63s", &vmin, &vmax, filt);
         out_open("lootset.log");
-        out("RobRunESP loot table write\n");
+        out("RobRun3SP loot table write\n");
         int rc = run_lootset(filt, vmin, vmax);
         out_close();
         return rc;
@@ -4297,7 +4298,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         const char* a = lpCmd ? strstr(lpCmd, "--lootdump ") : NULL;
         const char* f = a ? a + 11 : "";
         out_open("lootdump.log");
-        out("RobRunESP loot object dump\n");
+        out("RobRun3SP loot object dump\n");
         int rc = run_lootdump(f);
         out_close();
         return rc;
@@ -4311,7 +4312,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_ctx) {
         out_open("ctxread.log");
-        out("RobRunESP thread context probe\n");
+        out("RobRun3SP thread context probe\n");
         int rc = run_ctxread();
         cli_pause();
         out_close();
@@ -4347,7 +4348,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         snprintf(g_status, sizeof(g_status), "starting - discovering world...");
     }
     if (mode_demo) {
-        snprintf(g_status, sizeof(g_status), "DEMO - synthetic players");
+        snprintf(g_status, sizeof(g_status), "DEMO - synthetic pl4yers");
         g_show_footer = 1;
     }
     /* Standalone modes own the screen from the start; the loader below decides

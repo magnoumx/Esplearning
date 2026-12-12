@@ -631,41 +631,6 @@ footer .keys{gap:8px}
  #head .brand span,#app>footer{color:CanvasText}
 }
 
-/* ---------- Settings Search & Appearance Profiles ---------- */
-.nx-searchbar{
-  position:sticky;top:0;z-index:12;
-  display:flex;align-items:center;gap:8px;
-  height:34px;padding:0 10px;margin:0 0 12px;
-  border-radius:8px;
-  background:rgba(7,14,9,.92);
-  box-shadow:inset 0 0 0 1px rgba(190,255,198,.14),0 4px 14px rgba(0,0,0,.32);
-  backdrop-filter:blur(8px);
-}
-.nx-searchbar:focus-within{box-shadow:inset 0 0 0 1px var(--accent-fill),0 4px 16px rgba(0,181,1,.14)}
-.nx-searchbar svg{width:14px;height:14px;color:var(--text-3);flex:none}
-.nx-searchbar input{
-  flex:1;min-width:0;border:0;background:transparent;color:var(--text);
-  font:500 12.5px/1.2 var(--font-text);outline:none;user-select:text;
-}
-.nx-searchbar input::placeholder{color:var(--text-3)}
-.nx-searchbar .scount{font:600 10.5px/1 var(--font-display);color:var(--accent-text);letter-spacing:.03em;white-space:nowrap}
-.nx-searchbar .sclear{width:22px;height:22px;border-radius:5px;display:inline-grid;place-items:center;color:var(--text-3)}
-.nx-searchbar .sclear:hover{background:var(--well-hover);color:var(--text)}
-.nx-searchbar kbd{font-size:10px;padding:2px 5px;color:var(--text-3)}
-#pages.is-searching section[role="tabpanel"]:not(.search-hit){display:none!important}
-#pages.is-searching section[role="tabpanel"].search-hit{display:block!important;margin-bottom:14px}
-#pages.is-searching .phead p{display:none}
-#pages.is-searching .phead{padding:0 1px 7px}
-#pages.is-searching .phead h1{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text)}
-#pages.is-searching .card:not(.search-hit){display:none!important}
-#pages.is-searching .row:not(.search-hit),#pages.is-searching .srow:not(.search-hit),#pages.is-searching .bind:not(.search-hit),#pages.is-searching .swatch:not(.search-hit),#pages.is-searching .chip:not(.search-hit){display:none!important}
-#nxSearchEmpty{
-  padding:28px 16px;text-align:center;border-radius:10px;
-  background:rgba(14,25,17,.55);box-shadow:inset 0 0 0 1px var(--line);
-  color:var(--text-2);font-size:13px;
-}
-#nxSearchEmpty b{display:block;font:600 14px/1.3 var(--font-display);color:var(--text);margin-bottom:6px}
-#nxSearchEmpty .btn{margin-top:12px}
 
 .nx-accents{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
 .nx-dot-btn{
@@ -793,10 +758,6 @@ footer .keys{gap:8px}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5L12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5L12 13l8-4.5M12 13v7" opacity=".6"/></svg>
         Loot
       </button>
-      <button type="button" role="tab" data-tab="world" aria-selected="false" aria-controls="world" tabindex="-1" aria-label="World" data-tip="World">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 4 5.3 4 8.5s-1.5 6.1-4 8.5c-2.5-2.4-4-5.3-4-8.5s1.5-6.1 4-8.5z"/></svg>
-        World
-      </button>
       <button type="button" role="tab" data-tab="aim" aria-selected="false" aria-controls="aim" tabindex="-1" aria-label="Aim" data-tip="Aim">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21"/></svg>
         Aim
@@ -821,18 +782,6 @@ footer .keys{gap:8px}
 </nav>
 
     <main id="pages">
-      <div class="nx-searchbar" role="search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="nxSearch" type="search" placeholder="Search settings across all tabs..." aria-label="Search settings" autocomplete="off" spellcheck="false">
-        <span class="scount" id="nxSearchCount" hidden></span>
-        <kbd id="nxSearchKbd">/</kbd>
-        <button class="sclear" id="nxSearchClear" type="button" aria-label="Clear search" hidden><svg class="i" style="width:12px;height:12px"><use href="#i-x"/></svg></button>
-      </div>
-      <div id="nxSearchEmpty" hidden>
-        <b>No matching settings</b>
-        <span id="nxSearchEmptyText">Try another keyword such as box, radar, aim, or loot.</span>
-        <div><button class="btn" id="nxSearchReset" type="button">Clear search</button></div>
-      </div>
 
       <!-- Players. -->
       <section id="players" role="tabpanel" aria-label="Players">
@@ -1054,43 +1003,6 @@ footer .keys{gap:8px}
       </section>
 
       <!-- Aim. -->
-      <!-- World. -->
-      <section id="world" role="tabpanel" aria-label="World" hidden>
-        <div class="phead">
-          <h1>World</h1>
-          <p>Static props and vehicles the client already knows about. A kind stays empty
-             when the game does not spawn it nearby.</p>
-        </div>
-        <div class="grid">
-          <article class="card">
-            <h2>Master</h2>
-            <div class="rows">
-              <label class="row"><span>World ESP<small>Vehicles and every prop kind below</small></span><input type="checkbox" data-key="master_world"><i class="sw"></i></label>
-            </div>
-          </article>
-          <article class="card">
-            <h2>Prop kinds</h2>
-            <div class="rows">
-              <label class="row"><span>Cameras</span><input type="checkbox" data-key="show_cameras"><i class="sw"></i></label>
-              <label class="row"><span>Alarms</span><input type="checkbox" data-key="show_alarms"><i class="sw"></i></label>
-              <label class="row"><span>Bases</span><input type="checkbox" data-key="show_bases"><i class="sw"></i></label>
-              <label class="row"><span>Workbenches</span><input type="checkbox" data-key="show_workbenches"><i class="sw"></i></label>
-              <label class="row"><span>ATMs</span><input type="checkbox" data-key="show_atms"><i class="sw"></i></label>
-              <label class="row"><span>Body bags</span><input type="checkbox" data-key="show_bodybags"><i class="sw"></i></label>
-              <label class="row"><span>Utility props<small>First aid, cop boxes, buyers, POI</small></span><input type="checkbox" data-key="show_misc_world"><i class="sw"></i></label>
-              <label class="row"><span>Storage</span><input type="checkbox" data-key="show_storage"><i class="sw"></i></label>
-              <label class="row"><span>Defences</span><input type="checkbox" data-key="show_defences"><i class="sw"></i></label>
-              <label class="row"><span>Garages</span><input type="checkbox" data-key="show_garages"><i class="sw"></i></label>
-              <label class="row"><span>Grow tables</span><input type="checkbox" data-key="show_growtables"><i class="sw"></i></label>
-              <label class="row"><span>Crypto farms</span><input type="checkbox" data-key="show_crypto"><i class="sw"></i></label>
-              <label class="srow"><span class="top"><span>World range</span><output></output></span><input type="range" min="5" max="2000" step="5" value="300" data-key="world_range" data-scale="100" data-unit=" m"></label>
-            </div>
-            <p>Props the client already knows about. A kind stays empty if the game does
-               not spawn it nearby.</p>
-          </article>
-
-        </div>
-      </section>
 
       <section id="aim" role="tabpanel" aria-label="Aim" hidden>
         <div class="phead">
@@ -1116,8 +1028,6 @@ footer .keys{gap:8px}
               <label class="srow"><span class="top"><span>Humanization</span><output></output></span><input type="range" min="0" max="100" step="5" value="0" data-key="aa_humanize" data-unit=" %"></label>
               <label class="row"><span>Target line<small>Crosshair to the current aim point</small></span><input type="checkbox" data-key="show_target_line"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Multipoint size</span><output></output></span><input type="range" min="20" max="300" step="10" value="100" data-key="aa_multipoint_scale" data-unit=" %"></label>
-              <label class="row"><span>Target clan members</span><input type="checkbox" data-key="aa_target_clan"><i class="sw"></i></label>
-              <label class="row"><span>Target police coworkers</span><input type="checkbox" data-key="aa_target_police"><i class="sw"></i></label>
               <label class="row"><span>Target party<small>Aim at squad mates</small></span><input type="checkbox" data-key="aa_target_party"><i class="sw"></i></label>
             </div>
             <div class="status"><span>Collision data</span><output id="los">Off</output></div>
@@ -1177,6 +1087,7 @@ footer .keys{gap:8px}
               <div class="bind"><span>Overlay on/off</span><button type="button" data-bind="hk_overlay">Insert</button></div>
               <div class="bind"><span>Open this menu</span><button type="button" data-bind="hk_menu">F1</button></div>
               <div class="bind"><span>Panic (unload)</span><button type="button" data-bind="hk_panic">End</button></div>
+              <div class="bind"><span>Fight mode</span><button type="button" data-bind="hk_fight">F3</button></div>
             </div>
             <p>The overlay, menu and panic keys can all be rebound. Panic stops the
                reader and hides every window without closing the game.</p>
@@ -1201,7 +1112,6 @@ footer .keys{gap:8px}
           <article class="card">
             <h2>Settings</h2>
             <div class="rows">
-              <label class="row"><span>Show radar</span><input type="checkbox" data-key="radar_on" checked><i class="sw"></i></label>
               <label class="row"><span>Include world markers<small>Loot, containers, doors and vehicles</small></span><input type="checkbox" data-key="radar_world"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Radar range</span><output></output></span><input type="range" min="25" max="500" step="5" value="150" data-key="radar_range" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Marker size</span><output></output></span><input type="range" min="1" max="8" step="1" value="3" data-key="radar_marker_size" data-unit=" px"></label>
@@ -1278,6 +1188,7 @@ footer .keys{gap:8px}
           </article>
         </div>
       </section>
+
 
       <!-- Recoil control. -->
       <section id="rcs" role="tabpanel" aria-label="RCS" hidden>
@@ -1379,18 +1290,20 @@ footer .keys{gap:8px}
         </article>
         <article class="card"><h2>Configuration</h2><p>Save the current configuration or reload your saved preferences.</p><div class="nx-pref-actions"><button class="btn" id="save" type="button" data-tip="Save settings to CoreRR.cfg">Save</button>
 <button class="btn" id="load" type="button" data-tip="Reload settings from CoreRR.cfg">Load</button></div></article>
+        <article class="card"><h2>Hotkeys</h2>
+          <div class="rows">
+            <div class="row"><span>Toggle menu<small>Open and close this menu</small></span><button type="button" class="bind" data-bind="hk_menu">F1</button></div>
+            <div class="row"><span>Toggle overlay<small>Show or hide the ESP overlay</small></span><button type="button" class="bind" data-bind="hk_overlay">Insert</button></div>
+            <div class="row"><span>Exit / Panic<small>Close everything immediately</small></span><button type="button" class="bind" data-bind="hk_panic">End</button></div>
+            <div class="row"><span>Fight mode<small>Player ESP only, hide loot and world</small></span><button type="button" class="bind" data-bind="hk_fight">F3</button></div>
+          </div>
+          <p>Rebind any key by clicking the button and pressing your preferred key.</p>
+        </article>
       </div>
     </section>
 </main>
   </div>
 
-  <footer>
-    <span class="keys">
-      <span><kbd id="footMenuKey">F1</kbd> menu</span>
-      <span><kbd id="footOverlayKey">Insert</kbd> overlay</span>
-      <span><kbd id="footPanicKey">End</kbd> exit</span>
-    </span>
-  </footer>
 
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 </div>
@@ -1612,7 +1525,6 @@ renderProfiles();
 /* ---------- Tabs ---------- */
 const tabs = all("#rail [data-tab]");
 function activate(tab, focus) {
-  if ($("nxSearch") && $("nxSearch").value) clearSettingsSearch(false);
   for (const candidate of tabs) {
     const active = candidate === tab;
     candidate.setAttribute("aria-selected", String(active));
@@ -1624,92 +1536,43 @@ function activate(tab, focus) {
   if (focus) tab.focus();
 }
 
-/* ---------- Global Settings Search ---------- */
-const nxSearchInput = $("nxSearch");
-const nxSearchCount = $("nxSearchCount");
-const nxSearchClear = $("nxSearchClear");
-const nxSearchKbd = $("nxSearchKbd");
-const nxSearchEmpty = $("nxSearchEmpty");
-const searchPanels = all("#pages > section[role='tabpanel']");
-
-function clearSettingsSearch(refocusActive) {
-  if (!nxSearchInput) return;
-  nxSearchInput.value = "";
-  $("pages").classList.remove("is-searching");
-  if (nxSearchCount) nxSearchCount.hidden = true;
-  if (nxSearchClear) nxSearchClear.hidden = true;
-  if (nxSearchKbd) nxSearchKbd.hidden = false;
-  if (nxSearchEmpty) nxSearchEmpty.hidden = true;
-  for (const sec of searchPanels) {
-    sec.classList.remove("search-hit");
-    for (const el of all(".search-hit", sec)) el.classList.remove("search-hit");
+/* ---------- Smart Master Toggle Visibility ---------- */
+const MASTER_CHILDREN = {
+  master_player: '#players',
+  master_look:   '#players',
+  master_loot:   '#loot',
+  master_aim:    '#aim',
+  master_radar:  '#radar'
+};
+function applyMasterToggle(masterKey) {
+  const sectionSel = MASTER_CHILDREN[masterKey];
+  if (!sectionSel) return;
+  const section = document.querySelector(sectionSel);
+  if (!section) return;
+  const masterEls = controlsByKey[masterKey];
+  if (!masterEls || !masterEls.length) return;
+  const isOn = masterEls[0].type === 'checkbox' ? masterEls[0].checked : Number(masterEls[0].dataset.value || 1) !== 0;
+  const cards = all('.card', section);
+  for (const card of cards) {
+    const inputs = all('[data-key]', card);
+    /* A card is the master card if it CONTAINS the master toggle.
+     * The old check required ALL inputs to be master keys, which failed
+     * when the master card also had radar_on or other non-master controls. */
+    const isMasterCard = inputs.some(function(inp) {
+      return inp.dataset.key === masterKey;
+    });
+    if (isMasterCard) continue;
+    card.style.display = isOn ? '' : 'none';
   }
-  if (refocusActive && nxSearchInput) nxSearchInput.blur();
+}
+function applyAllMasterToggles() {
+  for (var k in MASTER_CHILDREN) applyMasterToggle(k);
 }
 
-function runSettingsSearch() {
-  if (!nxSearchInput) return;
-  const raw = nxSearchInput.value.trim();
-  const q = raw.toLowerCase();
-  if (!q) { clearSettingsSearch(false); return; }
-  const terms = q.split(/\s+/).filter(Boolean);
-  $("pages").classList.add("is-searching");
-  if (nxSearchClear) nxSearchClear.hidden = false;
-  if (nxSearchKbd) nxSearchKbd.hidden = true;
-  let totalHits = 0;
-  for (const sec of searchPanels) {
-    const tabText = (sec.getAttribute("aria-label") || "").toLowerCase();
-    let secHits = 0;
-    for (const card of all(".card", sec)) {
-      const cardHead = (card.querySelector("h2")?.textContent || "").toLowerCase();
-      let cardHits = 0;
-      const items = all(".row, .srow, .bind, .swatch, .chip", card);
-      for (const item of items) {
-        const keyAttr = (item.dataset.key || item.querySelector("[data-key]")?.dataset.key || "").replace(/_/g, " ");
-        const hay = (tabText + " " + cardHead + " " + item.textContent + " " + keyAttr).toLowerCase();
-        const match = terms.every(t => hay.includes(t));
-        item.classList.toggle("search-hit", match);
-        if (match) { ++cardHits; ++totalHits; }
-      }
-      card.classList.toggle("search-hit", cardHits > 0);
-      secHits += cardHits;
-    }
-    sec.classList.toggle("search-hit", secHits > 0);
-  }
-  if (nxSearchCount) {
-    nxSearchCount.textContent = totalHits === 1 ? "1 match" : totalHits + " matches";
-    nxSearchCount.hidden = false;
-  }
-  if (nxSearchEmpty) {
-    nxSearchEmpty.hidden = totalHits > 0;
-    if (!totalHits && $("nxSearchEmptyText")) {
-      $("nxSearchEmptyText").textContent = 'No settings matched "' + raw + '".';
-    }
-  }
-  $("pages").scrollTop = 0;
-}
-
-if (nxSearchInput) {
-  nxSearchInput.addEventListener("input", runSettingsSearch);
-  nxSearchClear.addEventListener("click", () => clearSettingsSearch(true));
-  $("nxSearchReset").addEventListener("click", () => clearSettingsSearch(true));
-}
-window.addEventListener("keydown", ev => {
-  if (binding || !prefModal.hidden) return;
-  const tag = document.activeElement && document.activeElement.tagName;
-  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-  if ((ev.ctrlKey && (ev.key === "f" || ev.key === "F")) || (!typing && !ev.ctrlKey && !ev.altKey && ev.key === "/")) {
-    if (nxSearchInput) {
-      ev.preventDefault();
-      nxSearchInput.focus();
-      nxSearchInput.select();
-    }
-  }
-});
 for (const tab of tabs) {
   tab.addEventListener("click", () => activate(tab));
 }
-$("rail").addEventListener("keydown", event => {
+if ($("rail")) $("rail").addEventListener("keydown", event => {
   const index = tabs.indexOf(document.activeElement);
   if (index < 0) return;
   let next = -1;
@@ -1895,6 +1758,7 @@ function commitKey(key, rawValue, prevValue) {
   if (lastState) lastState[key] = rawValue;
   applyValueToKey(key, rawValue);
   send("set:" + key + ":" + rawValue + ":" + seq);
+  if (key in MASTER_CHILDREN) applyMasterToggle(key);
 }
 
 function cycleControl(input) {
@@ -1934,6 +1798,7 @@ function wire(input) {
   });
 }
 controls.forEach(wire);
+applyAllMasterToggles();
 
 /* ---------- Keyboard Operation ---------- */
 const rowOf = input => input.closest("label.row, .srow, .row") || input;
@@ -2074,18 +1939,18 @@ window.addEventListener("mousedown", event => {
 }, true);
 
 /* ---------- Header Actions & Drag ---------- */
-$("save").addEventListener("click", () => send("act:save"));
-$("load").addEventListener("click", () => send("act:load"));
+if ($("save")) $("save").addEventListener("click", () => send("act:save"));
+if ($("load")) $("load").addEventListener("click", () => send("act:load"));
 
 /* ---------- Appearance controls ---------- */
 for (const b of all("#prefAccents [data-accent]")) {
   b.addEventListener("click", () => updateAP({ accent: b.dataset.accent }));
 }
-$("prefBg").addEventListener("change", e => updateAP({ bg: e.target.checked }));
-$("prefMotion").addEventListener("change", e => updateAP({ motion: e.target.checked }));
-$("prefOpacity").addEventListener("change", e => updateAP({ opacity: Number(e.target.value) }));
-$("prefScale").addEventListener("change", e => updateAP({ scale: Number(e.target.value) }));
-$("prefUndo").addEventListener("click", () => {
+if ($("prefBg")) $("prefBg").addEventListener("change", e => updateAP({ bg: e.target.checked }));
+if ($("prefMotion")) $("prefMotion").addEventListener("change", e => updateAP({ motion: e.target.checked }));
+if ($("prefOpacity")) $("prefOpacity").addEventListener("change", e => updateAP({ opacity: Number(e.target.value) }));
+if ($("prefScale")) $("prefScale").addEventListener("change", e => updateAP({ scale: Number(e.target.value) }));
+if ($("prefUndo")) $("prefUndo").addEventListener("click", () => {
   if (!apUndoStack.length) return;
   ap = normalizeAP(apUndoStack.pop());
   applyAP();
@@ -2093,11 +1958,11 @@ $("prefUndo").addEventListener("click", () => {
   renderProfiles();
   toast("Reverted appearance change", "info");
 });
-$("prefReset").addEventListener("click", () => {
+if ($("prefReset")) $("prefReset").addEventListener("click", () => {
   updateAP({ ...AP_DEFAULT });
   toast("Appearance reset", "ok");
 });
-$("profSave").addEventListener("click", () => {
+if ($("profSave")) $("profSave").addEventListener("click", () => {
   const input = $("profName");
   const name = (input ? input.value : "").trim().replace(/\s+/g, " ").slice(0, 24);
   if (!name) { toast("Enter a profile name first", "warn"); if (input) input.focus(); return; }
@@ -2128,10 +1993,10 @@ function openPrefModal(mode) {
   $("prefCode").focus();
   if (exportMode) $("prefCode").select();
 }
-$("prefExport").addEventListener("click", () => openPrefModal("export"));
-$("prefImport").addEventListener("click", () => openPrefModal("import"));
-$("prefClose").addEventListener("click", () => { prefModal.hidden = true; });
-$("prefDownload").addEventListener("click", () => {
+if ($("prefExport")) $("prefExport").addEventListener("click", () => openPrefModal("export"));
+if ($("prefImport")) $("prefImport").addEventListener("click", () => openPrefModal("import"));
+if ($("prefClose")) $("prefClose").addEventListener("click", () => { prefModal.hidden = true; });
+if ($("prefDownload")) $("prefDownload").addEventListener("click", () => {
   try {
     const payload = JSON.stringify({ ...validateStrictAP(ap), code: encodeAPCode(ap) }, null, 2);
     const blob = new Blob([payload], { type: "application/json" });
@@ -2148,7 +2013,7 @@ $("prefDownload").addEventListener("click", () => {
     toast("Could not download appearance file", "err");
   }
 });
-$("prefCopy").addEventListener("click", async () => {
+if ($("prefCopy")) $("prefCopy").addEventListener("click", async () => {
   const code = $("prefCode").value;
   let ok = false;
   try {
@@ -2160,7 +2025,7 @@ $("prefCopy").addEventListener("click", async () => {
   }
   toast(ok ? "Appearance code copied" : "Press Ctrl+C to copy the selected code", ok ? "ok" : "warn");
 });
-$("prefApply").addEventListener("click", () => {
+if ($("prefApply")) $("prefApply").addEventListener("click", () => {
   try {
     const clean = decodeAPCode($("prefCode").value);
     updateAP(clean);
@@ -2173,7 +2038,7 @@ $("prefApply").addEventListener("click", () => {
 prefModal.addEventListener("keydown", e => {
   if (e.key === "Escape") { e.preventDefault(); prefModal.hidden = true; }
 });
-$("close").addEventListener("click", () => send("close:"));
+if ($("close")) $("close").addEventListener("click", () => send("close:"));
 
 const head = $("head");
 let drag = null;
@@ -2242,6 +2107,7 @@ function applyState(config, isAckPush) {
   if (bindsChanged) paintKey();
   paintLicence(config);
   syncHudPreview();
+  applyAllMasterToggles();
 }
 
 /* ---------- Roster & Telemetry ---------- */
@@ -2396,11 +2262,6 @@ window.addEventListener("keydown", event => {
   if (binding || event.key !== "Escape") return;
   if (!prefModal.hidden) { event.preventDefault(); prefModal.hidden = true; return; }
   if (!$("roster").hidden) { event.preventDefault(); toggleRoster(false); return; }
-  if (nxSearchInput && (nxSearchInput.value || document.activeElement === nxSearchInput)) {
-    event.preventDefault();
-    clearSettingsSearch(true);
-    return;
-  }
   send("close:");
 });
 
@@ -2410,10 +2271,10 @@ function toggleRoster(on) {
   el.hidden = on === undefined ? !el.hidden : !on;
   if (!el.hidden) renderRoster();
 }
-$("rclose").addEventListener("click", () => toggleRoster(false));
-$("rsearch").addEventListener("input", renderRoster);
+if ($("rclose")) $("rclose").addEventListener("click", () => toggleRoster(false));
+if ($("rsearch")) $("rsearch").addEventListener("input", renderRoster);
 
-$("cleanAuto").addEventListener("click", () => {
+if ($("cleanAuto")) $("cleanAuto").addEventListener("click", () => {
   $("cleanOut").textContent = "Running... the machine will reboot at the end.";
   send("clean:auto");
 });

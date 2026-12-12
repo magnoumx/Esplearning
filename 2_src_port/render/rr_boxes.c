@@ -39,6 +39,16 @@ static void draw_box(float x, float y, float w, float h, RGBA col, float stroke,
     /* Design sheet: corner brackets read best at a consistent 2 px stroke;
      * thinner vanishes against bright skies, thicker blobs at distance. */
     float corner_stroke = stroke < 1.6f ? 2.0f : stroke;
+    /* Two-tone corners: a translucent ink pass one pixel outside the
+     * coloured brackets keeps them readable on snow, sand and neon. */
+    if (style != 3) {
+        gpu_pen(NX_RGBA(165, NX_INK), corner_stroke);
+        float ol = l - 1.0f, ot = t - 1.0f, orr = r + 1.0f, ob = b + 1.0f;
+        r_line(ol, ot, ol + cx, ot); r_line(ol, ot, ol, ot + cy);
+        r_line(orr, ot, orr - cx, ot); r_line(orr, ot, orr, ot + cy);
+        r_line(ol, ob, ol + cx, ob); r_line(ol, ob, ol, ob - cy);
+        r_line(orr, ob, orr - cx, ob); r_line(orr, ob, orr, ob - cy);
+    }
     gpu_pen(col, corner_stroke);
     if (style == 3) {
         /* Side brackets: two vertical runs per side, no horizontal ticks. */
@@ -100,9 +110,8 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
      *   0 rail on the left edge, 1 bar under the box, 2 segmented pips.
      * The hue carries the state so the digits only confirm it.
      */
-    if (b->show_health && p->health >= 0 && bh > 6.0f) {
-        int hp = p->health;
-        if (hp > 100) hp = 100;
+    int hp = rr_health_pct(p);
+    if (b->show_health && hp >= 0 && bh > 6.0f) {
         RGBA fill = hp > 60 ? style_slot(15)
                   : hp > 30 ? style_slot(16)
                             : style_slot(17);
@@ -131,17 +140,19 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
             float filled = bh * (float)hp / 100.0f;
             r_fill(bx3, by, bw3, bh, NX_RGBA(110, NX_INK));
             r_fill(bx3, by + bh - filled, bw3, filled, fill);
-            if (b->show_armor && p->armor >= 0) {
+            int ar = rr_armor_pct(p);
+            if (b->show_armor && ar >= 0) {
                 float aw3 = 3.0f;
                 float ax3 = bx3 - aw3 - 2.0f;
-                int ar = p->armor > 100 ? 100 : p->armor;
                 float afilled = bh * (float)ar / 100.0f;
                 r_fill(ax3, by, aw3, bh, NX_RGBA(90, NX_INK));
                 r_fill(ax3, by + bh - afilled, aw3, afilled, style_slot(9));
             }
             if (b->health_numbers && bw > 26.0f) {
                 char hbuf[8];
-                snprintf(hbuf, sizeof hbuf, "%d", hp);
+                int shown = p->health;
+                if (p->max_health > 0 && shown > p->max_health) shown = p->max_health;
+                snprintf(hbuf, sizeof hbuf, "%d", shown);
                 gpu_font(9.0f);
                 r_text(bx3 - 2.0f, by + bh * 0.5f - 4.5f, hbuf, fill, RT_RIGHT | RT_OUTLINE);
             }

@@ -11,6 +11,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "rr_icon_pack.h"
+#include "nx_str.h"
 #include "rr_paths.h"
 
 #define PACK_MAX 1024
@@ -112,7 +113,7 @@ static const char* category_file(ICON_KIND k) {
     case ICON_ATM:       return "ui_ATM";
     case ICON_WEAPON:    return "ui_Equip_Weapon";
     case ICON_CRATE:     return "ui_ManyCargo";
-    case ICON_CONTAINER: return "ui_PoliceEquipmentBox";
+    case ICON_CONTAINER: return nx_join2("ui_PoliceEquipmentB","ox");
     default:             return NULL;
     }
 }

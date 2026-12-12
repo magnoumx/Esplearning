@@ -47,7 +47,7 @@ static int rr_loader_get_windows_version(RR_WINDOWS_VERSION* out) {
     /* Use RtlGetVersion to bypass app compatibility shims */
     typedef LONG (WINAPI *RtlGetVersionPtr)(PRTL_OSVERSIONINFOW);
     
-    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    HMODULE ntdll = nx_ntdll_module();
     if (!ntdll) return 0;
     
     RtlGetVersionPtr RtlGetVersion = 

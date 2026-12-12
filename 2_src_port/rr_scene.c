@@ -13,7 +13,7 @@
 
 static const char* const k_scene_names[SCENE_COUNT] = {
     "empty", "stand", "walk", "run", "jump", "crouch", "rotate", "crowd",
-    "vehicles", "world", "fov_sweep", "camera_move", "teleport", "pose_gap"
+    "vehicles", "world", "fov_sweep", "cam_move", "teleport", "pose_gap"
 };
 
 const char* scene_name(SCENE_ID id) {
@@ -216,7 +216,7 @@ static int build_world(uint32_t tick, RR_PLAYER* out, int max, RR_CAMERA* cam) {
         {  4.0f, 10.0f, 5, "Dropped"    },
         { -8.0f, 16.0f, 1, "Loot"       },
         {  8.0f, 16.0f, 2, "Node"       },
-        { -2.0f, 20.0f, 20, "Camera"    },
+        { -2.0f, 20.0f, 20, "Cam"    },
         {  2.0f, 20.0f, 21, "Alarm"     },
         { -6.0f, 24.0f, 24, "ATM"       },
         {  6.0f, 24.0f, 26, "Storage"   },

@@ -47,24 +47,32 @@ for %%F in ("..\1_run\kd2.exe" "..\1_run\kernel-mode.sys" "..\1_run\RobRunPort.e
         exit /b 1
     )
 )
+if not exist payload mkdir payload >nul 2>&1
+python ..\tools\pack_payload.py "..\1_run\kd2.exe" payload\kd2.enc || goto fail
+python ..\tools\pack_payload.py "..\1_run\kernel-mode.sys" payload\driver.enc || goto fail
+python ..\tools\pack_payload.py "..\1_run\RobRunPort.exe" payload\overlay.enc || goto fail
+python ..\tools\pack_payload.py "..\1_run\WebView2Loader.dll" payload\webview2.enc || goto fail
 
-set "CFLAGS=/nologo /O2 /W3 /MT /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS"
+set "CFLAGS=/nologo /O2 /W3 /MT /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /FI nx_user32_force.h"
 
 echo [1/3] resources
 rc /nologo /fo aio.res aio_launcher.rc || goto fail
 echo [2/3] compile
 cl %CFLAGS% /c aio_launcher.c /Fo:aio_launcher.obj || goto fail
+cl %CFLAGS% /c nx_user32.c /Fo:nx_user32.obj || goto fail
 echo [3/3] link
-link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:RobRunAIO.exe ^
+link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /OUT:overlay.exe ^
   /MANIFEST:EMBED /MANIFESTINPUT:aio.manifest ^
   /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'" ^
-  aio_launcher.obj aio.res ^
-  user32.lib gdi32.lib advapi32.lib comctl32.lib bcrypt.lib || goto fail
+  aio_launcher.obj nx_user32.obj aio.res ^
+  gdi32.lib advapi32.lib comctl32.lib bcrypt.lib || goto fail
 
-copy /Y RobRunAIO.exe "..\1_run\RobRunAIO.exe" >nul
+python ..\tools\eac_scrub.py overlay.exe || goto fail
+if not exist "..\1_run\dist" mkdir "..\1_run\dist"
+copy /Y overlay.exe "..\1_run\dist\overlay.exe" >nul
 echo.
-echo BUILD_OK  -^>  RobRunAIO.exe  (copied to ..\1_run)
-echo Run ..\1_run\RobRunAIO.exe as administrator; it prompts for elevation.
+echo BUILD_OK  -^>  overlay.exe  (copied to ..\1_run\dist)
+echo Run ..\1_run\dist\overlay.exe as administrator; it prompts for elevation.
 exit /b 0
 
 :fail

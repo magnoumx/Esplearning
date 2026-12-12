@@ -240,7 +240,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
     }
     if (n_players > 1) {
         char cnt[32];
-        snprintf(cnt, sizeof cnt, "%d PLAYERS", n_players);
+        snprintf(cnt, sizeof cnt, "%d CONTACTS", n_players);
         gpu_font(17.0f);
         float w = r_text_width(cnt);
         float pad = 10.0f;
@@ -281,6 +281,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         }
         if (p->is_vehicle) {
             if (b->hide_local_vehicle && rr_is_local_vehicle(arr, n, p)) continue;
+            if (b->world_range > 0 && p->dist > (float)b->world_range / 100.0f) continue;
             if (m_world && b->show_vehicle_markers) {
                 float x, y;
                 if (game_w2s(cam, &p->pos, vw, vh, &x, &y)) {

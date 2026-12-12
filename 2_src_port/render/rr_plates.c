@@ -14,6 +14,7 @@
 #include "rr_draw.h"
 #include "nexus_theme.h"
 #include "rr_render.h"
+#include "rr_icons.h"
 #include "render/rr_render_internal.h"
 
 /* Small integer formatter used for the #id fallback. */
@@ -99,7 +100,13 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             float ty = label_place(fx, by - th - (b->show_weapon ? 17.0f : 4.0f), tw, th, &lx);
             /* Role bar only, no slab behind the text: an outline keeps the
              * glyphs readable and the scene stays visible through them. */
-            if (b->name_plate) r_fill(lx - tw * 0.5f - 4.0f, ty, 2.0f, th, col);
+            if (b->name_plate) {
+                /* Backplate: a soft ink slab keeps the name legible against
+                 * bright walls; the role bar stays as the left accent. */
+                r_fill(lx - tw * 0.5f - 5.0f, ty - 1.0f, tw + 10.0f, th + 1.0f,
+                       NX_RGBA(150, NX_INK));
+                r_fill(lx - tw * 0.5f - 5.0f, ty - 1.0f, 2.0f, th + 1.0f, col);
+            }
             r_text(lx - tw * 0.5f, ty, who, style_slot(6), RT_LEFT | RT_OUTLINE);
             /* If the plate was pushed sideways off the box centre, a short
              * tick ties it back to the owner. */
@@ -114,20 +121,27 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
      */
     if (b->show_weapon && b->weapon_label >= 1 &&
         (b->detail_distance <= 0 || p->dist <= (float)b->detail_distance / 100.0f)) {
-        char wbuf[24] = "";
-        if (p->weapon[0]) {
-            size_t at = 0;
-            for (const char* w = p->weapon; *w && *w != '_' && at + 1 < sizeof wbuf; ++w)
-                wbuf[at++] = (char)toupper((unsigned char)*w);
+        if (b->weapon_icons) {
+            /* Glyph mode replaces the weapon name. The category comes from
+             * the replicated WeaponDescription name, so a rifle reads as a
+             * rifle instead of a text slab over the head. */
+            float wx = fx, wy = label_place(fx, by - 15.0f, 18.0f, 14.0f, &wx);
+            icon_draw(icon_weapon(p->weapon), wx, wy + 6.0f, 8.0f, style_slot(7), 1.15f);
         } else {
-            snprintf(wbuf, sizeof wbuf, "FISTS");
+            char wbuf[24] = "";
+            if (p->weapon[0]) {
+                size_t at = 0;
+                for (const char* w = p->weapon; *w && *w != '_' && at + 1 < sizeof wbuf; ++w)
+                    wbuf[at++] = (char)toupper((unsigned char)*w);
+            } else {
+                snprintf(wbuf, sizeof wbuf, "FISTS");
+            }
+            gpu_font(11.0f);
+            float ww = r_text_width(wbuf);
+            float wx = fx;
+            float wy = label_place(fx, by - 15.0f, ww, 11.0f, &wx);
+            r_text(wx, wy, wbuf, style_slot(7), RT_CENTER | RT_OUTLINE);
         }
-        gpu_font(11.0f);
-        float ww = r_text_width(wbuf);
-        if (b->weapon_icons) r_rect(hx - ww * 0.5f - 7.0f, hy - 8.0f, 5.0f, 5.0f, style_slot(7), 1.0f);
-        float wx = fx;
-        float wy = label_place(fx, by - 15.0f, ww, 11.0f, &wx);
-        r_text(wx, wy, wbuf, style_slot(7), RT_CENTER | RT_OUTLINE);
     }
     if (b->show_distance && p->dist >= 1.0f) {
         char dbuf[12];
@@ -162,7 +176,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
         float cy2 = label_place(fx, by + bh + 15.0f, cw2, 11.0f, &cx2);
         r_text(cx2, cy2, "CRCH", style_slot(7), RT_CENTER | RT_OUTLINE);
     }
-    if (b->show_armor && p->armor == 1) {
+    if (b->show_armor && p->armor > 0) {
         gpu_font(9.0f);
         float aw = r_text_width("ARMOR");
         float ax = fx, ay = label_place(fx, by - 27.0f, aw, 10.0f, &ax);

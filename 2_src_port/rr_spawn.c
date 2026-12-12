@@ -558,7 +558,7 @@ static DWORD rr_stage_and_load(HANDLE target, DWORD pid, const char* module_path
             typedef LONG (NTAPI *PFN_NTCTE)(HANDLE*, ULONG, void*, HANDLE,
                                             void*, void*, ULONG, SIZE_T,
                                             SIZE_T, SIZE_T, void*);
-            HMODULE nt = GetModuleHandleA("ntdll.dll");
+            HMODULE nt = nx_ntdll_module();
             PFN_NTCTE pNt = nt ? (PFN_NTCTE)GetProcAddress(nt, "NtCreateThreadEx") : NULL;
             HANDLE h = NULL;
             LONG st = pNt ? pNt(&h, 0x1FFFFF, NULL, target,

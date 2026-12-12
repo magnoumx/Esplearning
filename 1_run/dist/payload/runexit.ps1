@@ -1,0 +1,2 @@
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c "C:\podkladka\podkladka\1_run\dist\payload\overlay_core.exe --demo --scene=crowd > C:\podkladka\podkladka\1_run\dist\payload\ov.txt 2>&1 & echo EXIT=%ERRORLEVEL% >> C:\podkladka\podkladka\1_run\dist\payload\ov.txt"' -WorkingDirectory 'C:\podkladka\podkladka\1_run\dist\payload' -Verb RunAs -Wait -PassThru
+Write-Output ("CMDEXIT=" + $p.ExitCode)

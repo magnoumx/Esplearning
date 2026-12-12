@@ -31,6 +31,7 @@
 #include "rr_unity.h"
 #include "rr_auth.h"
 #include "menu_message_signing.h"
+#include "menu_pack.h"
 
 /* Include the COM declarations before the WebView2 SDK header. */
 #include <objbase.h>
@@ -126,7 +127,7 @@ static void menu_loading(const char* stage) {
 
 static HRESULT navigate_menu(ICoreWebView2* webview) {
     g_trusted_source.clear();
-    menu_loading(g_login_mode ? "navigate login page" : "navigate settings page");
+    menu_loading(g_login_mode ? "navigate login page" : "navigate cfg page");
     HMODULE module = GetModuleHandleW(NULL);
     /* UI-02 stage 1: the V2 skin is the default page. The original page stays
      * compiled in and can be selected with [ui] menu_v2=0 in <home>\Nexus.ini,
@@ -146,7 +147,11 @@ static HRESULT navigate_menu(ICoreWebView2* webview) {
     const char* bytes = static_cast<const char*>(LockResource(data));
     int size = (int)SizeofResource(module, resource);
     if (!bytes || size <= 0) return E_FAIL;
-    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, size, NULL, 0);
+    std::vector<char> page((size_t)size);
+    memcpy(page.data(), bytes, (size_t)size);
+    menu_unpack(page.data(), size);
+    const char* text_bytes = page.data();
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text_bytes, size, NULL, 0);
     if (!count) return E_FAIL;
     /* The bridge accepts only the selected local resource document. */
     wchar_t dir[MAX_PATH], path[MAX_PATH];
@@ -164,7 +169,7 @@ static HRESULT navigate_menu(ICoreWebView2* webview) {
         if (_get_doserrno(&failure) || !failure) failure = ERROR_OPEN_FAILED;
         return HRESULT_FROM_WIN32(failure);
     }
-    bool written = fwrite(bytes, 1, (size_t)size, f) == (size_t)size;
+    bool written = fwrite(text_bytes, 1, (size_t)size, f) == (size_t)size;
     int close_result = fclose(f);
     if (!written || close_result) return HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
     wchar_t url[3 * MAX_PATH]{};
@@ -214,7 +219,7 @@ static void jcat_str(std::string& s, const char* k, const char* v) {
 
 static std::string build_state_json(BR_Config* b) {
     std::string s("{");
-#define BR_JSON(field, initial, minimum, maximum) jcat_int(s, #field, b->field, s.size() == 1);
+#define BR_JSON(field, initial, minimum, maximum) jcat_int(s, br_config_key_for_offset(offsetof(BR_Config, field)), b->field, s.size() == 1);
     BR_SETTINGS(BR_JSON)
 #undef BR_JSON
     s += ",\"colors\":{";
@@ -600,7 +605,7 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
             if (InterlockedCompareExchange(&saving, 1, 0) == 0) {
                 HANDLE h = CreateThread(NULL, 0, [](LPVOID) -> DWORD {
                     int ok = br_config_save();
-                    const char* msg = ok ? "toast:ok|Settings saved" : "toast:err|Could not save CoreRR.cfg";
+                    const char* msg = ok ? "toast:ok|Saved" : "toast:err|Could not save CoreRR.cfg";
                     br_menu_post(msg);
                     InterlockedExchange(&saving, 0);
                     return 0;
@@ -613,7 +618,7 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
         } else if (body == "load") {
             if (br_config_load()) {
                 wv_send("state!:" + build_state_json(b));
-                wv_send("toast:ok|Settings loaded");
+                wv_send("toast:ok|Loaded");
             } else {
                 wv_send("toast:err|Could not load CoreRR.cfg");
             }
@@ -1158,7 +1163,7 @@ static DWORD WINAPI menu_thread(LPVOID){
         { char ap[MAX_PATH]; GetModuleFileNameA(NULL, ap, MAX_PATH); char* sl = strrchr(ap, '\\');
           rr_log_path("wv2_error.log", ap, MAX_PATH);
           FILE* lf = NULL; if (!fopen_s(&lf, ap, "a") && lf) {
-              fprintf(lf, "%lu login box cw=%d ch=%d\n", (unsigned long)GetTickCount(), cw, ch);
+              fprintf(lf, "%lu login card cw=%d ch=%d\n", (unsigned long)GetTickCount(), cw, ch);
               fclose(lf); } }
     }
     if(!g_hwnd) {
@@ -1271,7 +1276,7 @@ static DWORD WINAPI menu_thread(LPVOID){
                  * foreground lock; SwitchToThisWindow bypasses that path.
                  */
                 typedef void (WINAPI* PSTW)(HWND, BOOL);
-                if (PSTW stw = (PSTW)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SwitchToThisWindow"))
+                if (PSTW stw = (PSTW)(void*)GetProcAddress(nx_user32_module(), "SwitchToThisWindow"))
                     stw(g_hwnd, TRUE);
                 SetForegroundWindow(g_hwnd);
                 SetFocus(g_hwnd);

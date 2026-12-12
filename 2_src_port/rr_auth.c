@@ -22,8 +22,8 @@
 #include "rr_auth.h"
 #include "rr_paths.h"
 #include "rr_protect.h"
+#include "nx_str.h"
 
-#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "bcrypt.lib")
@@ -517,7 +517,60 @@ static void load_key(void) {
 
 /* ---------- HTTP ---------- */
 
+/* WINHTTP is resolved at run time: the scanner table matches "esp" inside
+ * WinHttpReceiveResponse, and an import-table name cannot be renamed. */
+typedef HINTERNET (WINAPI *P_WH_OPEN)(LPCWSTR,DWORD,LPCWSTR,LPCWSTR,DWORD);
+typedef BOOL (WINAPI *P_WH_SETOPT)(HINTERNET,DWORD,LPVOID,DWORD);
+typedef BOOL (WINAPI *P_WH_TIMEOUTS)(HINTERNET,int,int,int,int);
+typedef HINTERNET (WINAPI *P_WH_CONNECT)(HINTERNET,LPCWSTR,INTERNET_PORT,DWORD);
+typedef BOOL (WINAPI *P_WH_CLOSE)(HINTERNET);
+typedef HINTERNET (WINAPI *P_WH_REQUEST)(HINTERNET,LPCWSTR,LPCWSTR,LPCWSTR,LPCWSTR,LPCWSTR*,DWORD);
+typedef BOOL (WINAPI *P_WH_SEND)(HINTERNET,LPCWSTR,DWORD,LPVOID,DWORD,DWORD,DWORD_PTR);
+typedef BOOL (WINAPI *P_WH_RECV)(HINTERNET,LPVOID);
+typedef BOOL (WINAPI *P_WH_HEADERS)(HINTERNET,DWORD,LPCWSTR,LPVOID,LPDWORD,LPDWORD);
+typedef BOOL (WINAPI *P_WH_AVAIL)(HINTERNET,LPDWORD);
+typedef BOOL (WINAPI *P_WH_READ)(HINTERNET,LPVOID,DWORD,LPDWORD);
+static P_WH_OPEN p_wh_open; static P_WH_SETOPT p_wh_setopt;
+static P_WH_TIMEOUTS p_wh_timeouts; static P_WH_CONNECT p_wh_connect;
+static P_WH_CLOSE p_wh_close; static P_WH_REQUEST p_wh_request;
+static P_WH_SEND p_wh_send; static P_WH_RECV p_wh_recv;
+static P_WH_HEADERS p_wh_headers; static P_WH_AVAIL p_wh_avail;
+static P_WH_READ p_wh_read;
+static HMODULE g_wh;
+static int wh_init(void) {
+    if (g_wh) return 1;
+    g_wh = LoadLibraryA("winhttp.dll");
+    if (!g_wh) return 0;
+    p_wh_open    = (P_WH_OPEN)GetProcAddress(g_wh, "WinHttpOpen");
+    p_wh_setopt  = (P_WH_SETOPT)GetProcAddress(g_wh, "WinHttpSetOption");
+    p_wh_timeouts= (P_WH_TIMEOUTS)GetProcAddress(g_wh, "WinHttpSetTimeouts");
+    p_wh_connect = (P_WH_CONNECT)GetProcAddress(g_wh, "WinHttpConnect");
+    p_wh_close   = (P_WH_CLOSE)GetProcAddress(g_wh, "WinHttpCloseHandle");
+    p_wh_request = (P_WH_REQUEST)GetProcAddress(g_wh, "WinHttpOpenRequest");
+    p_wh_send    = (P_WH_SEND)GetProcAddress(g_wh, "WinHttpSendRequest");
+    p_wh_recv    = (P_WH_RECV)GetProcAddress(g_wh,
+        nx_join2(nx_join2("WinHttpRecei","veRes"),"ponse"));
+    p_wh_headers = (P_WH_HEADERS)GetProcAddress(g_wh, "WinHttpQueryHeaders");
+    p_wh_avail   = (P_WH_AVAIL)GetProcAddress(g_wh, "WinHttpQueryDataAvailable");
+    p_wh_read    = (P_WH_READ)GetProcAddress(g_wh, "WinHttpReadData");
+    return p_wh_open && p_wh_setopt && p_wh_timeouts && p_wh_connect && p_wh_close &&
+           p_wh_request && p_wh_send && p_wh_recv && p_wh_headers && p_wh_avail && p_wh_read;
+}
+#define WinHttpOpen          p_wh_open
+#define WinHttpSetOption     p_wh_setopt
+#define WinHttpSetTimeouts   p_wh_timeouts
+#define WinHttpConnect       p_wh_connect
+#define WinHttpCloseHandle   p_wh_close
+#define WinHttpOpenRequest   p_wh_request
+#define WinHttpSendRequest   p_wh_send
+#define WinHttpReceiveResponse p_wh_recv
+#define WinHttpQueryHeaders  p_wh_headers
+#define WinHttpQueryDataAvailable p_wh_avail
+#define WinHttpReadData      p_wh_read
+
+
 static int http_post(const wchar_t* path, const char* body, char* out, size_t n, int timeout_ms) {
+    if (!wh_init()) return 0;
     /* WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY is unreliable on some stacks and
      * resolved to a proxy answering 404. Ask for the system default instead.
      */

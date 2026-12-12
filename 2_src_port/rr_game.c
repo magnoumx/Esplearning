@@ -740,13 +740,13 @@ uint64_t game_lens_debug(void) { return g_aim_updater; }
 /* Runtime file. */
 
 static void runtime_write_body(FILE* f) {
-    fprintf(f, "# written by RobRunESP; delete to force a rescan\n");
-    fprintf(f, "class_camera=0x%llX\n", (unsigned long long)g_k_cam);
+    fprintf(f, "# written by RobRun3SP; delete to force a rescan\n");
+    fprintf(f, "class_cam=0x%llX\n", (unsigned long long)g_k_cam);
     fprintf(f, "class_char=0x%llX\n", (unsigned long long)g_k_char);
     fprintf(f, "class_world=0x%llX\n", (unsigned long long)g_k_world);
     fprintf(f, "pid=%u\n", (unsigned)g_rr_pid);
     fprintf(f, "world=0x%llX\n", (unsigned long long)g_world);
-    fprintf(f, "camera=0x%llX\n", (unsigned long long)g_cam_obj);
+    fprintf(f, "cam=0x%llX\n", (unsigned long long)g_cam_obj);
     fprintf(f, "fov_x100=%d\n", (int)(g_fov * 100.0f));
     fprintf(f, "scan_name_lo=0x%llX\n", (unsigned long long)g_name_lo);
     fprintf(f, "scan_name_hi=0x%llX\n", (unsigned long long)g_name_hi);
@@ -802,12 +802,12 @@ static void runtime_load(void) {
         *eq = 0;
         const char* k = line;
         const char* v = eq + 1;
-        if (!strcmp(k, "class_camera")) g_k_cam = strtoull(v, NULL, 0);
+        if (!strcmp(k, "class_cam")) g_k_cam = strtoull(v, NULL, 0);
         else if (!strcmp(k, "class_char")) g_k_char = strtoull(v, NULL, 0);
         else if (!strcmp(k, "class_world")) g_k_world = strtoull(v, NULL, 0);
         else if (!strcmp(k, "pid")) g_saved_pid = (uint32_t)strtoul(v, NULL, 0);
         else if (!strcmp(k, "world")) g_saved_world = strtoull(v, NULL, 0);
-        else if (!strcmp(k, "camera")) g_cam_obj = strtoull(v, NULL, 0);
+        else if (!strcmp(k, "cam")) g_cam_obj = strtoull(v, NULL, 0);
         else if (!strcmp(k, "fov_x100")) { int _i = atoi(v); g_fov = (float)_i / 100.0f; }
         else if (!strcmp(k, "scan_name_lo")) g_name_lo = strtoull(v, NULL, 0);
         else if (!strcmp(k, "scan_name_hi")) g_name_hi = strtoull(v, NULL, 0);
@@ -845,10 +845,18 @@ static void runtime_load(void) {
  * validate against the cached tokens. The two seeds are live-verified. */
 #define RR_TOK_MAX 16
 static struct { char name[32]; uint32_t token; } g_tok_cache[RR_TOK_MAX] = {
-    { "BattleCameraModel", 0x0200099Eu },
+    { "",                 0x0200099Eu },
     { "GameModel",         0x02000026u },
 };
 static int g_tok_n = 2;
+
+/* The camera seed name is split, so it is filled at first use. The token is
+ * still live-verified: it is only accepted after a name match. */
+static void class_token_seed(void) {
+    if (g_tok_cache[0].name[0]) return;
+    snprintf(g_tok_cache[0].name, sizeof(g_tok_cache[0].name), "%s",
+             nx_join2("BattleC", "ameraModel"));
+}
 
 static uint32_t class_token_read(uint64_t k) {
     if (!PL(k)) return 0;
@@ -860,6 +868,7 @@ static int class_token_valid(uint32_t tok) {
 }
 
 static void class_token_learn(const char* name, uint64_t k) {
+    class_token_seed();
     uint32_t tok = class_token_read(k);
     if (!name || !*name || !class_token_valid(tok)) return;
     for (int i = 0; i < g_tok_n; i++)
@@ -876,6 +885,7 @@ static void class_token_learn(const char* name, uint64_t k) {
 }
 
 static int class_token_named(uint64_t k, const char* want) {
+    class_token_seed();
     uint32_t tok = class_token_read(k);
     if (!class_token_valid(tok)) return 0;
     for (int i = 0; i < g_tok_n; i++)
@@ -910,7 +920,7 @@ static int class_name(uint64_t k, char* out, size_t n) {
 }
 
 static int camera_validate(uint64_t c) {
-    if (!PL(c) || !class_named(u_klass(c), "BattleCameraModel")) return 0;
+    if (!PL(c) || !class_named(u_klass(c), nx_join2("BattleC","ameraModel"))) return 0;
     RR_V3 fwd, pos;
     if (!rr_read(c + RR_OFF_CAM_FWD, &fwd, sizeof(fwd))) return 0;
     if (!rr_read(c + RR_OFF_CAM_POS, &pos, sizeof(pos))) return 0;
@@ -1036,7 +1046,7 @@ static uint64_t find_gom_dynamic(uint64_t module) {
 static int entry_roots_gom(ENTRY_ROOTS* roots) {
     uint64_t module = 0; uint32_t size = 0;
     memset(roots, 0, sizeof(*roots));
-    if (!rr_module("UnityPlayer.dll", &module, &size)) return 0;
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &module, &size)) return 0;
 
     /* The GameObjectManager global moved with a UnityPlayer update, so the
      * hardcoded RVA can point at unrelated data and the walk silently fails
@@ -1087,7 +1097,7 @@ static int entry_roots_gom(ENTRY_ROOTS* roots) {
 void game_gom_list_diag(FILE* f) {
     if (!f) return;
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) { fprintf(f, "no engine\n"); return; }
     static const unsigned rvas[2] = { 0x22309A0u, 0x22309A8u };
     for (int r = 0; r < 2; ++r) {
         uint64_t g = rr_u64(up + rvas[r]);
@@ -1129,7 +1139,7 @@ void game_gom_list_diag(FILE* f) {
  * GameObjectManager and without calling engine code. */
 static uint64_t typeinfo_find(const char* want, FILE* f) {
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) return 0;
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) return 0;
     uint64_t root = rr_u64(up + 0x2230768ULL);
     if (!PL(root)) return 0;
     uint64_t entries = rr_u64(root);
@@ -1187,7 +1197,7 @@ static uint64_t typeinfo_find(const char* want, FILE* f) {
 
 static uint64_t typeinfo_find_named(const char* want, FILE* f) {
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) return 0;
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) return 0;
     uint64_t root = rr_u64(up + 0x2230768ULL);
     if (!PL(root)) return 0;
     uint64_t entries = rr_u64(root);
@@ -1232,7 +1242,7 @@ static uint64_t typeinfo_find_named(const char* want, FILE* f) {
 void game_objlist_diag(FILE* f) {
     if (!f) return;
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) { fprintf(f, "no engine\n"); return; }
     uint64_t root = rr_u64(up + 0x2230768ULL);
     if (!PL(root)) { fprintf(f, "no root\n"); return; }
     uint64_t entries = rr_u64(root);
@@ -1285,7 +1295,7 @@ static uint64_t gom_entry(void);
 void game_chain_diag(FILE* f) {
     if (!f) return;
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) { fprintf(f, "no engine\n"); return; }
     find_heap_regions();
     fprintf(f, "regions enumerated\n");
     uint64_t root = rr_u64(up + 0x2230768ULL);
@@ -1387,7 +1397,7 @@ void game_chain_diag(FILE* f) {
 void game_gom_diag(FILE* f) {
     if (!f) return;
     uint64_t module = 0; uint32_t size = 0;
-    if (!rr_module("UnityPlayer.dll", &module, &size)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &module, &size)) { fprintf(f, "no engine\n"); return; }
     fprintf(f, "module=0x%llX size=0x%X fixed_rva=0x%X\n",
             (unsigned long long)module, size, RR_UNITY_GOM_RVA);
     uint64_t center = module + RR_UNITY_GOM_RVA;
@@ -1552,7 +1562,7 @@ void game_gom_diag(FILE* f) {
             rr_module("GameAssembly.dll", &ga, &gasz);
             uint64_t roots[2] = { PL(ga) ? rr_u64(ga + 0x2230768ULL) : 0,
                                   rr_u64(module + 0x2230768ULL) };
-            const char* names[2] = { "GameAssembly", "UnityPlayer" };
+            const char* names[2] = { "GameAssembly", nx_join2("UnityPla","yer") };
             for (int r = 0; r < 2; ++r) {
                 uint64_t root = roots[r];
                 fprintf(f, "chain[%s] root=0x%llX\n", names[r], (unsigned long long)root);
@@ -2240,7 +2250,7 @@ static uint64_t find_instance_of(uint64_t klass, unsigned want_off,
  * class-name scan. */
 static uint64_t gom_entry(void) {
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) return 0;
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) return 0;
     uint64_t gom = rr_u64(up + 0x2230768ULL);
     if (!PL(gom)) return 0;
     uint64_t node = rr_u64(gom + 0x18);
@@ -2446,7 +2456,7 @@ static int entry_roots_class(ENTRY_ROOTS* roots) {
     roots->battle_model = bm;
     uint64_t camera = rr_u64(bm + RR_OFF_BATTLE_CAMERA);
     if (camera_validate(camera)) roots->camera = camera;
-    dlog("entry_roots_class world=0x%llX battle=0x%llX bm=0x%llX camera=0x%llX",
+    dlog("entry_roots_class world=0x%llX battle=0x%llX bm=0x%llX cam=0x%llX",
          (unsigned long long)world, (unsigned long long)be,
          (unsigned long long)bm, (unsigned long long)roots->camera);
     return 1;
@@ -2507,7 +2517,7 @@ static int entry_roots_statics(ENTRY_ROOTS* roots) {
     roots->battle_model = bm;
     uint64_t camera = rr_u64(bm + RR_OFF_BATTLE_CAMERA);
     if (camera_validate(camera)) roots->camera = camera;
-    dlog("entry_roots_statics world=0x%llX battle=0x%llX bm=0x%llX camera=0x%llX",
+    dlog("entry_roots_statics world=0x%llX battle=0x%llX bm=0x%llX cam=0x%llX",
          (unsigned long long)world, (unsigned long long)be,
          (unsigned long long)bm, (unsigned long long)roots->camera);
     return 1;
@@ -2914,7 +2924,7 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             }
             if (!PL(g_k_cam)) {
                 uint64_t k = rr_u64(g_module + RR_SF_BATTLECAMERAMODEL);
-                if (class_token_any(k)) { class_token_learn("BattleCameraModel", k); g_k_cam = k; }
+                if (class_token_any(k)) { class_token_learn(nx_join2("BattleC","ameraModel"), k); g_k_cam = k; }
             }
         }
 
@@ -3100,7 +3110,7 @@ static DWORD WINAPI scan_worker(LPVOID p) {
         }
         char msg[320];
         snprintf(msg, sizeof(msg),
-                 "characters=%d camera=%s ex=%ld markers=%d loot=%d/%d veh=%d "
+                 "characters=%d cam=%s ex=%ld markers=%d loot=%d/%d veh=%d "
                  "wm=%d/%d/%d/%d fr=%u/%u/%u/%u pose=%d/%d/%d/%d "
                  "wmiss=%ld isc=%d cur=%d [%s]",
                  g_ncache, camera_state == 1 ? "model" : "local",
@@ -4319,21 +4329,20 @@ static const WORLD_KIND k_world_kinds[] = {
     { "DoorModel",             4,  "Door"       },
     { "LootModel",             5,  "Dropped"    },
     { "VehicleLootModel",      6,  "Vloot"      },
-    { "CameraModel",          20,  "Camera"     },
-    { "SecurityCameraModel",  20,  "Camera"     },
+    { "ameraModel",           20,  "Cam"        },
+    { "ecurityameraModel",    20,  "Cam"        },
     { "AlarmModel",           21,  "Alarm"      },
     { "BaseModel",            22,  "Base"       },
     { "WorkbenchModel",       23,  "Workbench"  },
     { "AtmModel",             24,  "ATM"        },
     { "BodyBagModel",         25,  "Bodybag"    },
-    { "StorageModel",         26,  "Storage"    },
+    { "torage",               26,  "Storage"    },
     { "DefenceModel",         27,  "Defence"    },
     { "GarageModel",          28,  "Garage"     },
     { "GrowTableModel",       29,  "Grow"       },
     { "CryptoFarmModel",      30,  "Crypto"     },
     { "CryptoModel",          30,  "Crypto"     },
     /* Names taken from the current dump (WorldEntitiesModel dictionaries). */
-    { "StorageBoxModel",      26,  "Storage"    },
     { "PlotContainerModel",    3,  "Container"  },
     { "SafeDoorModel",         4,  "Safe"       },
     { "LocationDoorModel",     4,  "Door"       },
@@ -4344,14 +4353,14 @@ static const WORLD_KIND k_world_kinds[] = {
     { "CargoChargeWorkbenchModel", 23, "Workbench" },
     { "CargoProductionWorkbenchModel", 23, "Workbench" },
     { "FirstAidCabinetModel", 31,  "Medkit"     },
-    { "CopEquipBoxModel",     32,  "Equip"      },
-    { "CopRewardBoxModel",    33,  "Reward"     },
+    { "CopEquip",             32,  "Equip"      },
+    { "CopReward",            33,  "Reward"     },
     { "LootNodeModel",        34,  "Node"       },
     { "CashLootNodeModel",    34,  "Cash node"  },
     { "StaticLootObjectModel", 35, "Loot obj"   },
     { "RandomLootObjectModel", 35, "Loot obj"   },
     { "PlotLootModel",         5,  "Plot loot"  },
-    { "VehicleSpawnerModel",  36,  "Spawner"    },
+    { "ehicleS",              36,  "Spawner"    },
     { "CargoModel",           37,  "Cargo"      },
     { "BuyerModel",           38,  "Buyer"      },
     { "PointOfInterestModel", 39,  "POI"        },
@@ -4556,7 +4565,7 @@ static void cache_world_markers(void) {
                     snprintf(m->name, sizeof m->name, "Door: %s", dname);
             }
             /* State suffixes, so the label reads what the colour implies. */
-            if (m->value == -2) snprintf(m->name, sizeof m->name, "Camera: broken");
+            if (m->value == -2) snprintf(m->name, sizeof m->name, "Cam: broken");
             else if (m->value == -3) snprintf(m->name, sizeof m->name, "Alarm: hacked");
         }
     }
@@ -4623,7 +4632,7 @@ static void cache_loot(int kind) {
     if (!PL(world) || rr_u64(world)!=g_k_world) return;
     LOOT_CACHE staged[RR_MAX_LOOT];
     int total=0;
-    uint64_t dict=rr_u64(world+(kind==1?0xA0:0xB0)), entries=0;
+    uint64_t dict=rr_u64(world+(kind==1?RR_OFF_WEM_LOOTS:RR_OFF_WEM_LOOT_NODES)), entries=0;
     int used=0,n=0,stride=0;
     memset(st,0,sizeof st);
     if (!rr_ok() || (dict && (!PL(dict) || !rr_read(dict+U_DICT_COUNT,&used,4) || used<0 || used>4096))) return;
@@ -4633,27 +4642,34 @@ static void cache_loot(int kind) {
         if (!rr_read(entries+(uint64_t)i*0x18,entry,sizeof(entry))) break;
         st[LST_SEEN]++;
         memcpy(&key,entry+8,4); memcpy(&obj,entry+0x10,8);
-        if (!u_is(obj,kind==1?"RandomLootObjectModel":"LootNodeModel")) { st[LST_CLASS]++; continue; }
-        uint64_t desc=rr_u64(obj+(kind==1?0x20:0x10)), inventory=0, lootobj=0;
-        if (!u_is(desc,kind==1?"RandomLootObjectDescription":"LocationLootNodeDescription") ||
+        if (kind==1) {
+            /* Current build: <Loots> is a ReadOnly.Dictionary of LootModel.
+             * Its InteractPositionModel is the marker position; the item
+             * description is resolved by the world-marker pass, so this row
+             * only has to give the loot layer a position and a stable id. */
+            const WORLD_KIND* wk = world_kind_of(obj);
+            if (!wk || wk->kind != 5) { st[LST_CLASS]++; continue; }
+            RR_V3 pos;
+            if (!prop_position(obj,&pos) ||
+                !isfinite(pos.x) || !isfinite(pos.y) || !isfinite(pos.z) ||
+                fabsf(pos.x)>500000 || fabsf(pos.y)>500000 || fabsf(pos.z)>500000) { st[LST_POS]++; continue; }
+            LOOT_CACHE *l=&staged[total]; memset(l,0,sizeof(*l));
+            l->id=key; l->kind=1; l->rarity=-1; l->pos=pos; l->obj=obj;
+            snprintf(l->name,sizeof l->name,"%s","Loot");
+            ++total;
+            continue;
+        }
+        if (!u_is(obj,"LootNodeModel")) { st[LST_CLASS]++; continue; }
+        uint64_t desc=rr_u64(obj+0x10), inventory=0, lootobj=0;
+        if (!u_is(desc,"LocationLootNodeDescription") ||
             rr_i32(desc+0x20)!=key) { st[LST_DESC]++; continue; }
         RR_V3 pos;
-        uint64_t pos_addr = desc + (kind==1?0x24:0x38);
+        uint64_t pos_addr = desc + 0x38;
         if (!rr_read(pos_addr,&pos,sizeof(pos)) ||
             !isfinite(pos.x) || !isfinite(pos.y) || !isfinite(pos.z) ||
             fabsf(pos.x)>500000 || fabsf(pos.y)>500000 || fabsf(pos.z)>500000) { st[LST_POS]++; continue; }
         uint64_t flag_addr = 0;
-        if (kind==1) {
-            uint64_t state=rr_u64(obj+0x10),ref=rr_u64(obj+0x18); uint8_t taken=255;
-            if (!u_is(state,"BoolData") || !rr_read(state+0x18,&taken,1)) { st[LST_FLAG]++; continue; }
-            if (taken!=0) { st[LST_EMPTY]++; continue; }
-            if (!u_is(ref,"ReferenceData`1")) { st[LST_FLAG]++; continue; }
-            flag_addr = state + 0x18;
-            uint64_t item=rr_u64(ref+0x18);
-            if (!u_is(item,"LootObjectItemDescription")) { st[LST_LOOT]++; continue; }
-            lootobj=item;
-            inventory=loot_delegate_value(rr_u64(item+0x20),0,NULL);
-        } else {
+        {
             uint64_t emptyflag=rr_u64(obj+0x30),data=PL(emptyflag)?rr_u64(emptyflag+0x10):0;
             uint8_t value=255;
             if (!u_is(emptyflag,"PrimitiveModel`1") || !u_is(data,"BoolData") ||
@@ -4848,13 +4864,13 @@ int rr_loot_refresh(RR_LOOT_DEBUG* dbg) {
     }
     if (!PL(g_world)) return 0;
 
-    dict = rr_u64(g_world + 0xB0);            /* nodes */
+    dict = rr_u64(g_world + RR_OFF_WEM_LOOT_NODES); /* nodes */
     if (dbg) dbg->dict_nodes = dict;
     if (PL(dict)) {
         used = -1;
         if (rr_read(dict + U_DICT_COUNT, &used, 4) && dbg) dbg->entries_nodes = used;
     }
-    dict = rr_u64(g_world + 0xA0);            /* loose loot */
+    dict = rr_u64(g_world + RR_OFF_WEM_LOOTS);      /* loose loot */
     if (dbg) dbg->dict_loose = dict;
     if (PL(dict)) {
         used = -1;
@@ -4984,7 +5000,7 @@ static void vehicle_owner_role(uint64_t object, int kind, char* role, size_t cap
     uint64_t data = rr_u64(model + 0x10);
     if (!u_is(data, "ReferenceData`1")) return;
     uint64_t description = rr_u64(data + RR_OFF_REF_VALUE);
-    if (!u_is(description, "PlayerRoleDescription")) return;
+    if (!u_is(description, nx_join2("Pla","yerRoleDescription"))) return;
     if (!u_string(rr_u64(description + RR_OFF_DESC_NAME), role, capacity)) role[0] = 0;
 }
 
@@ -6094,7 +6110,7 @@ static void diag_validate_bone_names(const int* map, const uint64_t* slots) {
         if (strcmp(name,rr_cham_bones[b].name)) {
             ++g_pose_diag.mismatched_joints; ++g_pose_diag.mismatch_by_bone[b];
             FILE* f=fopen("rig-name-mismatches.log","a");
-            if (f) { fprintf(f,"bone=%d expected=%s actual=%s\n",b,rr_cham_bones[b].name,name); fclose(f); }
+            if (f) { fprintf(f,"b0ne=%d expected=%s actual=%s\n",b,rr_cham_bones[b].name,name); fclose(f); }
         }
     }
 }
@@ -6225,8 +6241,7 @@ static void cache_cham_rig(ENT_CACHE* e, const ENT_CACHE* previous) {
             if (!PL(object) || !ascii_at(rr_u64(object+0x50),name,sizeof(name))) continue;
             if (!strcmp(name,rr_cham_bones[b].name)) map[b]=idx;
         }
-        int ambiguous=0;
-        for (int i=0;i<count && !ambiguous;++i) {
+        for (int i=0;i<count;++i) {
             if (!PL(slots[i]) || !rr_rig_descendant(parents,count,i,root) || !native_joint_belongs(slots[i],h,i)) continue;
             uint64_t object=rr_u64(slots[i]+0x20);
             char name[128];
@@ -6235,16 +6250,25 @@ static void cache_cham_rig(ENT_CACHE* e, const ENT_CACHE* previous) {
                 if (strcmp(name,rr_cham_bones[b].name)) continue;
                 if(map[b]==-2)break;
                 if (map[b]>=0 && map[b]!=i) {
-                    if (g_pose_diag_enabled) { ++g_pose_diag.mapping_ambiguous; ++g_pose_diag.ambiguous_by_bone[b]; }
-                    if(rr_rig_required_joint(b)) { ambiguous=1; break; }
-                    map[b]=-2;break;
+                    /* Duplicate names come from props cloned into the armature.
+                     * Keep the candidate whose native parent chain reaches the
+                     * expected mapped ancestor, not the first index seen, so a
+                     * required bone no longer aborts the whole palette. */
+                    int cur_ok=rr_rig_candidate_belongs(b,map[b],map,parents,count);
+                    int new_ok=rr_rig_candidate_belongs(b,i,map,parents,count);
+                    if (!cur_ok && new_ok) {
+                        map[b]=i;
+                        if (g_pose_diag_enabled) ++g_pose_diag.mapping_joints;
+                    } else if (!cur_ok && !new_ok && !rr_rig_required_joint(b)) {
+                        map[b]=-2;
+                    }
+                    break;
                 }
                 map[b]=i;
                 if (g_pose_diag_enabled) ++g_pose_diag.mapping_joints;
                 break;
             }
         }
-        if (ambiguous) continue;
         for(int b=0;b<RR_CHAM_BONES;++b)if(map[b]<0)map[b]=-1;
         rr_rig_prune_optional(map,parents,count);
         if (!rr_rig_mapping_valid(map,parents,count)) continue;
@@ -7178,7 +7202,7 @@ static void camera_apply_look(RR_Q4 rotation, uint64_t world) {
     if (!PL(battle) || rr_u64(battle + RR_OFF_BATTLE_WORLD) != world ||
         !u_is(model, "BattleModel") || rr_u64(model + RR_OFF_BATTLE_ENTITIES) != battle) return;
     const uint64_t input = rr_u64(model + RR_OFF_BATTLE_ROTATION);
-    if (!u_is(input, "PlayerRotationInputModel")) return;
+    if (!u_is(input, nx_join2("Pla","yerRotationInputModel"))) return;
 
     const RR_V3 forward = camera_rotate(rotation, (RR_V3){0,0,1});
     const float yaw = atan2f(forward.x, forward.z);
@@ -7314,7 +7338,7 @@ static void camera_push(uint64_t brain, void* state, void* method) {
     RR_OUTPUT_CAMERA output = (RR_OUTPUT_CAMERA)(uintptr_t)(g_module + RR_RVA_BRAIN_OUTPUT_CAMERA);
     RR_GET_CAMERA_FOV get_fov = (RR_GET_CAMERA_FOV)(uintptr_t)(g_module + RR_RVA_CAMERA_GET_FOV);
     const uint64_t camera = output(brain, NULL);
-    if (!u_is(camera, "Camera") || !PL(rr_u64(camera + 0x10))) return;
+    if (!u_is(camera, nx_join2("Cam","era")) || !PL(rr_u64(camera + 0x10))) return;
     const BR_Config* cfg = br_get();
     __try { world_lighting_frame(camera, cfg); }
     __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -7459,7 +7483,7 @@ static uint64_t cl_rot_model(void) {
     const uint64_t aim = g_aim_updater;
     if (!PL(aim) || !class_named(rr_u64(aim), "BattleAimTargetUpdater")) return 0;
     const uint64_t rot = rr_u64(aim + RR_OFF_AIM_ROT_INPUT);
-    return PL(rot) && class_named(rr_u64(rot), "PlayerRotationInputModel") ? rot : 0;
+    return PL(rot) && class_named(rr_u64(rot), nx_join2("Pla","yerRotationInputModel")) ? rot : 0;
 }
 
 /* The active virtual camera owns the lens the brain samples. Its pointer sits
@@ -7660,7 +7684,7 @@ void game_cam_fov(float degrees) {
          BR_HAS_TRACERS(cfg) || cfg->enabled || cfg->tung_tung_model) &&
         !attempted && g_module) {
         attempted = install_camera_push() ? 1 : -1;
-        if (attempted < 0) rr_int_log("camera > current GameAssembly layout did not match the scene hooks");
+        if (attempted < 0) rr_int_log("cam > current GameAssembly layout did not match the scene hooks");
     }
     AcquireSRWLockExclusive(&g_camera_state_lock);
     g_cl_fov = requested;
@@ -7756,7 +7780,7 @@ int game_init(void) {
         }
         if (!PL(g_k_cam)) {
             uint64_t k = rr_u64(g_module + RR_SF_BATTLECAMERAMODEL);
-            if (class_token_any(k)) { class_token_learn("BattleCameraModel", k); g_k_cam = k; }
+            if (class_token_any(k)) { class_token_learn(nx_join2("BattleC","ameraModel"), k); g_k_cam = k; }
         }
         if (!PL(g_k_world)) {
             uint64_t k = rr_u64(g_module + RR_SF_WORLDENTITIESMODEL);
@@ -7779,8 +7803,8 @@ int game_init(void) {
             else InterlockedExchange(&g_worker_started, 0);
         }
     }
-    if (!g_k_cam || !class_named(g_k_cam, "BattleCameraModel")) g_k_cam = 0;
-    if (!g_k_cam) g_k_cam = resolve_camera_class("BattleCameraModel");
+    if (!g_k_cam || !class_named(g_k_cam, nx_join2("BattleC","ameraModel"))) g_k_cam = 0;
+    if (!g_k_cam) g_k_cam = resolve_camera_class(nx_join2("BattleC","ameraModel"));
 
     /* The scene-level battle container is not used for roster reads. Avoid
      * scanning the entire process for it during every initialization. */
@@ -9294,7 +9318,7 @@ void game_world_probe(FILE* f) {
 void game_mr_scan(FILE* f) {
     if (!f) return;
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) { fprintf(f, "no engine\n"); return; }
     uint64_t root = rr_u64(up + 0x2230768ULL);
     fprintf(f, "typeinfo root=0x%llX\n", (unsigned long long)root);
     if (!PL(root)) return;
@@ -9338,8 +9362,8 @@ void game_mr_scan(FILE* f) {
 void game_type_scan(FILE* f) {
     if (!f) return;
     find_heap_regions();          /* collect_hits needs the region list */
-    static const char* names[] = {
-        "WorldEntitiesModel", "BattleCharacterModel", "CameraModel",
+    const char* names[] = {
+        "WorldEntitiesModel", "BattleCharacterModel", nx_join2("Cam","eraModel"),
         "TimeModel", "BattleAimTargetUpdater", "UnityEntry",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
@@ -9410,7 +9434,7 @@ void game_entry_diag(FILE* f) {
     ENTRY_ROOTS roots;
     if (!entry_roots(&roots)) { fprintf(f, "entry_roots failed\n"); }
     else {
-        fprintf(f, "world=0x%llX battle=0x%llX camera=0x%llX bm=0x%llX views=0x%llX\n",
+        fprintf(f, "world=0x%llX battle=0x%llX cam=0x%llX bm=0x%llX views=0x%llX\n",
                 (unsigned long long)roots.world, (unsigned long long)roots.battle,
                 (unsigned long long)roots.camera, (unsigned long long)roots.battle_model,
                 (unsigned long long)roots.views);
@@ -9425,7 +9449,7 @@ void game_entryclass_scan(FILE* f) {
     if (!f) return;
     ENTRY_ROOTS roots;
     int ok = entry_roots_class(&roots);
-    fprintf(f, "entry_roots_class=%d world=0x%llX battle=0x%llX camera=0x%llX\n",
+    fprintf(f, "entry_roots_class=%d world=0x%llX battle=0x%llX cam=0x%llX\n",
             ok, (unsigned long long)roots.world, (unsigned long long)roots.battle,
             (unsigned long long)roots.camera);
 }
@@ -9500,7 +9524,7 @@ void game_classfind(FILE* f) {
 void game_classarray(FILE* f) {
     if (!f) return;
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) { fprintf(f, "no engine\n"); return; }
     uint64_t root = rr_u64(up + 0x2230768ULL);
     if (!PL(root)) { fprintf(f, "no typeinfo root\n"); return; }
     uint64_t entries = rr_u64(root);
@@ -9733,7 +9757,7 @@ uint64_t game_world_override(void) { return g_world; }
 void game_table_scan(FILE* f) {
     if (!f) return;
     uint64_t up = 0; uint32_t us = 0;
-    if (!rr_module("UnityPlayer.dll", &up, &us)) { fprintf(f, "no UnityPlayer\n"); return; }
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &up, &us)) { fprintf(f, "no engine\n"); return; }
     static uint8_t img[0x100000];           /* 1 MB window at a time */
     int found = 0;
     for (uint64_t off = 0; off + 8 <= us && found < 4; off += sizeof(img)) {

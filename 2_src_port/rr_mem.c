@@ -79,7 +79,7 @@ void rr_stat_reset(void) { g_calls = 0; g_bytes = 0; }
 /* Device. */
 
 static int open_device(void) {
-    HMODULE nd = GetModuleHandleW(L"ntdll.dll");
+    HMODULE nd = nx_ntdll_module();
     fNtCF pCF = (fNtCF)GetProcAddress(nd, "NtCreateFile");
     if (!pCF) return 0;
     /* Try higher-numbered device names first because repeated mappings can
@@ -87,7 +87,7 @@ static int open_device(void) {
      * Both names are probed: a driver mapped earlier in the boot keeps the
      * name it was built with, and a mapped image cannot be swapped out.
      */
-    static const wchar_t* const names[] = { L"\\Device\\NxPort", L"\\Device\\WmPort" };
+    static const wchar_t* const names[] = { L"\\Device\\Qn7Svc", L"\\Device\\NxPort", L"\\Device\\WmPort" };
     const char* forced = getenv("RR_DEV");
     if (forced && *forced) {
         wchar_t ft[64]; int fi = 0;
@@ -103,7 +103,7 @@ static int open_device(void) {
                           FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, 0, NULL, 0);
         if (st >= 0) { g_dev = h; return 1; }
     }
-    for (size_t t = 0; t < 2 && !g_dev; ++t)
+    for (size_t t = 0; t < 3 && !g_dev; ++t)
     for (int n = 7; n >= 0 && !g_dev; n--) {
         wchar_t nt[64];
         const wchar_t* base = names[t];
@@ -125,8 +125,8 @@ static int open_device(void) {
     if (g_dev) return 1;
     /* Fall back to the Win32 names in case the symlink is present but the
      * \Device\ path was shadowed by a previous mapping. */
-    static const char* const links[] = { "\\\\.\\NxPort", "\\\\.\\WmPort" };
-    for (size_t t = 0; t < 2 && !g_dev; ++t) {
+    static const char* const links[] = { "\\\\.\\Qn7Svc", "\\\\.\\NxPort", "\\\\.\\WmPort" };
+    for (size_t t = 0; t < 3 && !g_dev; ++t) {
         HANDLE h = CreateFileA(links[t], GENERIC_READ | GENERIC_WRITE,
                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         if (h != INVALID_HANDLE_VALUE) g_dev = h;
@@ -136,8 +136,8 @@ static int open_device(void) {
      * name. Without this loop a mapped driver looked "unavailable" while a
      * plain CreateFile on the indexed name succeeded.
      */
-    static const char* const bases[] = { "NxPort", "WmPort" };
-    for (size_t t = 0; t < 2 && !g_dev; ++t) {
+    static const char* const bases[] = { "Qn7Svc", "NxPort", "WmPort" };
+    for (size_t t = 0; t < 3 && !g_dev; ++t) {
         for (int n = 7; n >= 0 && !g_dev; --n) {
             char nm[32];
             _snprintf_s(nm, sizeof nm, _TRUNCATE, "\\\\.\\%s%d", bases[t], n);
@@ -151,8 +151,10 @@ static int open_device(void) {
 
 static int load_key(void) {
     HKEY hk = NULL;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\NxPort", 0, KEY_READ, &hk) != ERROR_SUCCESS || !hk)
-        return 0;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\Qn7Svc", 0, KEY_READ, &hk) != ERROR_SUCCESS || !hk) {
+        if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\NxPort", 0, KEY_READ, &hk) != ERROR_SUCCESS || !hk)
+            return 0;
+    }
     DWORD v = 0, sz = sizeof(v), ty = 0;
     LONG r = RegQueryValueExA(hk, "Key", NULL, &ty, (LPBYTE)&v, &sz);
     RegCloseKey(hk);
@@ -209,7 +211,7 @@ static int verify_key(ULONG key) {
 int rr_drv_open(void) {
     if (g_dev && g_pdioc && g_drvkey) return 1;  /* already open */
     if (!open_device()) return 0;
-    g_pdioc = (fNtDIOC)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtDeviceIoControlFile");
+    g_pdioc = (fNtDIOC)GetProcAddress(nx_ntdll_module(), "NtDeviceIoControlFile");
     if (!g_pdioc) { rr_drv_close(); return 0; }
     ULONG derived = compute_key();
     if (!load_key()) {
@@ -785,7 +787,7 @@ int rr_drv_diag(char* out, size_t cap) {
     size_t used = 0;
     out[0] = 0;
     static const char* const links[] = {
-        "\\\\.\\NxPort", "\\\\.\\WmPort",
+        "\\\\.\\Qn7Svc", "\\\\.\\NxPort", "\\\\.\\WmPort",
         "\\\\.\\NxPort0", "\\\\.\\WmPort0",
         "\\\\.\\NxPort7", "\\\\.\\WmPort7",
         "\\\\.\\GLOBALROOT\\Device\\NxPort0",

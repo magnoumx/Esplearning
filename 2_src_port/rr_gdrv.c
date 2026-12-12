@@ -249,7 +249,7 @@ int gio_open(const char* gdrv_path) {
     if (g_gio == INVALID_HANDLE_VALUE) {
         typedef NTSTATUS(NTAPI* fNtLD)(PUNICODE_STRING);
         typedef NTSTATUS(NTAPI* fRtlAP)(ULONG, BOOLEAN, BOOLEAN, PBOOLEAN);
-        HMODULE ntdll = GetModuleHandleA("ntdll");
+        HMODULE ntdll = nx_ntdll_module();
         fNtLD pLoad = (fNtLD)GetProcAddress(ntdll, "NtLoadDriver");
         fRtlAP pPriv = (fRtlAP)GetProcAddress(ntdll, "RtlAdjustPrivilege");
         if (!pLoad || !pPriv) return 0;

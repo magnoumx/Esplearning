@@ -7,6 +7,7 @@ rem what the overlay draws. No game, no driver, no WebView.
 rem
 rem Output: scene_test.exe in this folder.
 cd /d "%~dp0"
+python ..\tools\gen_config_keys.py menu_bridge.h config_keys.h >nul || goto fail
 
 set "VS="
 for %%P in (

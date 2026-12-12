@@ -108,7 +108,7 @@ int orelia_open(void) {
         sprintf_s(dbg, sizeof(dbg), "[ORELIA] open failed: %lu", GetLastError());
         orelia_log(dbg); return 0;
     }
-    g_pdioc = (fNtDIOC)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtDeviceIoControlFile");
+    g_pdioc = (fNtDIOC)GetProcAddress(nx_ntdll_module(), "NtDeviceIoControlFile");
     if (!g_pdioc) { CloseHandle(g_dev); g_dev = INVALID_HANDLE_VALUE; return 0; }
     g_ready = 1;
     orelia_log("[ORELIA] device opened (Steam64)");

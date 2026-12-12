@@ -81,7 +81,7 @@ typedef struct { float texel[2]; float radius; float opacity; float col[4]; } CH
 /* Shaders. */
 
 static const char* VS_SRC =
-"struct VSOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };\n"
+"struct VSOut { float4 pos : SV_POSITION; float2 uv : UV; };\n"
 "VSOut main(uint id : SV_VertexID) {\n"
 "    VSOut o;\n"
 "    float2 p = float2((id == 2) ? 3.0 : -1.0, (id == 1) ? 3.0 : -1.0);\n"
@@ -95,9 +95,9 @@ static const char* VS_SRC =
  */
 static const char* PS_SRC =
 "Texture2D tex : register(t0);\n"
-"SamplerState smp : register(s0);\n"
+"sampler smp : register(s0);\n"
 "cbuffer P : register(b0) { float2 texel; float radius; float opacity; float4 col; };\n"
-"float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {\n"
+"float4 main(float4 pos : SV_POSITION, float2 uv : UV) : SV_TARGET {\n"
 "    float4 s = tex.Sample(smp, uv);\n"
 "    if (s.a > 0.004) return float4(s.rgb, s.a * opacity);\n"
 "    if (radius <= 0.0) return float4(0,0,0,0);\n"
@@ -525,13 +525,13 @@ void r_fill_ellipse(float cx, float cy, float rx, float ry, RGBA c) {
 static int mesh_resources(void) {
     if (g_mesh_vs && g_mesh_ps && g_mesh_layout) return 1;
     if (!g_dev) return 0;
-    static const char* vs="struct I{float2 p:POSITION;float4 c:COLOR;};struct O{float4 p:SV_POSITION;float4 c:COLOR;};O main(I i){O o;o.p=float4(i.p,0,1);o.c=i.c;return o;}";
-    static const char* ps="float4 main(float4 p:SV_POSITION,float4 c:COLOR):SV_TARGET{return c;}";
+    static const char* vs="struct I{float2 p:POSITION;float4 c:TINT;};struct O{float4 p:SV_POSITION;float4 c:TINT;};O main(I i){O o;o.p=float4(i.p,0,1);o.c=i.c;return o;}";
+    static const char* ps="float4 main(float4 p:SV_POSITION,float4 c:TINT):SV_TARGET{return c;}";
     ID3DBlob *vb=NULL,*pb=NULL,*error=NULL;
     if (FAILED(D3DCompile(vs,strlen(vs),NULL,NULL,NULL,"main",nx_j("vs_","5_0"),0,0,&vb,&error))) { if(error)error->Release(); return 0; }
     if (FAILED(D3DCompile(ps,strlen(ps),NULL,NULL,NULL,"main",nx_j("ps_","5_0"),0,0,&pb,&error))) { if(error)error->Release(); vb->Release(); return 0; }
     D3D11_INPUT_ELEMENT_DESC layout[2]={{"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
-                                        {"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,8,D3D11_INPUT_PER_VERTEX_DATA,0}};
+                                        {"TINT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,8,D3D11_INPUT_PER_VERTEX_DATA,0}};
     HRESULT a=g_dev->CreateVertexShader(vb->GetBufferPointer(),vb->GetBufferSize(),NULL,&g_mesh_vs);
     HRESULT b=g_dev->CreatePixelShader(pb->GetBufferPointer(),pb->GetBufferSize(),NULL,&g_mesh_ps);
     HRESULT c=g_dev->CreateInputLayout(layout,2,vb->GetBufferPointer(),vb->GetBufferSize(),&g_mesh_layout);

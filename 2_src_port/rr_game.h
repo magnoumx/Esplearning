@@ -138,6 +138,27 @@ typedef struct RR_PLAYER {
     char     weapon[20];           /* WeaponDescription.Name (dp9_m1, ...)   */
     char     name[RR_NAME_MAX];
 } RR_PLAYER;
+
+/* Health is a replicated IntData (HealthModel._health) and the maximum comes
+ * from the owning HealthModel. Older builds exposed only 0..100; a value past
+ * the replicated maximum is a stale max, not a 500 % bar, so clamp there. */
+static __inline int rr_health_pct(const RR_PLAYER* p) {
+    if (!p || p->health < 0) return -1;
+    int max = p->max_health > 0 ? p->max_health : 100;
+    if (p->health > max) max = p->health;
+    int pct = (int)((long long)p->health * 100 / (max > 0 ? max : 100));
+    return pct < 0 ? 0 : pct > 100 ? 100 : pct;
+}
+
+/* HasArmor is a boolean on this build (PublicData.HasArmor, char+0x1B8 in
+ * the SDK table). 1 = full plate; values above 1 are the offline scene's
+ * percentage ramp and are drawn as such. */
+static __inline int rr_armor_pct(const RR_PLAYER* p) {
+    if (!p || p->armor < 0) return -1;
+    if (p->armor == 1) return 100;
+    return p->armor > 100 ? 100 : p->armor;
+}
+
 int rr_players_published(RR_PLAYER* players_out, int max);
 
 
