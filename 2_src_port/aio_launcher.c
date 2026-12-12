@@ -1489,7 +1489,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     }
 
     HANDLE single = CreateMutexW(NULL, TRUE, L"Global\\RobRunAIO");
-    if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
+    /* The masquerade child owns the mutex; the parent must not report a
+     * duplicate instance for it (that made a fresh launch show "already
+     * running" while nothing was actually loaded). */
+    if (single && GetLastError() == ERROR_ALREADY_EXISTS && !masq_child) {
         MessageBoxW(NULL, L"The Nexus is already running.", L"The Nexus",
                     MB_ICONINFORMATION | MB_OK);
         return 0;
