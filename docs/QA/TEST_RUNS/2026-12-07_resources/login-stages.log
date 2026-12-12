@@ -1,0 +1,123 @@
+137592765 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137592796 login box cw=420 ch=565
+137592796 Port menu: request browser environment (0x00000000) elapsed_ms=31
+137592859 Port menu: browser environment completed (0x00000000) elapsed_ms=94
+137592921 Port menu: view missing (0x00000000) elapsed_ms=156
+137592937 Port menu: click poller on (0x00000000) elapsed_ms=172
+137593046 Port menu: view missing (0x00000000) elapsed_ms=281
+137597203 Port menu: browser controller completed (0x00000000) elapsed_ms=4438
+137597203 Port menu: navigate login page (0x00000000) elapsed_ms=4438
+137600453 Port menu: embedded menu ready (0x00000000) elapsed_ms=7688
+137600453 Port menu: mouse hook on (0x00000000) elapsed_ms=7688
+137602656 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137602671 login box cw=420 ch=565
+137602671 Port menu: request browser environment (0x00000000) elapsed_ms=15
+137602671 Port menu: browser environment completed (0x00000000) elapsed_ms=15
+137606281 Port menu: browser controller completed (0x00000000) elapsed_ms=3625
+137606281 Port menu: navigate login page (0x00000000) elapsed_ms=3625
+137612312 Port menu: embedded menu ready (0x00000000) elapsed_ms=9656
+137612312 Port menu: mouse hook on (0x00000000) elapsed_ms=9656
+137614390 Port menu: menu thread started (0x00000000) elapsed_ms=15
+137614390 login box cw=420 ch=565
+137614390 Port menu: request browser environment (0x00000000) elapsed_ms=15
+137614390 Port menu: browser environment completed (0x00000000) elapsed_ms=15
+137617671 Port menu: browser controller completed (0x00000000) elapsed_ms=3296
+137617671 Port menu: navigate login page (0x00000000) elapsed_ms=3296
+137620843 Port menu: embedded menu ready (0x00000000) elapsed_ms=6468
+137620843 Port menu: mouse hook on (0x00000000) elapsed_ms=6468
+137621859 Port menu: recovering browser (0x00000000) elapsed_ms=7484
+137621906 Port menu: request browser environment (0x00000000) elapsed_ms=7531
+137621921 Port menu: browser environment completed (0x00000000) elapsed_ms=7546
+137622078 Port menu: browser controller completed (0x00000000) elapsed_ms=7703
+137622078 Port menu: navigate login page (0x00000000) elapsed_ms=7703
+137625468 Port menu: embedded menu ready (0x00000000) elapsed_ms=11093
+137626578 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137626578 login box cw=420 ch=565
+137626578 Port menu: request browser environment (0x00000000) elapsed_ms=0
+137626593 Port menu: browser environment completed (0x00000000) elapsed_ms=15
+137629937 Port menu: browser controller completed (0x00000000) elapsed_ms=3359
+137629937 Port menu: navigate login page (0x00000000) elapsed_ms=3359
+137637343 Port menu: embedded menu ready (0x00000000) elapsed_ms=10765
+137637343 Port menu: mouse hook on (0x00000000) elapsed_ms=10765
+137639437 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137639453 login box cw=420 ch=565
+137639453 Port menu: request browser environment (0x00000000) elapsed_ms=16
+137639453 Port menu: browser environment completed (0x00000000) elapsed_ms=16
+137642187 Port menu: browser controller completed (0x00000000) elapsed_ms=2750
+137642187 Port menu: navigate login page (0x00000000) elapsed_ms=2750
+137648859 Port menu: embedded menu ready (0x00000000) elapsed_ms=9422
+137648859 Port menu: mouse hook on (0x00000000) elapsed_ms=9422
+137650921 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137650937 login box cw=420 ch=565
+137650937 Port menu: request browser environment (0x00000000) elapsed_ms=16
+137650937 Port menu: browser environment completed (0x00000000) elapsed_ms=16
+137659906 Port menu: browser controller completed (0x00000000) elapsed_ms=8985
+137659906 Port menu: navigate login page (0x00000000) elapsed_ms=8985
+137668140 Port menu: embedded menu ready (0x00000000) elapsed_ms=17219
+137668140 Port menu: mouse hook on (0x00000000) elapsed_ms=17219
+137669187 Port menu: recovering browser (0x00000000) elapsed_ms=18266
+137669203 Port menu: request browser environment (0x00000000) elapsed_ms=18282
+137669218 Port menu: browser environment completed (0x00000000) elapsed_ms=18297
+137669343 Port menu: browser controller completed (0x00000000) elapsed_ms=18422
+137669359 Port menu: navigate login page (0x00000000) elapsed_ms=18438
+137671140 Port menu: embedded menu ready (0x00000000) elapsed_ms=20219
+137672203 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137672203 login box cw=420 ch=565
+137672203 Port menu: request browser environment (0x00000000) elapsed_ms=0
+137672203 Port menu: browser environment completed (0x00000000) elapsed_ms=0
+137676312 Port menu: browser controller completed (0x00000000) elapsed_ms=4109
+137676312 Port menu: navigate login page (0x00000000) elapsed_ms=4109
+137682734 Port menu: embedded menu ready (0x00000000) elapsed_ms=10531
+137682734 Port menu: mouse hook on (0x00000000) elapsed_ms=10531
+137684796 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137684812 login box cw=420 ch=565
+137684812 Port menu: request browser environment (0x00000000) elapsed_ms=16
+137684812 Port menu: browser environment completed (0x00000000) elapsed_ms=16
+137687671 Port menu: browser controller completed (0x00000000) elapsed_ms=2875
+137687671 Port menu: navigate login page (0x00000000) elapsed_ms=2875
+137692125 Port menu: embedded menu ready (0x00000000) elapsed_ms=7329
+137692125 Port menu: mouse hook on (0x00000000) elapsed_ms=7329
+137694171 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137694187 login box cw=420 ch=565
+137694187 Port menu: request browser environment (0x00000000) elapsed_ms=16
+137694187 Port menu: browser environment completed (0x00000000) elapsed_ms=16
+137698453 Port menu: browser controller completed (0x00000000) elapsed_ms=4282
+137698453 Port menu: navigate login page (0x00000000) elapsed_ms=4282
+137704312 Port menu: embedded menu ready (0x00000000) elapsed_ms=10141
+137704312 Port menu: mouse hook on (0x00000000) elapsed_ms=10141
+137705359 Port menu: recovering browser (0x00000000) elapsed_ms=11188
+137705375 Port menu: request browser environment (0x00000000) elapsed_ms=11204
+137705390 Port menu: browser environment completed (0x00000000) elapsed_ms=11219
+137705515 Port menu: browser controller completed (0x00000000) elapsed_ms=11344
+137705531 Port menu: navigate login page (0x00000000) elapsed_ms=11360
+137707312 Port menu: embedded menu ready (0x00000000) elapsed_ms=13141
+137708359 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137708375 login box cw=420 ch=565
+137708375 Port menu: request browser environment (0x00000000) elapsed_ms=16
+137708375 Port menu: browser environment completed (0x00000000) elapsed_ms=16
+137712265 Port menu: browser controller completed (0x00000000) elapsed_ms=3906
+137712265 Port menu: navigate login page (0x00000000) elapsed_ms=3906
+137716562 Port menu: embedded menu ready (0x00000000) elapsed_ms=8203
+137716562 Port menu: mouse hook on (0x00000000) elapsed_ms=8203
+137718656 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137718671 login box cw=420 ch=565
+137718671 Port menu: request browser environment (0x00000000) elapsed_ms=15
+137718687 Port menu: browser environment completed (0x00000000) elapsed_ms=31
+137722984 Port menu: browser controller completed (0x00000000) elapsed_ms=4328
+137722984 Port menu: navigate login page (0x00000000) elapsed_ms=4328
+137725546 Port menu: embedded menu ready (0x00000000) elapsed_ms=6890
+137725546 Port menu: mouse hook on (0x00000000) elapsed_ms=6890
+137727656 Port menu: menu thread started (0x00000000) elapsed_ms=0
+137727671 login box cw=420 ch=565
+137727671 Port menu: request browser environment (0x00000000) elapsed_ms=15
+137727671 Port menu: browser environment completed (0x00000000) elapsed_ms=15
+137729828 Port menu: browser controller completed (0x00000000) elapsed_ms=2172
+137729843 Port menu: navigate login page (0x00000000) elapsed_ms=2187
+137733406 Port menu: embedded menu ready (0x00000000) elapsed_ms=5750
+137733406 Port menu: mouse hook on (0x00000000) elapsed_ms=5750
+137734453 Port menu: recovering browser (0x00000000) elapsed_ms=6797
+137734484 Port menu: request browser environment (0x00000000) elapsed_ms=6828
+137734484 Port menu: browser environment completed (0x00000000) elapsed_ms=6828
+137734656 Port menu: browser controller completed (0x00000000) elapsed_ms=7000
+137734656 Port menu: navigate login page (0x00000000) elapsed_ms=7000
+137736171 Port menu: embedded menu ready (0x00000000) elapsed_ms=8515

@@ -1,0 +1,62 @@
+[
+  {
+    "command": [
+      "C:\\Users\\hgjk\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+      "C:\\Users\\hgjk\\AppData\\Local\\Temp\\nexus-resources-60008aa50ca6412e9154242988160271\\incomplete.csv",
+      "12"
+    ],
+    "exit": 1,
+    "expected_exit": 1
+  },
+  {
+    "command": [
+      "C:\\Users\\hgjk\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+      "C:\\Users\\hgjk\\AppData\\Local\\Temp\\nexus-resources-60008aa50ca6412e9154242988160271\\negative.csv",
+      "12"
+    ],
+    "exit": 1,
+    "expected_exit": 1
+  },
+  {
+    "command": [
+      "C:\\Users\\hgjk\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+      "C:\\Users\\hgjk\\AppData\\Local\\Temp\\nexus-resources-60008aa50ca6412e9154242988160271\\nonmonotonic.csv",
+      "12"
+    ],
+    "exit": 1,
+    "expected_exit": 1
+  },
+  {
+    "command": [
+      "C:\\Users\\hgjk\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\docs\\QA\\TEST_RUNS\\2026-12-07_resources\\login-resources.csv",
+      "12"
+    ],
+    "exit": 0,
+    "expected_exit": 0
+  },
+  {
+    "command": [
+      "C:\\Users\\hgjk\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\docs\\QA\\TEST_RUNS\\2026-12-07_resources\\settings-resources.csv",
+      "12"
+    ],
+    "exit": 0,
+    "expected_exit": 0
+  },
+  {
+    "command": [
+      "C:\\Users\\hgjk\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+      "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\docs\\QA\\TEST_RUNS\\2026-12-07_resources\\login-instrumented-resources.csv",
+      "12"
+    ],
+    "exit": 0,
+    "expected_exit": 0
+  }
+]

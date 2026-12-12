@@ -1,0 +1,27 @@
+[
+  {
+    "Mode": "login",
+    "ExitCode": 0,
+    "Evidence": "login-generation-final.log"
+  },
+  {
+    "Mode": "settings",
+    "ExitCode": 0,
+    "Evidence": "settings-generation-final.log"
+  },
+  {
+    "Mode": "text",
+    "ExitCode": 0,
+    "Evidence": "text-generation-final.log"
+  },
+  {
+    "Mode": "callbacks",
+    "ExitCode": 0,
+    "Evidence": "callbacks-delayed-final.log"
+  },
+  {
+    "Mode": "callbacks baseline",
+    "ExitCode": 1,
+    "Evidence": "callbacks-delayed-baseline.log"
+  }
+]

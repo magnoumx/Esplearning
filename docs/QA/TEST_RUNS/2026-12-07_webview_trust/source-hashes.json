@@ -1,0 +1,34 @@
+[
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\menu_webview.cpp",
+    "Hash": "6DF6C760FC3C9BC804506DEBB4695C27B7A523D0F1C621174F57DAEEC0169E7F"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\menu_origin.h",
+    "Hash": "AFA2B83531B01F125219F73EB367837185AF183C5CB7F11D4D53D19A0CA42E52"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\rr_config_crypt.c",
+    "Hash": "CAA1D0621F261E55BE44CF7612B451CAA1166ED3911CC9147D279ADC7F0D3C15"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\rr_config_crypt.h",
+    "Hash": "F0F4E94C9EAB5AD21EC4AF1A7144ADB3B0173ADBE913EA8CE7828295B03133E2"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\menu_startup_harness.cpp",
+    "Hash": "24B1BB1D3187611ADB16A03FC99AA6CA2F001B237EFA3A96FCFBBF69339316DC"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_menu_startup.ps1",
+    "Hash": "A8A359A9438187806E8D4B9441AE920F3CFC5870AF437EE10A3084B0EBDF9FAE"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_menu_outbound.py",
+    "Hash": "707C6CCBE82FF98553FA7995C9343047BC233C3621559DF1DAFBFB76E9A6B400"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_config_validation.py",
+    "Hash": "4F43BC42279E8D2A83C88072B300E3166EA55461622309AA0816DB400D0D14DE"
+  }
+]

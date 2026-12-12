@@ -1,0 +1,10 @@
+[
+  {
+    "Command": "py -3 tools/test_config_validation.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_config_close_failure.py",
+    "ExitCode": 0
+  }
+]

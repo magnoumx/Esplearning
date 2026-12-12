@@ -1,0 +1,2 @@
+clock_test.c
+PASS: startup deadlines at three uptimes, including DWORD wrap

@@ -1,0 +1,32 @@
+[
+  {
+    "Command": "py -3 tools/test_menu_dispatch.py",
+    "ExitCode": 0,
+    "ExpectedExit": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_dispatch.py C:\\Users\\hgjk\\AppData\\Local\\Temp\\nexus-stage02-finish-20fb6b202b6c410798f8e6209d876653\\menu_webview.cpp",
+    "ExitCode": 1,
+    "ExpectedExit": 1
+  },
+  {
+    "Command": "py -3 tools/test_menu_outbound.py",
+    "ExitCode": 0,
+    "ExpectedExit": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_outbound.py C:\\Users\\hgjk\\AppData\\Local\\Temp\\nexus-stage02-finish-20fb6b202b6c410798f8e6209d876653\\menu_webview.cpp",
+    "ExitCode": 1,
+    "ExpectedExit": 1
+  },
+  {
+    "Command": "py -3 tools/test_webview_callbacks.py",
+    "ExitCode": 0,
+    "ExpectedExit": 0
+  },
+  {
+    "Command": "py -3 tools/test_webview_callbacks.py C:\\Users\\hgjk\\AppData\\Local\\Temp\\nexus-stage02-finish-20fb6b202b6c410798f8e6209d876653",
+    "ExitCode": 1,
+    "ExpectedExit": 1
+  }
+]

@@ -1,0 +1,7 @@
+[2026-12-07T15:14:05.993Z] POST /v1/keys/validate from unknown
+[2026-12-07T15:14:06.007Z] POST /v1/keys/validate from unknown
+[2026-12-07T15:14:06.008Z] POST /v1/keys/validate from unknown
+[2026-12-07T15:14:06.014Z] POST /v1/keys/validate from unknown
+[2026-12-07T15:14:06.016Z] POST /v1/keys/validate from unknown
+[2026-12-07T15:14:06.018Z] GET /health from unknown
+PASS: five validation denials and health route, no network calls

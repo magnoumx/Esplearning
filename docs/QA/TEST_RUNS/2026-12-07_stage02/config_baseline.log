@@ -1,0 +1,13 @@
+close_test.c
+C:/Users/hgjk/AppData/Local/Temp/nexus-stage02-59d37f6cac234106baeb84077153edc2/rr_config_crypt.c(140): warning C4267: 'function': conversion from 'size_t' to 'ULONG', possible loss of data
+FAIL rejected_close_failure
+FAIL preserved_previous_file
+PASS removed_failed_temporary
+PASS subsequent_save_round_trip
+FAIL overlapping_threads first=1 second=0
+PASS last_completed_save_round_trip
+PASS long_filename_round_trip
+FAIL existing_temporary_collision_preserved
+FAIL per_thread_error_diagnostics
+FAIL overlapping_processes first=1 second=0
+PASS last_completed_save_round_trip

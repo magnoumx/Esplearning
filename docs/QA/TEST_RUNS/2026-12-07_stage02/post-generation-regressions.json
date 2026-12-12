@@ -1,0 +1,26 @@
+[
+  {
+    "Command": "py -3 tools/test_menu_dispatch.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_outbound.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_webview_callbacks.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_bridge_init.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_startup_clock.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_thread_lifecycle.py",
+    "ExitCode": 0
+  }
+]

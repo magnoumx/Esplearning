@@ -1,0 +1,7 @@
+lifecycle_test.cpp
+log: menu thread shutdown pending error=800705B4
+PASS retained_pending_thread
+log: menu restart refused while thread is stopping error=800700AA
+PASS refused_overlapping_restart workers=1
+PASS restarted_after_exit workers=2
+PASS reaped_finished_thread

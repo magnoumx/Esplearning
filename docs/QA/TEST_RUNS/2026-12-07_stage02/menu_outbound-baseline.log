@@ -1,0 +1,8 @@
+menu_message_signing.c
+outbound_test.cpp
+FAIL signed_UTF8_bytes_preserved
+PASS unsigned_ASCII
+FAIL unsigned_UTF8
+FAIL malformed_UTF8_rejected
+FAIL script_fallback_encoding_and_controls
+FAIL signer_buffer_owned_before_COM_call

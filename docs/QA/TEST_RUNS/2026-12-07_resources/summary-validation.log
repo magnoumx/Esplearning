@@ -1,0 +1,3 @@
+incomplete: exit=1, Incomplete resource samples
+negative: exit=1, Negative resource value
+nonmonotonic: exit=1, Non-monotonic timing sample

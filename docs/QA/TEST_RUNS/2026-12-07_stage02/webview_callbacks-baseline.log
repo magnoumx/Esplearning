@@ -1,0 +1,5 @@
+callbacks.cpp
+FAIL environment null_QI=0 interface=1 invoke=1 refs=31471 destroyed=1
+FAIL controller null_QI=0 interface=1 invoke=1 refs=27348 destroyed=1
+FAIL message null_QI=0 interface=1 invoke=1 refs=14725 destroyed=1
+FAIL failure null_QI=0 interface=1 invoke=1 refs=15788 destroyed=1

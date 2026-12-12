@@ -1,0 +1,22 @@
+[
+  {
+    "Command": "py -3 tools/test_bridge_init.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_startup_clock.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_menu_thread_lifecycle.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "py -3 tools/test_config_close_failure.py",
+    "ExitCode": 0
+  },
+  {
+    "Command": "node tools/test_security_denials.mjs",
+    "ExitCode": 0
+  }
+]

@@ -1,0 +1,13 @@
+close_test.c
+C:/Users/hgjk/Downloads/podkladka/podkladka/2_src_port/rr_config_crypt.c(141): warning C4267: 'function': conversion from 'size_t' to 'ULONG', possible loss of data
+PASS rejected_close_failure
+PASS preserved_previous_file
+PASS removed_failed_temporary
+PASS subsequent_save_round_trip
+PASS overlapping_threads first=1 second=1
+PASS last_completed_save_round_trip
+PASS long_filename_round_trip
+PASS existing_temporary_collision_preserved
+PASS per_thread_error_diagnostics
+PASS overlapping_processes first=1 second=1
+PASS last_completed_save_round_trip

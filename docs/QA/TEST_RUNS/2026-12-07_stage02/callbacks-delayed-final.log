@@ -1,0 +1,11 @@
+PASS first_environment_request
+PASS recovery_supersedes_pending_request
+PASS superseded_failure_ignored
+PASS current_request_retries_once
+PASS fallback_failure_reports_error
+PASS pending_request_before_shutdown
+PASS reopened_environment_request
+PASS previous_window_failure_ignored
+PASS reopened_current_request_retries
+PASS reopened_fallback_reports_error
+RESULT failures=0

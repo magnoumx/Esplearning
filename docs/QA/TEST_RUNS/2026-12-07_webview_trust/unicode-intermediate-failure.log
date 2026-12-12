@@ -1,0 +1,22 @@
+PASS trusted_document dispatched=1
+PASS trusted_fragment dispatched=1
+PASS https_rejected dispatched=0
+PASS http_rejected dispatched=0
+PASS blank_rejected dispatched=0
+PASS data_rejected dispatched=0
+PASS javascript_rejected dispatched=0
+PASS sibling_rejected dispatched=0
+PASS other_directory_rejected dispatched=0
+PASS prefix_rejected dispatched=0
+PASS query_rejected dispatched=0
+PASS authority_rejected dispatched=0
+PASS missing_source_rejected dispatched=0
+PASS empty_source_rejected dispatched=0
+PASS relative_source_rejected dispatched=0
+PASS encoded_fragment_path_rejected dispatched=0
+PASS encoded_separator_rejected dispatched=0
+PASS control_character_rejected dispatched=0
+PASS missing_trust_context_rejected
+FAIL Unicode_URI_equivalence
+PASS exact_external_link_policy
+RESULT trust_failures=1

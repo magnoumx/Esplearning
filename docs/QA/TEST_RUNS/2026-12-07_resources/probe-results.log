@@ -1,0 +1,13 @@
+INFO snapshot_probe=0 handles_before=115 handles_after=115
+INFO snapshot_probe=1 handles_before=115 handles_after=115
+INFO snapshot_probe=2 handles_before=115 handles_after=115
+INFO snapshot_probe=3 handles_before=115 handles_after=115
+INFO snapshot_probe=4 handles_before=115 handles_after=115
+INFO snapshot_probe=5 handles_before=115 handles_after=115
+INFO snapshot_probe=6 handles_before=115 handles_after=115
+INFO snapshot_probe=7 handles_before=115 handles_after=115
+INFO snapshot_probe=8 handles_before=115 handles_after=115
+INFO snapshot_probe=9 handles_before=115 handles_after=115
+INFO snapshot_probe=10 handles_before=115 handles_after=115
+INFO snapshot_probe=11 handles_before=115 handles_after=115
+RESULT probe_failures=0 no_browser_created=1

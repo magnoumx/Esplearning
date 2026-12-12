@@ -1,0 +1,16 @@
+validation.c
+C:/Users/hgjk/Downloads/podkladka/podkladka/2_src_port/rr_config_crypt.c(143): warning C4267: 'function': conversion from 'size_t' to 'ULONG', possible loss of data
+PASS exact_capacity_UTF8_and_caller_terminator_contract
+PASS undersized_output_rejected_before_writing
+PASS every_truncated_file_rejected
+PASS wrong_version
+PASS changed_nonce
+PASS changed_ciphertext
+PASS changed_tag
+PASS changed_CRC
+PASS appended_data_rejected
+PASS invalid_arguments_rejected
+PASS maximum_payload_round_trip_and_guard_byte
+PASS oversized_ciphertext_rejected
+PASS oversized_save_rejected
+RESULT validation_failures=0

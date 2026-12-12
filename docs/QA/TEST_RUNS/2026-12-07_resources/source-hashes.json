@@ -1,0 +1,22 @@
+[
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\menu_resource_checks.h",
+    "Hash": "0B03D31E7A68E254DEDEC89901542E28EC0B6B07C1811676DFE69AC74A6F3F7F"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\summarize_menu_resources.py",
+    "Hash": "1BEB839F1E988B48C9FF7A2026339EF8B5B4AE65B2D699C9C23247C8DF38F7BE"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\menu_startup_harness.cpp",
+    "Hash": "B0DEE37802176944CCACBF0F23DCEE49D47DB702321872072C161011D82BFFB7"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_menu_startup.ps1",
+    "Hash": "720FDF54C3730BC69031C016D878258D93035537F17580902C7E61F4719BDA11"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\menu_webview.cpp",
+    "Hash": "44C87F7B519929A5D3BC0050BF8EEA00E1C542B223676EDA4A0A8218011F70C8"
+  }
+]

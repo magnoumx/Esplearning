@@ -1,0 +1,5 @@
+callbacks.cpp
+PASS environment null_QI=1 interface=1 invoke=1 refs=3 destroyed=1
+PASS controller null_QI=1 interface=1 invoke=1 refs=3 destroyed=1
+PASS message null_QI=1 interface=1 invoke=1 refs=3 destroyed=1
+PASS failure null_QI=1 interface=1 invoke=1 refs=3 destroyed=1

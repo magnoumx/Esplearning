@@ -1,0 +1,17 @@
+PASS trusted_document dispatched=1
+PASS trusted_fragment dispatched=1
+FAIL https_rejected dispatched=1
+FAIL http_rejected dispatched=1
+FAIL blank_rejected dispatched=1
+FAIL data_rejected dispatched=1
+FAIL javascript_rejected dispatched=1
+FAIL sibling_rejected dispatched=1
+FAIL other_directory_rejected dispatched=1
+FAIL prefix_rejected dispatched=1
+FAIL query_rejected dispatched=1
+FAIL authority_rejected dispatched=1
+FAIL missing_source_rejected dispatched=1
+FAIL empty_source_rejected dispatched=1
+FAIL relative_source_rejected dispatched=1
+FAIL missing_trust_context_rejected
+RESULT trust_failures=14

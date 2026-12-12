@@ -1,0 +1,3 @@
+PASS ASCII_message
+PASS Arabic_and_supplementary_character
+PASS malformed_UTF16_ignored

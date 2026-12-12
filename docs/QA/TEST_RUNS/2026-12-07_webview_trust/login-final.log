@@ -1,0 +1,23 @@
+PASS cycle=0 mode=login ready_ms=6812
+PASS untrusted_navigation_cancelled_document_preserved
+PASS outbound_Arabic_and_emoji_in_DOM
+PASS resize_controller_bounds
+navigation id=4 expected=4 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS fresh_recovery_deadline
+PASS browser_recovery
+PASS actual_browser_crash old_pid=37324 new_pid=56220 terminate_error=0 exit_wait=0
+PASS F5_recovery
+PASS shutdown_ms=47
+PASS cycle=1 mode=login ready_ms=2141
+PASS untrusted_navigation_cancelled_document_preserved
+PASS outbound_Arabic_and_emoji_in_DOM
+PASS resize_controller_bounds
+navigation id=6 expected=8 success=1 error=0
+navigation id=8 expected=8 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS F5_recovery
+PASS shutdown_ms=16
+RESULT failures=0

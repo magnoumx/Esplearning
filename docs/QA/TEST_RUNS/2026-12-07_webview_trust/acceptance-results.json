@@ -1,0 +1,18 @@
+[
+  {
+    "Mode": "text",
+    "ExitCode": 0
+  },
+  {
+    "Mode": "trust",
+    "ExitCode": 0
+  },
+  {
+    "Mode": "login",
+    "ExitCode": 0
+  },
+  {
+    "Mode": "settings",
+    "ExitCode": 0
+  }
+]

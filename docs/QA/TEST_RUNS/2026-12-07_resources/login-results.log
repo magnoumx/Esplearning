@@ -1,0 +1,29 @@
+PASS resource_cycle=0 mode=login ready_ms=7750
+PASS resource_shutdown_cycle=0 thread_joined=1
+PASS resource_cycle=1 mode=login ready_ms=9688
+PASS resource_shutdown_cycle=1 thread_joined=1
+PASS resource_cycle=2 mode=login ready_ms=6484
+PASS resource_recovery_cycle=2
+PASS resource_shutdown_cycle=2 thread_joined=1
+PASS resource_cycle=3 mode=login ready_ms=10781
+PASS resource_shutdown_cycle=3 thread_joined=1
+PASS resource_cycle=4 mode=login ready_ms=9438
+PASS resource_shutdown_cycle=4 thread_joined=1
+PASS resource_cycle=5 mode=login ready_ms=17250
+PASS resource_recovery_cycle=5
+PASS resource_shutdown_cycle=5 thread_joined=1
+PASS resource_cycle=6 mode=login ready_ms=10547
+PASS resource_shutdown_cycle=6 thread_joined=1
+PASS resource_cycle=7 mode=login ready_ms=7344
+PASS resource_shutdown_cycle=7 thread_joined=1
+PASS resource_cycle=8 mode=login ready_ms=10172
+PASS resource_recovery_cycle=8
+PASS resource_shutdown_cycle=8 thread_joined=1
+PASS resource_cycle=9 mode=login ready_ms=8250
+PASS resource_shutdown_cycle=9 thread_joined=1
+PASS resource_cycle=10 mode=login ready_ms=6937
+PASS resource_shutdown_cycle=10 thread_joined=1
+PASS resource_cycle=11 mode=login ready_ms=5781
+PASS resource_recovery_cycle=11
+PASS resource_shutdown_cycle=11 thread_joined=1
+RESULT resource_failures=0 cycles_requested=12

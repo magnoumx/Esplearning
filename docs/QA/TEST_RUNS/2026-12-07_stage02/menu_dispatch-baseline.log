@@ -1,0 +1,5 @@
+dispatch_test.cpp
+FAIL UI_thread_affinity wrong_calls=1024
+PASS owned_payloads_and_producer_order count=1024
+FAIL shutdown_and_reopen_isolation
+FAIL producer_shutdown_races

@@ -1,0 +1,20 @@
+PASS cycle=0 mode=login ready_ms=5234
+PASS resize_controller_bounds
+navigation id=2 expected=3 success=0 error=9
+navigation id=3 expected=3 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS fresh_recovery_deadline
+PASS browser_recovery
+PASS actual_browser_crash old_pid=64332 new_pid=61172 terminate_error=0
+PASS F5_recovery
+PASS shutdown_ms=63
+PASS cycle=1 mode=login ready_ms=5406
+PASS resize_controller_bounds
+navigation id=2 expected=3 success=0 error=9
+navigation id=3 expected=3 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS F5_recovery
+PASS shutdown_ms=31
+RESULT failures=0

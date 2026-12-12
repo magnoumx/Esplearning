@@ -1,0 +1,5 @@
+lifecycle_test.cpp
+FAIL retained_pending_thread
+FAIL refused_overlapping_restart workers=2
+FAIL restarted_after_exit workers=2
+PASS reaped_finished_thread

@@ -1,0 +1,49 @@
+{
+  "source": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\docs\\QA\\TEST_RUNS\\2026-12-07_resources\\login-resources.csv",
+  "cycles": 12,
+  "warmup_cycles": 2,
+  "duration_ms": 144516,
+  "scope": "host process only",
+  "closed_after_warmup": {
+    "handles": {
+      "first": 235,
+      "last": 244,
+      "min": 235,
+      "max": 244,
+      "delta": 9
+    },
+    "gdi": {
+      "first": 12,
+      "last": 12,
+      "min": 12,
+      "max": 12,
+      "delta": 0
+    },
+    "user": {
+      "first": 4,
+      "last": 4,
+      "min": 4,
+      "max": 4,
+      "delta": 0
+    },
+    "private_bytes": {
+      "first": 3403776,
+      "last": 4444160,
+      "min": 3403776,
+      "max": 4505600,
+      "delta": 1040384
+    },
+    "working_set_bytes": {
+      "first": 27308032,
+      "last": 27344896,
+      "min": 27279360,
+      "max": 27402240,
+      "delta": 36864
+    }
+  },
+  "idle_cpu_percent_one_core": {
+    "median": 1.550196850393701,
+    "min": 0.0,
+    "max": 4.6875
+  }
+}

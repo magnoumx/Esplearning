@@ -1,0 +1,29 @@
+PASS resource_cycle=0 mode=settings ready_ms=5844
+PASS resource_shutdown_cycle=0 thread_joined=1
+PASS resource_cycle=1 mode=settings ready_ms=5985
+PASS resource_shutdown_cycle=1 thread_joined=1
+PASS resource_cycle=2 mode=settings ready_ms=6375
+PASS resource_recovery_cycle=2
+PASS resource_shutdown_cycle=2 thread_joined=1
+PASS resource_cycle=3 mode=settings ready_ms=5828
+PASS resource_shutdown_cycle=3 thread_joined=1
+PASS resource_cycle=4 mode=settings ready_ms=5609
+PASS resource_shutdown_cycle=4 thread_joined=1
+PASS resource_cycle=5 mode=settings ready_ms=8812
+PASS resource_recovery_cycle=5
+PASS resource_shutdown_cycle=5 thread_joined=1
+PASS resource_cycle=6 mode=settings ready_ms=15781
+PASS resource_shutdown_cycle=6 thread_joined=1
+PASS resource_cycle=7 mode=settings ready_ms=8656
+PASS resource_shutdown_cycle=7 thread_joined=1
+PASS resource_cycle=8 mode=settings ready_ms=5609
+PASS resource_recovery_cycle=8
+PASS resource_shutdown_cycle=8 thread_joined=1
+PASS resource_cycle=9 mode=settings ready_ms=5859
+PASS resource_shutdown_cycle=9 thread_joined=1
+PASS resource_cycle=10 mode=settings ready_ms=4921
+PASS resource_shutdown_cycle=10 thread_joined=1
+PASS resource_cycle=11 mode=settings ready_ms=5094
+PASS resource_recovery_cycle=11
+PASS resource_shutdown_cycle=11 thread_joined=1
+RESULT resource_failures=0 cycles_requested=12

@@ -1,0 +1,20 @@
+PASS cycle=0 mode=settings ready_ms=5031
+PASS resize_controller_bounds
+PASS hide_show
+navigation id=3 expected=3 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS fresh_recovery_deadline
+PASS browser_recovery
+PASS actual_browser_crash old_pid=3612 new_pid=25660 terminate_error=0
+PASS F5_recovery
+PASS shutdown_ms=47
+PASS cycle=1 mode=settings ready_ms=1094
+PASS resize_controller_bounds
+PASS hide_show
+navigation id=7 expected=7 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS F5_recovery
+PASS shutdown_ms=31
+RESULT failures=0

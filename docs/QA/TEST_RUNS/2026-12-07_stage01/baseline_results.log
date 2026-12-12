@@ -1,0 +1,11 @@
+PASS cycle=0 login_ready_ms=8703
+PASS page_reload result=1
+FAIL late_readiness_visible
+FAIL fresh_recovery_deadline
+PASS browser_recovery
+PASS shutdown_ms=78
+PASS cycle=1 login_ready_ms=250
+PASS page_reload result=1
+FAIL late_readiness_visible
+PASS shutdown_ms=31
+RESULT failures=3

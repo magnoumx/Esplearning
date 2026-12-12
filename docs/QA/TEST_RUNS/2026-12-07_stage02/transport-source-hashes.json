@@ -1,0 +1,30 @@
+[
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\menu_webview.cpp",
+    "Hash": "44C87F7B519929A5D3BC0050BF8EEA00E1C542B223676EDA4A0A8218011F70C8"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\2_src_port\\wv2_cb_impl.h",
+    "Hash": "E0097562B39586BFFB3FFD5270B08D6C5147234E168EE36E0BE78AEED9FCA301"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\menu_startup_harness.cpp",
+    "Hash": "829E2C041652063C386F8AF81BEB5C937808D5AF890BC2996E7BD245CC206133"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_menu_startup.ps1",
+    "Hash": "E811FCD59A3B6C59DF53982054196CD9AEABC18B939D9E813A6EE142EA839401"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_menu_dispatch.py",
+    "Hash": "D3DB2378D0BC71BEE2008312A1767E88808BA24BA1E5220978EC35E83A99297B"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_menu_outbound.py",
+    "Hash": "B641F9779F4F33F7D75D2FEAEC8B4578DB9364533BB66860BADB04127D68A2E5"
+  },
+  {
+    "Path": "C:\\Users\\hgjk\\Downloads\\podkladka\\podkladka\\tools\\test_webview_callbacks.py",
+    "Hash": "50085887EBE2BC9E8B9140BEF93AD56F2705E613DE90B60FF9D42547490DFDE7"
+  }
+]

@@ -1,0 +1,24 @@
+PASS cycle=0 mode=settings ready_ms=6516
+PASS untrusted_navigation_cancelled_document_preserved
+PASS resize_controller_bounds
+PASS hide_show
+navigation id=2 expected=4 success=1 error=0
+navigation id=4 expected=4 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS fresh_recovery_deadline
+PASS browser_recovery
+PASS actual_browser_crash old_pid=53172 new_pid=63704 terminate_error=0 exit_wait=0
+PASS F5_recovery
+PASS shutdown_ms=31
+PASS cycle=1 mode=settings ready_ms=1312
+PASS untrusted_navigation_cancelled_document_preserved
+PASS resize_controller_bounds
+PASS hide_show
+navigation id=6 expected=8 success=1 error=0
+navigation id=8 expected=8 success=1 error=0
+PASS page_reload result=1
+PASS late_readiness_visible
+PASS F5_recovery
+PASS shutdown_ms=47
+RESULT failures=0
