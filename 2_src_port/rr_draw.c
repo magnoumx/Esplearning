@@ -280,6 +280,100 @@ static void draw_brand_mark(int vw, int vh)
     gpu_mesh_flush();
 }
 
+/* Player counter pill: emerald rim, dark body, pulsing status dot and a
+ * bright count. Label reads "Players". */
+static void draw_counter_pill(int vw, int vh, int count) {
+    char digits[11];
+    char *number;
+    float s, nw, nh, lw, lh, w, h, x, y, cx, cy, t, r;
+    float fit, px;
+    int pass;
+
+    if (vw < 16 || vh < 10 || count < 2)
+        return;
+
+    number = digits + sizeof(digits) - 1;
+    *number = '\0';
+
+    do {
+        *--number = (char)('0' + count % 10);
+        count /= 10;
+    } while (count != 0);
+
+    s = 1.0f;
+
+    for (pass = 0; pass < 3; ++pass) {
+        gpu_font(19.0f * s);
+        nw = r_text_width(number);
+        nh = r_text_height();
+
+        gpu_font(15.0f * s);
+        lw = r_text_width("Players");
+        lh = r_text_height();
+
+        w = nw + lw + 58.0f * s;
+        h = (nh > lh ? nh : lh) + 12.0f * s;
+
+        if (w <= (float)vw && h <= (float)vh)
+            break;
+
+        fit = (float)vw / w;
+
+        if ((float)vh / h < fit)
+            fit = (float)vh / h;
+
+        s *= 0.96f * fit;
+    }
+
+    if (pass == 3)
+        return;
+
+    x = ((float)vw - w) * 0.5f;
+    y = 34.0f;
+
+    if (y + h > (float)vh)
+        y = (float)vh - h;
+
+    cx = x + 18.0f * s;
+    cy = y + h * 0.5f;
+    px = x + 34.0f * s;
+
+    /* Smooth expanding pulse. */
+    t = (float)(rr_anim_ms() & 2047u) / 2048.0f;
+    r = (4.0f + 6.0f * t) * s;
+
+    /* Emerald rim and dark background. */
+    rr_round_fill(x, y, w, h, h * 0.5f,
+                  NX_RGBA(255u, 0x357568u));
+
+    rr_round_fill(x + s, y + s,
+                  w - 2.0f * s, h - 2.0f * s,
+                  h * 0.5f - s,
+                  NX_RGBA(255u, 0x0B151Cu));
+
+    /* Animated status indicator. */
+    r_fill_ellipse(cx, cy, r, r,
+        NX_RGBA((uint32_t)(100.0f * (1.0f - t) * (1.0f - t)),
+                0x45F8B5u));
+
+    r_fill_ellipse(cx, cy, 6.0f * s, 6.0f * s,
+                   NX_RGBA(37u, 0x45F8B5u));
+
+    r_fill_ellipse(cx, cy, 3.5f * s, 3.5f * s,
+                   NX_RGBA(255u, 0x55FFC1u));
+
+    gpu_mesh_flush();
+
+    /* Label and highlighted count. */
+    r_text(px + nw + 7.0f * s, cy - lh * 0.5f,
+           "Players", NX_RGBA(255u, 0xEDF5FAu), RT_LEFT);
+
+    gpu_font(19.0f * s);
+
+    r_text(px, cy - nh * 0.5f, number,
+           NX_RGBA(255u, 0x64FFCAu), RT_LEFT);
+}
+
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh) {
     BR_Config* b = br_get();
     b->telem_cham_n=0;
@@ -353,19 +447,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         if (!role_allowed(p->role, b)) continue;
         ++n_players;
     }
-    if (n_players > 1) {
-        char cnt[32];
-        snprintf(cnt, sizeof cnt, "%d CONTACTS", n_players);
-        gpu_font(17.0f);
-        float w = r_text_width(cnt);
-        float pad = 10.0f;
-        float x = vw * 0.5f - (w + pad * 2) * 0.5f;
-        float y = 34.0f;
-        /* Pill: dark translucent body, thin green border, bright green text. */
-        r_fill(x, y, w + pad * 2, 26.0f, NX_RGBA(0x64, 0x0E1A0C));
-        r_rect(x, y, w + pad * 2, 26.0f, NX_RGBA(0xB0, 0x2BD35A), 1.4f);
-        r_text(x + pad, y + 5.0f, cnt, NX_RGBA(0xF2, 0x39E75B), RT_LEFT | RT_OUTLINE);
-    }
+    if (n_players > 1) draw_counter_pill(vw, vh, n_players);
     int drawn = 0, plates_drawn = 0;
     labels_reset();
     for (int i = 0; i < n; i++) {
