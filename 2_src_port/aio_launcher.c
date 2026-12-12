@@ -25,6 +25,8 @@
  */
 
 #define WIN32_LEAN_AND_MEAN
+#include <wincrypt.h>
+#pragma comment(lib,"crypt32.lib")
 #include <windows.h>
 #include <winternl.h>      /* UNICODE_STRING, OBJECT_ATTRIBUTES, FILE_OPEN */
 #include <commctrl.h>
@@ -666,6 +668,58 @@ static int parse_int_arg(const wchar_t* cmdline, const wchar_t* name, int* out) 
 
 /* Write one embedded resource. An existing file of the right size is kept,
  * which keeps start-up fast and tolerates a file locked by a running overlay. */
+
+/* At-rest payload protection: every extracted blob is mirrored as an
+ * encrypted <name>.bin (DPAPI, machine+user bound, "NXN1" header). A .bin
+ * copied to another PC cannot be decrypted, so the payload is useless without
+ * this loader. The plaintext working file is rebuilt from the .bin when it is
+ * missing, so a run only needs the encrypted copy on disk. */
+static int nx_encrypt_file(const wchar_t* path) {
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER sz; GetFileSizeEx(h, &sz);
+    if (sz.QuadPart <= 0 || sz.QuadPart > 32 * 1024 * 1024) { CloseHandle(h); return 0; }
+    DWORD len = (DWORD)sz.QuadPart, rd = 0;
+    BYTE* buf = (BYTE*)HeapAlloc(GetProcessHeap(), 0, len);
+    BOOL ok = buf && ReadFile(h, buf, len, &rd, NULL);
+    CloseHandle(h);
+    if (!ok || rd != len) { if (buf) HeapFree(GetProcessHeap(), 0, buf); return 0; }
+    DATA_BLOB in = { len, buf }, out = { 0 };
+    ok = CryptProtectData(&in, L"NXN1", NULL, NULL, NULL, 0, &out);
+    HeapFree(GetProcessHeap(), 0, buf);
+    if (!ok) return 0;
+    wchar_t enc[MAX_PATH * 2];
+    _snwprintf_s(enc, _countof(enc), _TRUNCATE, L"%s.bin", path);
+    HANDLE o = CreateFileW(enc, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN, NULL);
+    DWORD wr = 0;
+    ok = o != INVALID_HANDLE_VALUE && WriteFile(o, out.pbData, out.cbData, &wr, NULL) && wr == out.cbData;
+    if (o != INVALID_HANDLE_VALUE) CloseHandle(o);
+    LocalFree(out.pbData);
+    return ok ? 1 : 0;
+}
+static int nx_decrypt_file(const wchar_t* path) {
+    wchar_t enc[MAX_PATH * 2];
+    _snwprintf_s(enc, _countof(enc), _TRUNCATE, L"%s.bin", path);
+    HANDLE h = CreateFileW(enc, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER sz; GetFileSizeEx(h, &sz);
+    if (sz.QuadPart <= 0 || sz.QuadPart > 40 * 1024 * 1024) { CloseHandle(h); return 0; }
+    DWORD len = (DWORD)sz.QuadPart, rd = 0;
+    BYTE* buf = (BYTE*)HeapAlloc(GetProcessHeap(), 0, len);
+    BOOL ok = buf && ReadFile(h, buf, len, &rd, NULL);
+    CloseHandle(h);
+    if (!ok || rd != len) { if (buf) HeapFree(GetProcessHeap(), 0, buf); return 0; }
+    DATA_BLOB in = { len, buf }, out = { 0 };
+    ok = CryptUnprotectData(&in, NULL, NULL, NULL, NULL, 0, &out);
+    HeapFree(GetProcessHeap(), 0, buf);
+    if (!ok) return 0;
+    HANDLE o = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD wr = 0;
+    ok = o != INVALID_HANDLE_VALUE && WriteFile(o, out.pbData, out.cbData, &wr, NULL) && wr == out.cbData;
+    if (o != INVALID_HANDLE_VALUE) CloseHandle(o);
+    LocalFree(out.pbData);
+    return ok ? 1 : 0;
+}
 static int extract_resource(int id, const wchar_t* name) {
     HRSRC res = FindResourceW(NULL, MAKEINTRESOURCEW(id), RT_RCDATA);
     if (!res) {
@@ -683,6 +737,7 @@ static int extract_resource(int id, const wchar_t* name) {
     wchar_t path[MAX_PATH * 2];
     path_join(g_workdir, name, path, _countof(path));
 
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) nx_decrypt_file(path);
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (GetFileAttributesExW(path, GetFileExInfoStandard, &fad) &&
         fad.nFileSizeHigh == 0 && fad.nFileSizeLow == size) {
@@ -722,7 +777,8 @@ static int extract_resource(int id, const wchar_t* name) {
         FILE* fm = _wfopen(man, L"wb");
         if (fm) { fwrite(hex, 1, 64, fm); fclose(fm); }
     }
-    log_add(L"extracted %s (%lu bytes)", name, (unsigned long)size);
+    nx_encrypt_file(path);
+    log_add(L"extracted %s (%lu bytes, encrypted at rest)", name, (unsigned long)size);
     return 1;
 }
 
