@@ -1134,6 +1134,14 @@ static DWORD WINAPI menu_thread(LPVOID){
         g_login_mode ? (WS_POPUP | WS_MINIMIZEBOX) : WS_POPUP,
         sw/2-WIN_W/2, (sh - WIN_H) / 2, WIN_W, WIN_H,
         NULL,NULL,wc.hInstance,NULL);
+    if (g_hwnd && !g_login_mode) {
+        /* Streamproof: hide the overlay from capture APIs (OBS/Game Bar/
+         * screenshots). NX_STREAMPROOF=0 shows it again for debugging. */
+        if (!getenv("NX_STREAMPROOF") || getenv("NX_STREAMPROOF")[0] != '0') {
+            if (!SetWindowDisplayAffinity(g_hwnd, (DWORD)0x00000011))
+                SetWindowDisplayAffinity(g_hwnd, WDA_MONITOR);
+        }
+    }
     if (g_hwnd && g_login_mode) {
         /* Scale the CSS box by the screen DPI. Neither GetDpiForSystem nor
          * GetDpiForWindow is dependable before the popup exists, so the screen
