@@ -524,6 +524,87 @@ static void masq_write_track(const wchar_t* track, const wchar_t* path) {
 
 /* Remove the copy created by the previous launch. A still-running copy cannot
  * be deleted and is simply left for the next attempt. */
+/* Instance registry: every launcher and overlay records its pid and full
+ * image path here. A fresh launch terminates exactly those processes, so the
+ * user always gets one clean instance instead of an "already running" dialog.
+ * Matching on the recorded image path means an unrelated process that happens
+ * to reuse the pid is never touched. */
+static void instances_path(wchar_t* out, size_t cap) {
+    path_join(g_workdir, L"instances.txt", out, cap);
+}
+
+static void instance_record(DWORD pid) {
+    wchar_t file[MAX_PATH * 2], image[MAX_PATH * 2];
+    DWORD cap = _countof(image);
+    if (!GetModuleFileNameW(NULL, image, cap)) return;
+    GetModuleFileNameW(NULL, image, cap);
+    instances_path(file, _countof(file));
+    FILE* f = _wfopen(file, L"a, ccs=UTF-8");
+    if (!f) return;
+    fwprintf(f, L"%lu|%s\n", (unsigned long)pid, image);
+    fclose(f);
+}
+
+/* The launcher spawns a masquerade child; that child must never terminate its
+ * own parent while reclaiming instances, so the parent pid is excluded. */
+static DWORD parent_pid(void) {
+    DWORD self = GetCurrentProcessId();
+    DWORD parent = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (pe.th32ProcessID == self) { parent = pe.th32ParentProcessID; break; }
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return parent;
+}
+
+static int terminate_if_matches(DWORD pid, const wchar_t* image) {
+    if (!pid || pid == GetCurrentProcessId() || pid == parent_pid()) return 0;
+    HANDLE p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                           FALSE, pid);
+    if (!p) return 0;
+    wchar_t cur[MAX_PATH * 2];
+    DWORD cap = _countof(cur);
+    int same = QueryFullProcessImageNameW(p, 0, cur, &cap) && _wcsicmp(cur, image) == 0;
+    int killed = 0;
+    if (same) {
+        if (TerminateProcess(p, 0)) killed = 1;
+        WaitForSingleObject(p, 3000);
+    }
+    CloseHandle(p);
+    return killed;
+}
+
+/* Kill every recorded instance that is still alive, then clear the registry.
+ * Returns how many were terminated. */
+static int instances_reclaim(void) {
+    wchar_t file[MAX_PATH * 2];
+    instances_path(file, _countof(file));
+    int killed = 0;
+    FILE* f = _wfopen(file, L"r, ccs=UTF-8");
+    if (f) {
+        wchar_t line[MAX_PATH * 3];
+        while (fgetws(line, _countof(line), f)) {
+            unsigned long pid = 0;
+            if (swscanf(line, L"%lu|", &pid) != 1) continue;
+            const wchar_t* bar = wcschr(line, L'|');
+            if (!bar) continue;
+            wchar_t image[MAX_PATH * 2];
+            wcsncpy_s(image, _countof(image), bar + 1, _TRUNCATE);
+            size_t n = wcslen(image);
+            while (n && (image[n - 1] == L'\n' || image[n - 1] == L'\r')) image[--n] = 0;
+            if (image[0] && terminate_if_matches((DWORD)pid, image)) killed++;
+        }
+        fclose(f);
+        DeleteFileW(file);
+    }
+    return killed;
+}
+
 static void masq_remove_previous(const wchar_t* track) {
     wchar_t path[MAX_PATH * 2];
     path[0] = 0;
@@ -1390,20 +1471,22 @@ static DWORD overlay_running_pid(const wchar_t* track) {
 }
 
 static int launch_overlay(OVERLAY* ov) {
-    /* Reuse a live instance from a previous launcher run before starting one. */
+    /* A restart must produce one clean instance: close any overlay left from a
+     * previous run instead of adopting it (the single-instance mutex would
+     * otherwise make the new process exit with code 0 in milliseconds). */
     {
         wchar_t track[MAX_PATH * 2];
         path_join(g_workdir, L"masq_overlay.txt", track, _countof(track));
         DWORD live = overlay_running_pid(track);
         if (live) {
-            log_add(L"overlay already running (pid %lu); attaching", (unsigned long)live);
-            HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, live);
+            log_add(L"closing previous overlay (pid %lu)", (unsigned long)live);
+            HANDLE proc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, live);
             if (proc) {
-                ov->proc = proc;
-                ov->thread = NULL;
-                ov->pid = live;
-                return 1;
+                TerminateProcess(proc, 0);
+                WaitForSingleObject(proc, 5000);
+                CloseHandle(proc);
             }
+            Sleep(300);
         }
     }
     wchar_t exe[MAX_PATH * 2], dir[MAX_PATH * 2], run_dir[MAX_PATH * 2], cmd[MAX_PATH * 4];
@@ -1480,20 +1563,32 @@ static int launch_overlay(OVERLAY* ov) {
         GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-        /* Code 0 from the child almost always means another overlay already
-         * holds the single-instance mutex and attached this one to it. Adopt
-         * that instance instead of reporting a failure. */
+        /* Code 0 means another overlay still held the single-instance mutex.
+         * A restart must end in exactly one live overlay, so close the stale
+         * instance and start a fresh one instead of adopting it. */
         if (code == 0) {
             wchar_t track[MAX_PATH * 2];
             path_join(g_workdir, L"masq_overlay.txt", track, _countof(track));
             DWORD live = overlay_running_pid(track);
-            if (live) {
-                HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, live);
-                if (proc) {
-                    ov->proc = proc;
-                    ov->thread = NULL;
-                    ov->pid = live;
-                    log_add(L"overlay already running (pid %lu); attaching", (unsigned long)live);
+            if (live && live != pi.dwProcessId) {
+                log_add(L"stale overlay (pid %lu) holds the mutex; closing it", (unsigned long)live);
+                HANDLE old = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, live);
+                if (old) {
+                    TerminateProcess(old, 0);
+                    WaitForSingleObject(old, 5000);
+                    CloseHandle(old);
+                }
+                Sleep(400);
+                ZeroMemory(&si, sizeof(si));
+                si.cb = sizeof(si);
+                ZeroMemory(&pi, sizeof(pi));
+                if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, run_dir, &si, &pi) &&
+                    WaitForSingleObject(pi.hProcess, 2500) != WAIT_OBJECT_0) {
+                    instance_record(pi.dwProcessId);
+                    ov->proc = pi.hProcess;
+                    ov->thread = pi.hThread;
+                    ov->pid = pi.dwProcessId;
+                    log_add(L"overlay restarted (pid %lu)", (unsigned long)ov->pid);
                     return 1;
                 }
             }
@@ -1507,6 +1602,7 @@ static int launch_overlay(OVERLAY* ov) {
     ov->proc = pi.hProcess;
     ov->thread = pi.hThread;
     ov->pid = pi.dwProcessId;
+    instance_record(ov->pid);
     log_add(L"overlay started (pid %lu)", (unsigned long)ov->pid);
     return 1;
 }
@@ -1683,18 +1779,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
         choose_workdir();
 
     if (g_masquerade && !masq_child && !selftest) {
+        /* Clean slate for the copy: a previous launcher/overlay is closed
+         * here, before the child starts, so the visible instance is the new
+         * one. The child excludes its parent when it reclaims. */
+        instances_reclaim();
         if (spawn_masquerade(cmdline)) return 0;
     }
 
-    HANDLE single = CreateMutexW(NULL, TRUE, L"Global\\NxOverlayLoader");
-    /* The masquerade child owns the mutex; the parent must not report a
-     * duplicate instance for it (that made a fresh launch show "already
-     * running" while nothing was actually loaded). */
-    if (single && GetLastError() == ERROR_ALREADY_EXISTS && !masq_child) {
-        MessageBoxW(NULL, L"The Nexus is already running.", L"The Nexus",
-                    MB_ICONINFORMATION | MB_OK);
-        return 0;
+    /* One clean instance per launch: terminate whatever a previous run left
+     * behind (launcher or overlay) instead of showing "already running". */
+    {
+        int killed = instances_reclaim();
+        if (killed) log_add(L"closed %d previous instance(s)", killed);
     }
+
+    HANDLE single = NULL;
+    for (int attempt = 0; attempt < 25; ++attempt) {
+        single = CreateMutexW(NULL, TRUE, L"Global\\NxOverlayLoader");
+        if (single && GetLastError() != ERROR_ALREADY_EXISTS) break;
+        if (single) { CloseHandle(single); single = NULL; }
+        instances_reclaim();
+        Sleep(200);
+    }
+    instance_record(GetCurrentProcessId());
 
     {
         wchar_t title[64];

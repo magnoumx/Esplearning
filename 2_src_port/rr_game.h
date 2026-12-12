@@ -356,6 +356,9 @@ void game_reattach_reset(void);
 /* Offsets discovered at runtime (exposed for the probe printout). */int  game_prim_offset(void);
 int  game_dict_offset(void);
 int  game_instance_mode(void);
+/* Rig mapping outcome for the status line: cham_ok / cham_fail counters. */
+void game_rig_stats(int* ok, int* fail);
+int  game_rig_probe(FILE* out);
 uint64_t game_world_addr(void);
 void game_scene_debug(uint64_t* battle, uint64_t* updater, int* scanning);
 uint64_t game_lens_debug(void);

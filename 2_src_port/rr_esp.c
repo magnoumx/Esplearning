@@ -137,6 +137,48 @@ static volatile LONG g_repaint_pending;
 static volatile LONG g_present_retry;
 static int       g_nrender = 0;
 static RR_PLAYER g_render[RR_MAX_PLAYERS];
+
+/* Motion smoothing. The worker publishes snapshots at 15-50 ms and every
+ * entity carries a smoothed velocity (RR_PLAYER.vel/vel_at, computed from the
+ * transform delta). Drawing the raw snapshot makes a fast mover step between
+ * samples - the car case - so the renderer advances each entity along its own
+ * measured velocity for the age of the sample. The advance is capped at 60 ms
+ * and 2 m so one bad read cannot fling a box, and a rig is advanced rigidly
+ * with its feet so joints never shear. */
+static RR_PLAYER g_base[RR_MAX_PLAYERS];   /* newest snapshot, never animated */
+
+static float clampf_local(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static void animate_snapshot(DWORD now) {
+    for (int i = 0; i < g_nrender; ++i) {
+        RR_PLAYER* p = &g_render[i];
+        if (!p->valid || !p->vel_at) continue;
+        DWORD age = now - p->vel_at;
+        if (age > 60) age = 60;
+        if (!age) continue;
+        float speed2 = p->vel.x*p->vel.x + p->vel.y*p->vel.y + p->vel.z*p->vel.z;
+        if (!isfinite(speed2) || speed2 > 1600.0f) continue;   /* > 40 m/s: teleport */
+        float t = (float)age / 1000.0f;
+        float ax = p->vel.x * t, ay = p->vel.y * t, az = p->vel.z * t;
+        float len2 = ax*ax + ay*ay + az*az;
+        if (len2 > 4.0f) {
+            float s = 2.0f / sqrtf(len2);
+            ax *= s; ay *= s; az *= s;
+        }
+        p->pos.x += ax; p->pos.y += ay; p->pos.z += az;
+        if (isfinite(p->head.x)) { p->head.x += ax; p->head.y += ay; p->head.z += az; }
+        if (p->full_rig) {
+            for (int b = 0; b < p->nbones && b < RR_MAX_BONES; ++b) {
+                if (!isfinite(p->bone[b][0])) continue;
+                p->bone[b][0] += ax;
+                p->bone[b][1] += ay;
+                p->bone[b][2] += az;
+            }
+        }
+    }
+}
 static RR_CAMERA g_rcam;
 
 static volatile LONG g_game_ok = 0;
@@ -1510,10 +1552,14 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             if (df) {
                 char stx[192];
                 game_status(stx, sizeof(stx));
-                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d ifl=%ld slow=%ld status=[%s]\n",
+                int rig_ok = 0, rig_fail = 0, rig_full = 0;
+                game_rig_stats(&rig_ok, &rig_fail);
+                for (int ri = 0; ri < g_nrender; ++ri) if (g_render[ri].full_rig) ++rig_full;
+                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d ifl=%ld slow=%ld "
+                        "rig=%d/%d full=%d status=[%s]\n",
                         (unsigned long)GetTickCount(), (unsigned long)g_rr_pid, n, game_instance_mode(),
                         (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz,
-                        rr_stat_inflight(), rr_stat_slow(), stx);
+                        rr_stat_inflight(), rr_stat_slow(), rig_ok, rig_fail, rig_full, stx);
                 fclose(df);
             }
         }
@@ -1656,12 +1702,16 @@ static DWORD WINAPI RenderThread(LPVOID p) {
         /* publish a render snapshot */
         EnterCriticalSection(&g_cs);
         g_nrender = g_nbuf[g_front];
-        memcpy(g_render, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)g_nrender);
+        memcpy(g_base, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)g_nrender);
+        memcpy(g_render, g_base, sizeof(RR_PLAYER) * (size_t)g_nrender);
         g_rcam = g_cam[g_front];
         unsigned snapshot_seq = g_snapshot_seq;
         DWORD snapshot_at = g_snapshot_at;
         g_status[sizeof(g_status) - 1] = 0;
         LeaveCriticalSection(&g_cs);
+
+        /* Advance every entity along its measured velocity before drawing. */
+        if (g_nrender > 0) animate_snapshot(timeGetTime());
 
         /* Demo mode must not generate mouse input from synthetic targets. */
         if (!g_demo) {
@@ -2408,6 +2458,14 @@ static int run_gomdiag(void) {
     if (!rr_attach(g_exe)) { out("[gomdiag] '%s' is not running\n", g_exe); return 2; }
     game_gom_diag(g_out);
     out("[gomdiag] done\n");
+    return 0;
+}
+
+static int run_rigprobe(void) {
+    if (!rr_drv_open()) { out("[rigprobe] kernel backend unavailable\n"); return 3; }
+    if (!rr_attach(g_exe)) { out("[rigprobe] '%s' is not running\n", g_exe); return 2; }
+    game_rig_probe(g_out);
+    out("[rigprobe] done\n");
     return 0;
 }
 
@@ -4198,6 +4256,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         out_open("gomdiag.log");
         out("RobRun GOM diagnostic\n");
         int rc = run_gomdiag();
+        out_close();
+        return rc;
+    }
+    if (lpCmd && strstr(lpCmd, "--rigprobe")) {
+        out_open("rigprobe.log");
+        out("rig probe\n");
+        int rc = run_rigprobe();
         out_close();
         return rc;
     }

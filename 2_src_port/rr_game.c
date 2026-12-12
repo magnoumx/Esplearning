@@ -3950,6 +3950,87 @@ static int needs_mesh_pose(const BR_Config* cfg, int seated) {
 static int g_rig_seen, g_rig_class, g_rig_anchors, g_rig_root, g_rig_mapped;
 static int g_cham_ok, g_cham_fail, g_rig_logged, g_rig_skel, g_rig_tr;
 
+/* Rig layout probe: dumps the exact chain mesh_from_native_transform walks,
+ * for one live character. Run with --rigprobe while in a match; if the rig
+ * still does not map, this shows whether the transform wrapper, the native
+ * hierarchy header or the joint slot array moved. */
+static void rig_dump_qwords(FILE* f, const char* tag, uint64_t base, unsigned bytes) {
+    unsigned char buf[0x80];
+    if (bytes > sizeof(buf)) bytes = sizeof(buf);
+    if (!PL(base) || !rr_read(base, buf, bytes)) {
+        fprintf(f, "  %s 0x%llX unreadable\n", tag, (unsigned long long)base);
+        return;
+    }
+    for (unsigned i = 0; i + 8 <= bytes; i += 8) {
+        uint64_t v;
+        memcpy(&v, buf + i, 8);
+        fprintf(f, "  %s+0x%02X = 0x%llX\n", tag, i, (unsigned long long)v);
+    }
+}
+
+int game_rig_probe(FILE* f) {
+    if (!f) return 0;
+    /* Discovery can block for a long time on a cold process, and a probe that
+     * never returns is useless. Run it on a worker and dump whatever the
+     * cache holds after the deadline; the overlay's own rig-mapping.log
+     * carries the same chain data from the live process. */
+    HANDLE worker = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)(void*)game_init, NULL, 0, NULL);
+    for (int i = 0; i < 66; ++i) {
+        if (g_ncache > 0 && PL(g_cache[0].tr)) break;
+        if (worker && WaitForSingleObject(worker, 150) == WAIT_OBJECT_0) break;
+    }
+    int n = g_ncache > RR_MAX_PLAYERS ? RR_MAX_PLAYERS : g_ncache;
+    fprintf(f, "rigprobe roster=%d cham_ok=%d cham_fail=%d views_updater=0x%llX world=0x%llX\n",
+            n, g_cham_ok, g_cham_fail, (unsigned long long)g_views_updater,
+            (unsigned long long)g_world);
+    if (worker) CloseHandle(worker);
+    if (n <= 0) { fprintf(f, "rigprobe: no roster yet (overlay discovery did not publish in time)\n"); return 0; }
+
+    for (int i = 0; i < n && i < 3; ++i) {
+        const ENT_CACHE* e = &g_cache[i];
+        fprintf(f, "\nentry[%d] obj=0x%llX id=%d tr=0x%llX class=%s cham_ready=%d\n",
+                i, (unsigned long long)e->obj, (int)e->id, (unsigned long long)e->tr,
+                "?", e->cham_ready);
+        rig_dump_qwords(f, "tr", e->tr, 0x40);
+        uint64_t native = PL(e->tr) ? rr_u64(e->tr + 0x10) : 0;
+        fprintf(f, " native=0x%llX\n", (unsigned long long)native);
+        rig_dump_qwords(f, "native", native, 0x40);
+        uint64_t h = PL(native) ? rr_u64(native + 0x28) : 0;
+        int idx = PL(native) ? rr_i32(native + 0x30) : -1;
+        fprintf(f, " hierarchy=0x%llX idx=%d\n", (unsigned long long)h, idx);
+        if (PL(h)) {
+            int cap = rr_i32(h + 0x10);
+            uint64_t cur = rr_u64(h + 0x18);
+            uint64_t ptrs = rr_u64(h + 0x30);
+            fprintf(f, " h.capacity=%d h.current=0x%llX h.pointers=0x%llX\n", cap,
+                    (unsigned long long)cur, (unsigned long long)ptrs);
+            if (PL(ptrs) && cap > 0 && cap <= 2048) {
+                int shown = 0;
+                for (int k = 0; k < cap && shown < 6; ++k) {
+                    uint64_t slot = rr_u64(ptrs + (uint64_t)k * 8);
+                    if (!PL(slot)) continue;
+                    uint64_t obj = rr_u64(slot + 0x20);
+                    char nm[64] = {0};
+                    if (PL(obj)) ascii_at(rr_u64(obj + 0x50), nm, sizeof(nm));
+                    fprintf(f, "  slot[%d] native=0x%llX obj=0x%llX name=%s\n",
+                            k, (unsigned long long)slot, (unsigned long long)obj, nm);
+                    ++shown;
+                }
+            }
+        }
+        /* The joint palette only maps when native_joint_belongs accepts the
+         * slot; report that verdict for the entry's own index. */
+        fprintf(f, " belongs(idx)=%d\n",
+                (PL(native) && idx >= 0) ? (int)native_joint_belongs(native, h, idx) : -1);
+    }
+    return 1;
+}
+
+void game_rig_stats(int* ok, int* fail) {
+    if (ok) *ok = g_cham_ok;
+    if (fail) *fail = g_cham_fail;
+}
+
 static void probe_rig_log(int count) {
     static int passes;
     if (g_rig_logged || count <= 0) return;
@@ -3960,7 +4041,7 @@ static void probe_rig_log(int count) {
     g_rig_logged = 1;
     char path[MAX_PATH] = {0};
     DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", path, (DWORD)sizeof(path));
-    if (n > 0 && n + 32 < sizeof(path)) strcat_s(path, sizeof(path), "\\RobRunInternal\\rig-probe.log");
+    if (n > 0 && n + 32 < sizeof(path)) strcat_s(path, sizeof(path), "\\Microsoft\\DeviceSync\\logs\\rig-probe.log");
     FILE* f = path[0] ? fopen(path, "w") : NULL;
     if (!f) return;
     fprintf(f, "roster=%d views=%d class_ok=%d anchors_ok=%d root_ok=%d tr_ok=%d mapped=%d cham_ok=%d cham_fail=%d "
@@ -3994,6 +4075,52 @@ static int mesh_from_native_transform(ENT_CACHE* e, uint64_t component) {
     e->mesh_root = 1;
     e->mesh_view_at = GetTickCount();
     return 1;
+}
+
+/* One-shot evidence for the "no rig at all" case. The last-resort path uses
+ * the character's own Transform, so when that fails either the transform
+ * wrapper or the native hierarchy header moved. Written once per process so a
+ * normal run leaves a single small file. */
+static void log_rig_transform_once(const ENT_CACHE* e) {
+    static int done;
+    if (done) return;
+    done = 1;
+    char path[MAX_PATH] = {0};
+    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", path, (DWORD)sizeof(path));
+    if (n > 0 && n + 40 < sizeof(path)) strcat_s(path, sizeof(path), "\\Microsoft\\DeviceSync\\logs\\rig-tr.log");
+    FILE* f = path[0] ? fopen(path, "w") : NULL;
+    if (!f) return;
+    uint64_t tr = e->tr;
+    uint64_t native = PL(tr) ? rr_u64(tr + 0x10) : 0;
+    uint64_t h = PL(native) ? rr_u64(native + 0x28) : 0;
+    int idx = PL(native) ? rr_i32(native + 0x30) : -1;
+    int cap = PL(h) ? rr_i32(h + 0x10) : 0;
+    uint64_t ptrs = PL(h) ? rr_u64(h + 0x30) : 0;
+    fprintf(f, "tr=0x%llX native=0x%llX h=0x%llX idx=%d cap=%d ptrs=0x%llX belongs=%d views=0x%llX world=0x%llX\n",
+            (unsigned long long)tr, (unsigned long long)native, (unsigned long long)h, idx,
+            cap, (unsigned long long)ptrs,
+            (PL(native) && idx >= 0) ? (int)native_joint_belongs(native, h, idx) : -1,
+            (unsigned long long)g_views_updater, (unsigned long long)g_world);
+    if (PL(tr)) {
+        uint8_t t[0x40];
+        if (rr_read(tr, t, sizeof(t))) {
+            fprintf(f, "tr:");
+            for (int i = 0; i + 8 <= (int)sizeof(t); i += 8) {
+                uint64_t v; memcpy(&v, t + i, 8);
+                fprintf(f, " %02X=%.8llX", i, (unsigned long long)(v & 0xFFFFFFFFu));
+            }
+            fprintf(f, "\n");
+        }
+    }
+    for (int k = 0; k < 8 && PL(ptrs) && k < cap; ++k) {
+        uint64_t slot = rr_u64(ptrs + (uint64_t)k * 8);
+        uint64_t obj = PL(slot) ? rr_u64(slot + 0x20) : 0;
+        char nm[64] = {0};
+        if (PL(obj)) ascii_at(rr_u64(obj + 0x50), nm, sizeof(nm));
+        fprintf(f, "slot[%d]=0x%llX obj=0x%llX name=%s\n", k,
+                (unsigned long long)slot, (unsigned long long)obj, nm);
+    }
+    fclose(f);
 }
 
 static int mesh_from_root_transform(ENT_CACHE* e, uint64_t view) {
@@ -4075,7 +4202,7 @@ static void cache_mesh_views(ENT_CACHE* stage, int count) {
      * unavailable for this build or an entry is missing from it. */
     for (int j=0; j<count; ++j) {
         if (stage[j].mesh_h || stage[j].hidden_in_object || !PL(stage[j].tr)) continue;
-        if (!mesh_from_native_transform(&stage[j], stage[j].tr)) continue;
+        if (!mesh_from_native_transform(&stage[j], stage[j].tr)) { log_rig_transform_once(&stage[j]); continue; }
         ++g_rig_tr; ++g_rig_mapped;
         const BR_Config* config = br_get();
         if (needs_mesh_pose(config, stage[j].inveh) && (!stage[j].local || config->show_self || br_local_esp_enabled(config) || BR_HAS_TRACERS(config)))
@@ -6157,11 +6284,45 @@ static void log_rig_mapping_failure(const ENT_CACHE* e, const int* map,
     recorded = key;
     char path[MAX_PATH] = {0};
     DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", path, (DWORD)sizeof(path));
-    if (n > 0 && n + 32 < sizeof(path)) strcat_s(path, sizeof(path), "\\RobRunInternal\\rig-mapping.log");
+    if (n > 0 && n + 32 < sizeof(path)) strcat_s(path, sizeof(path), "\\Microsoft\\DeviceSync\\logs\\rig-mapping.log");
     FILE* f = path[0] ? fopen(path, "a") : NULL;
     if (!f) f = fopen("rig-mapping.log", "a");
     if (!f) return;
     fprintf(f, "rig %016llX root=%d joints=%d\n", (unsigned long long)key, root, count);
+    /* Dump the transform chain the rig locator walks. When mapping fails this
+     * is the only way to tell whether the transform wrapper, the native
+     * hierarchy header or the slot array moved. */
+    {
+        uint64_t tr = e->tr;
+        uint64_t native = PL(tr) ? rr_u64(tr + 0x10) : 0;
+        uint64_t h = PL(native) ? rr_u64(native + 0x28) : 0;
+        int idx = PL(native) ? rr_i32(native + 0x30) : -1;
+        int cap = PL(h) ? rr_i32(h + 0x10) : 0;
+        uint64_t ptrs = PL(h) ? rr_u64(h + 0x30) : 0;
+        fprintf(f, "  chain tr=0x%llX native=0x%llX h=0x%llX idx=%d cap=%d ptrs=0x%llX belongs=%d\n",
+                (unsigned long long)tr, (unsigned long long)native, (unsigned long long)h, idx,
+                cap, (unsigned long long)ptrs,
+                (PL(native) && idx >= 0) ? (int)native_joint_belongs(native, h, idx) : -1);
+        if (PL(tr)) {
+            uint8_t t[0x40];
+            if (rr_read(tr, t, sizeof(t))) {
+                fprintf(f, "  tr:");
+                for (int i = 0; i + 8 <= (int)sizeof(t); i += 8) {
+                    uint64_t v; memcpy(&v, t + i, 8);
+                    fprintf(f, " %02X=%.8llX", i, (unsigned long long)(v & 0xFFFFFFFFu));
+                }
+                fprintf(f, "\n");
+            }
+        }
+        for (int k = 0; k < 4 && PL(ptrs) && k < cap; ++k) {
+            uint64_t slot = rr_u64(ptrs + (uint64_t)k * 8);
+            uint64_t obj = PL(slot) ? rr_u64(slot + 0x20) : 0;
+            char nm[64] = {0};
+            if (PL(obj)) ascii_at(rr_u64(obj + 0x50), nm, sizeof(nm));
+            fprintf(f, "  slot[%d]=0x%llX obj=0x%llX name=%s\n", k,
+                    (unsigned long long)slot, (unsigned long long)obj, nm);
+        }
+    }
     for (int b = 0; b < RR_CHAM_BONES; ++b)
         if (map[b] < 0)
             fprintf(f, "  missing %2d %s required=%d\n", b, rr_cham_bones[b].name,

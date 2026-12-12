@@ -281,13 +281,11 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                 if (r > 11.0f) r = 11.0f;
                 r_fill_ellipse(hxx, hyy - r * 0.5f, r, r, col);
             }
-        } else {
-            /* no rig data yet: two-segment torso fallback */
-            float mid = by + bh * 0.55f;
-            r_line(fx, by + bh * 0.10f, fx, mid);
-            r_line(fx, mid, fx, by + bh);
-            r_line(fx - bw * 0.30f, mid, fx + bw * 0.30f, mid);
         }
+        /* No rig means no skeleton. The old two-segment torso fallback drew a
+         * plus over every unrigged character, which reads as a broken pose
+         * rather than a body. Box, name and bars already describe the entity;
+         * the skeleton appears once the joint palette maps. */
     }
 }
 
