@@ -1597,7 +1597,7 @@ static uint64_t frame_signature(void) {
         for (size_t j = 0; j < sizeof(p->name); ++j) MIX((unsigned char)p->name[j]);
         for (size_t j = 0; j < sizeof(p->weapon); ++j) MIX((unsigned char)p->weapon[j]);
         for (size_t j = 0; j < sizeof(p->role); ++j) MIX((unsigned char)p->role[j]);
-        if ((b->show_skeleton || b->cham_on) && p->nbones > 0 && p->nbones <= RR_MAX_BONES) {
+        if ((b->show_skeleton || b->cham_on) && p->full_rig && p->nbones > 0 && p->nbones <= RR_MAX_BONES) {
             MIX(p->nbones);
             for (int k = 0; k < p->nbones; ++k) {
                 MIXB(p->bone[k][0]); MIXB(p->bone[k][1]); MIXB(p->bone[k][2]);
