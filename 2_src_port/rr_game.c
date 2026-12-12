@@ -959,7 +959,7 @@ static int ascii_at(uint64_t ptr, char* out, size_t n) {
 
 /* UnityPlayer's GOM and native component layout are build-specific. Treat the
  * dump as a hint: bound every walk and verify all managed types and links. */
-#define RR_UNITY_GOM_RVA 0x2230768u
+#define RR_UNITY_GOM_RVA 0x2277BB8u
 typedef struct { uint64_t world, battle, camera, battle_model, views; } ENTRY_ROOTS;
 
 static uint64_t entry_component(uint64_t object) {

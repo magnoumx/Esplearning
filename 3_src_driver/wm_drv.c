@@ -1,4 +1,4 @@
-/* wm_drv.c - NxPort kernel transport.
+/* wm_drv.c - Qn7Svc kernel transport.
  *
  * One private device serving requests against a target process: memory
  * read/write, PEB and image base, region query, batched reads, remote
@@ -22,6 +22,10 @@
 /* Per-build image entropy. Every compile changes these bytes, so an
  * exact image hash or a fixed string scan does not survive a rebuild. */
 volatile const char g_wm_build_tag[] = "NXP-" __DATE__ " " __TIME__;
+/* Force at least one relocation entry so manual mappers that validate
+ * the .reloc section don't reject the image. Without this, x64 RIP-relative
+ * code produces 0 relocations and some mappers treat that as an error. */
+volatile void* g_wm_reloc_anchor = (void*)&g_wm_reloc_anchor;
 
 /* KAPC_STATE for KeStackAttachProcess. ntddk.h does not carry it and ntifs.h
  * redefines PEPROCESS as _KPROCESS*, which collides with the _EPROCESS* this
@@ -912,12 +916,12 @@ static NTSTATUS WmSetVeil(ULONG pid, BOOLEAN hide) {
 
 // ---------------------------------------------------------------- dispatch
 
-/* Registry switch: SYSTEM\NxPort\Veil = 1 enables the process-list unlink,
+/* Registry switch: SYSTEM\Qn7Svc\Veil = 1 enables the process-list unlink,
  * 0 (the default) makes veil requests no-ops. PatchGuard cross-checks
  * PsActiveProcessHead against KiProcessListHead and PspCidTable on this build,
  * so unlinking bugchecks 0x109; the launcher uses name masquerading instead.
  * Set the value to 1 only on builds without those checks. */
-/* Registry switch: SYSTEM\NxPort\Symlink = 0 keeps the DOS alias out of the
+/* Registry switch: SYSTEM\Qn7Svc\Symlink = 0 keeps the DOS alias out of the
  * object namespace. The client probes \Device\<name>0..7 first either way, so
  * a missing alias only removes a name a scanner can enumerate.
  */
@@ -929,7 +933,7 @@ static BOOLEAN WmSymlinkAllowed(VOID) {
     ULONG length = 0;
     UCHAR buffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)] = { 0 };
 
-    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
     RtlInitUnicodeString(&valueName, L"Symlink");
     InitializeObjectAttributes(&attributes, &keyPath,
         OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
@@ -953,7 +957,7 @@ static BOOLEAN WmVeilAllowed(VOID) {
     ULONG length = 0;
     UCHAR buffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)] = { 0 };
 
-    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
     RtlInitUnicodeString(&valueName, L"Veil");
     InitializeObjectAttributes(&attributes, &keyPath,
         OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
@@ -979,7 +983,7 @@ static NTSTATUS WmCreateClose(PDEVICE_OBJECT deviceObject, PIRP irp) {
 
 static VOID WmKeeper(PVOID context) {
     PDEVICE_OBJECT device = (PDEVICE_OBJECT)context;
-    static const WCHAR kLink[] = L"\\??\\NxPort";
+    static const WCHAR kLink[] = L"\\??\\Qn7Svc";
 
     LARGE_INTEGER interval;
     interval.QuadPart = -15000 * 10000LL; // 15s relative (100ns units, negative)
@@ -1019,7 +1023,7 @@ static VOID WmKeeper(PVOID context) {
                     NTSTATUS qstatus = ObQueryNameString(device, nameInfo, 0x100, &retLen);
                     BOOLEAN linkOk = FALSE;
                     if (NT_SUCCESS(qstatus) && nameInfo->Name.Buffer && nameInfo->Name.Length > 0) {
-                        // The link exists if a query of "\??\NxPort" resolves
+                        // The link exists if a query of "\??\Qn7Svc" resolves
                         // back to our device name. Opening the symlink read-only
                         // is the cheapest authoritative check.
                         OBJECT_ATTRIBUTES oa;
@@ -1049,7 +1053,7 @@ static VOID WmKeeper(PVOID context) {
                                 linkOk = (tus.Length >= nameInfo->Name.Length) &&
                                          (wcsncmp(tus.Buffer, nameInfo->Name.Buffer,
                                                   nameInfo->Name.Length / sizeof(WCHAR)) == 0 ||
-                                          wcsstr(target, L"NxPort") != NULL);
+                                          wcsstr(target, L"Qn7Svc") != NULL);
                             }
                             ZwClose(lnk);
                         }
@@ -1315,7 +1319,7 @@ static NTSTATUS WmDispatch(PDEVICE_OBJECT deviceObject, PIRP irp) {
                 // mapped image remain resident. Existing handles and direct
                 // NT-device opens are not revoked by deleting this link.
                 UNICODE_STRING dosName;
-                RtlInitUnicodeString(&dosName, L"\\??\\NxPort");
+                RtlInitUnicodeString(&dosName, L"\\??\\Qn7Svc");
                 InterlockedExchange(&g_linkOff, 1);
                 IoDeleteSymbolicLink(&dosName);
                 g_created = FALSE;
@@ -1353,7 +1357,7 @@ static NTSTATUS WmInit(PDRIVER_OBJECT driverObject, PUNICODE_STRING registryPath
     for (ULONG many = 0; many < 8 && status == STATUS_OBJECT_NAME_COLLISION; many++) {
         ULONG attempt = (first + many) % 8;
         WCHAR nameBuf[48] = { 0 };
-        const WCHAR base[] = L"\\Device\\NxPort";
+        const WCHAR base[] = L"\\Device\\Qn7Svc";
         USHORT len = (USHORT)(sizeof(base) / sizeof(WCHAR) - 1);
         USHORT pos = len;
         ULONG val = attempt;
@@ -1403,7 +1407,7 @@ static VOID WmTrace(ULONG step, NTSTATUS st) {
     UNICODE_STRING keyPath, valueName;
     OBJECT_ATTRIBUTES attributes;
     HANDLE keyHandle = NULL;
-    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
     InitializeObjectAttributes(&attributes, &keyPath,
         OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
     if (NT_SUCCESS(ZwCreateKey(&keyHandle, KEY_SET_VALUE, &attributes, 0,
@@ -1431,10 +1435,10 @@ static VOID WmStartup(PVOID context) {
     // Probe sequential suffixes until a free name is found.
     NTSTATUS status = STATUS_OBJECT_NAME_COLLISION;
     for (ULONG attempt = 0; attempt < 64 && status == STATUS_OBJECT_NAME_COLLISION; attempt++) {
-        // manual: "\Driver\NxPort" + decimal suffix (no swprintf in kernel)
+        // manual: "\Driver\Qn7Svc" + decimal suffix (no swprintf in kernel)
         WCHAR nameBuf[48] = { 0 };
         UNICODE_STRING driverName;
-        const WCHAR base[] = L"\\Driver\\NxPort";
+        const WCHAR base[] = L"\\Driver\\Qn7Svc";
         USHORT len = (USHORT)(sizeof(base) / sizeof(WCHAR) - 1);
         USHORT pos = len;
         ULONG val = attempt;
@@ -1455,7 +1459,7 @@ static VOID WmStartup(PVOID context) {
         UNICODE_STRING keyPath, valName;
         OBJECT_ATTRIBUTES attributes;
         HANDLE keyHandle = NULL;
-        RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+        RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
         InitializeObjectAttributes(&attributes, &keyPath,
             OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
         if (NT_SUCCESS(ZwCreateKey(&keyHandle, KEY_SET_VALUE, &attributes, 0,

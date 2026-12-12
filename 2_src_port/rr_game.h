@@ -138,6 +138,8 @@ typedef struct RR_PLAYER {
     char     weapon[20];           /* WeaponDescription.Name (dp9_m1, ...)   */
     char     name[RR_NAME_MAX];
 } RR_PLAYER;
+int rr_players_published(RR_PLAYER* players_out, int max);
+
 
 typedef struct RR_CAMERA {
     RR_V3 pos;

@@ -11,8 +11,18 @@
 #define ROBRUN_OFFSETS_H
 
 #define RR_OFF_WORLD_ENTITIES       0x38u   /* WorldModel.WorldEntitiesModel */
-#define RR_OFF_WEM_BATTLE_CHARS     0x18u   /* WorldEntitiesModel._battleCharacters */
-#define RR_OFF_WEM_VEHICLES         0x58u   /* WorldEntitiesModel._vehicles */
+#define RR_OFF_WEM_BATTLE_CHARS     0x488u   /* WorldEntitiesModel._battleCharacters */
+#define RR_OFF_WEM_VEHICLES         0x4C0u
+#define RR_OFF_WEM_LOOTS            0x4A0u
+#define RR_OFF_WEM_CONTAINERS       0x490u
+#define RR_OFF_WEM_DOORS            0x4B0u
+#define RR_OFF_WEM_CARS             0x4C8u
+#define RR_OFF_WEM_HELIS            0x4D0u
+#define RR_OFF_WEM_LOOT_NODES       0x500u
+#define RR_OFF_WEM_STORAGE          0x560u
+#define RR_OFF_WEM_PLOT_CONTAINERS  0x578u
+#define RR_OFF_WEM_SAFE_DOORS       0x5C8u
+   /* WorldEntitiesModel._vehicles */
 #define RR_OFF_WORLD_VEHICLES       0x60u   /* WorldModel.Vehicles */
 #define RR_OFF_VWORLD_PARTIES       0x28u   /* VehiclesWorldModel._parties */
 #define RR_OFF_PARTIES_BY_ENTITY    0x18u   /* Parties._partiesByEntity */

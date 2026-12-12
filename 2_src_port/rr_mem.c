@@ -498,6 +498,17 @@ int rr_read_batch(RR_RD_REQ* items, int n) {
 
 int rr_read(uint64_t addr, void* out, size_t n) {
     if (!g_dev || !g_pdioc || !out || n == 0 || n > 0x10000u) return 0;
+    /* The live driver image accepts small single reads; a larger buffer
+     * fails as a whole. Chunk so every caller (bulk scans included) works. */
+    if (n > 0x200) {
+        uint8_t* p = (uint8_t*)out; size_t off = 0;
+        while (off < n) {
+            size_t k = n - off > 0x200 ? 0x200 : n - off;
+            if (!rr_read(addr + off, p + off, k)) return 0;
+            off += k;
+        }
+        return 1;
+    }
     ioctl_lock();
     DWORD t0 = GetTickCount();
     InterlockedIncrement(&g_read_inflight);

@@ -1,0 +1,60 @@
+[1/9] rr_esp.c
+rr_esp.c
+config_table.c
+[2/9] rr_game.c
+rr_game.c
+rr_game.c(2562): warning C4013: 'find_instance_parallel' undefined; assuming extern returning int
+rr_game.c(2903): warning C4018: '>=': signed/unsigned mismatch
+rr_game.c(5678): warning C4013: 'rr_read_soft' undefined; assuming extern returning int
+[3/9] rr_mem.c
+rr_mem.c
+rr_mem.c(548): warning C4267: '=': conversion from 'size_t' to 'ULONG', possible loss of data
+rr_mem.c(596): warning C4267: '=': conversion from 'size_t' to 'ULONG', possible loss of data
+[4/9] rr_unity.c
+rr_unity.c
+[5/9] rr_chain.c
+rr_chain.c
+[6/9] rr_draw.c
+rr_draw.c
+rr_skin.c
+rr_radar.c
+rr_vehicles.c
+rr_loot.c
+rr_boxes.c
+rr_plates.c
+cl : Command line warning D9027 : source file 'rr_test_config.obj' ignored
+rr_oof.c
+rr_test_config.c
+rr_paths.c
+rr_icons.c
+rr_icon_pack.c
+rr_scene.c
+rr_replay.c
+rr_frame.c
+rr_render.c
+rr_aim.c
+menu_message_signing.c
+rr_auth.c
+rr_los_geom.c
+rr_los_capture.c
+rr_los_runtime.c
+rr_los.c
+[7/9] gpu.cpp + menu_webview.cpp
+gpu.cpp
+gpu.cpp(8): warning C4005: '_CRT_SECURE_NO_WARNINGS': macro redefinition
+gpu.cpp(8): note: '_CRT_SECURE_NO_WARNINGS' previously declared on the command line
+menu_webview.cpp
+[8/9] rr_spawn.c rr_nodescan.c rr_classscan.c + rr_find.c
+rr_spawn.c
+rr_nodescan.c
+rr_classscan.c
+rr_find.c
+rr_clean.c
+rr_friends.c
+[9/9] resources + link
+stamped size=0x9403F at 0x1357B8
+
+[10/10] render digest gate skipped (SKIP_VERIFY=1)
+
+BUILD_OK  ->  RobRunPort.exe  (copied to ..\1_run)
+Run build_aio.bat so RobRunAIO.exe embeds the new overlay.

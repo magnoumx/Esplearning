@@ -14,6 +14,7 @@ for %%P in (
     "C:\Program Files\Microsoft Visual Studio\18\Professional"
     "C:\Program Files\Microsoft Visual Studio\2022\Community"
     "C:\Program Files\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 ) do if not defined VS if exist "%%~P\VC\Auxiliary\Build\vcvars64.bat" set "VS=%%~P"
 if not defined VS (
     echo [ERROR] vcvars64.bat not found - edit the VS detection above.
@@ -43,11 +44,13 @@ cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes_test.obj || goto fail
 cl %CFLAGS% /c render\rr_plates.c /Fo:rr_plates_test.obj || goto fail
 cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof_test.obj || goto fail
 cl %CFLAGS% /c render\rr_test_config.c /Fo:rr_test_config_test.obj || goto fail
-cl %CFLAGS% /c rr_icons.c   /Fo:rr_icons_test.obj || goto fail
+cl %CFLAGS% /c rr_icons.c   /Fo:rr_icons_test.obj || goto fail
+
 cl %CFLAGS% /c rr_icon_pack.c /Fo:rr_icon_pack_test.obj || goto fail
 cl %CFLAGS% /c rr_paths.c   /Fo:rr_paths_test.obj || goto fail
 cl %CFLAGS% /c rr_auth.c    /Fo:rr_auth_test.obj || goto fail
-cl %CFLAGS% /c rr_aim.c     /Fo:rr_aim_test.obj || goto fail
+cl %CFLAGS% /c rr_aim.c     /Fo:rr_aim_test.obj || goto fail
+
 cl %CFLAGS% /c rr_friends.c /Fo:rr_friends_test.obj || goto fail
 cl %CFLAGS% /c gpu.cpp      /Fo:gpu_test.obj || goto fail
 cl %CFLAGS% /c rr_esp_stub.c /Fo:rr_esp_stub.obj || goto fail

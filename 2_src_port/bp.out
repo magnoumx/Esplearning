@@ -1,0 +1,201 @@
+[1/9] rr_esp.c
+rr_esp.c
+rr_esp.c(4457): warning C4013: 'rr_clean_run' undefined; assuming extern returning int
+config_table.c
+[2/9] rr_game.c
+rr_game.c
+rr_game.c(873): warning C4013: 'world_entity_count' undefined; assuming extern returning int
+rr_game.c(1798): warning C4013: 'gameobject_name' undefined; assuming extern returning int
+rr_game.c(2218): error C2143: syntax error: missing '{' before '.'
+rr_game.c(2218): error C2059: syntax error: '.'
+rr_game.c(2222): error C2061: syntax error: identifier 'sampling'
+rr_game.c(2222): error C2059: syntax error: ';'
+rr_game.c(2223): error C2143: syntax error: missing '{' before '*'
+rr_game.c(2223): error C2061: syntax error: identifier 'published'
+rr_game.c(2223): error C2059: syntax error: ';'
+rr_game.c(2223): error C2061: syntax error: identifier 'under'
+rr_game.c(2223): error C2059: syntax error: ';'
+rr_game.c(2223): error C2061: syntax error: identifier 'lock'
+rr_game.c(2223): error C2059: syntax error: ';'
+rr_game.c(2223): error C2059: syntax error: ','
+rr_game.c(2228): warning C4138: '*/' found outside of comment
+rr_game.c(2260): error C2084: function 'void dlog(const char *,...)' already has a body
+rr_game.c(43): note: see previous definition of 'dlog'
+rr_game.c(2305): error C2374: 'g_saved_pid': redefinition; multiple initialization
+rr_game.c(88): note: see declaration of 'g_saved_pid'
+rr_game.c(2306): error C2374: 'g_saved_world': redefinition; multiple initialization
+rr_game.c(89): note: see declaration of 'g_saved_world'
+rr_game.c(2309): error C2374: 'g_battle': redefinition; multiple initialization
+rr_game.c(92): note: see declaration of 'g_battle'
+rr_game.c(2310): error C2374: 'g_battle_model': redefinition; multiple initialization
+rr_game.c(93): note: see declaration of 'g_battle_model'
+rr_game.c(2311): error C2374: 'g_views_updater': redefinition; multiple initialization
+rr_game.c(94): note: see declaration of 'g_views_updater'
+rr_game.c(2327): error C2084: function 'void game_pose_diag_enable(void)' already has a body
+rr_game.c(110): note: see previous definition of 'game_pose_diag_enable'
+rr_game.c(2328): error C2084: function 'RR_POSE_DIAG game_pose_diag_results(void)' already has a body
+rr_game.c(111): note: see previous definition of 'game_pose_diag_results'
+rr_game.c(2329): error C2374: 'g_aim_updater': redefinition; multiple initialization
+rr_game.c(112): note: see declaration of 'g_aim_updater'
+rr_game.c(2342): error C2374: 'g_batch_state': redefinition; multiple initialization
+rr_game.c(125): note: see declaration of 'g_batch_state'
+rr_game.c(2346): error C2371: 'RR_HEAP': redefinition; different basic types
+rr_game.c(129): note: see declaration of 'RR_HEAP'
+rr_game.c(2351): error C2374: 'g_name_lo': redefinition; multiple initialization
+rr_game.c(134): note: see declaration of 'g_name_lo'
+rr_game.c(2351): error C2374: 'g_name_hi': redefinition; multiple initialization
+rr_game.c(134): note: see declaration of 'g_name_hi'
+rr_game.c(2352): error C2374: 'g_inst_lo': redefinition; multiple initialization
+rr_game.c(135): note: see declaration of 'g_inst_lo'
+rr_game.c(2352): error C2374: 'g_inst_hi': redefinition; multiple initialization
+rr_game.c(135): note: see declaration of 'g_inst_hi'
+rr_game.c(2354): error C2374: 'g_module': redefinition; multiple initialization
+rr_game.c(137): note: see declaration of 'g_module'
+rr_game.c(2355): error C2374: 'g_module_size': redefinition; multiple initialization
+rr_game.c(138): note: see declaration of 'g_module_size'
+rr_game.c(2356): error C2374: 'g_cam_obj': redefinition; multiple initialization
+rr_game.c(139): note: see declaration of 'g_cam_obj'
+rr_game.c(2357): error C2374: 'g_k_cam': redefinition; multiple initialization
+rr_game.c(140): note: see declaration of 'g_k_cam'
+rr_game.c(2358): error C2374: 'g_k_char': redefinition; multiple initialization
+rr_game.c(141): note: see declaration of 'g_k_char'
+rr_game.c(2359): error C2374: 'g_k_entry': redefinition; multiple initialization
+rr_game.c(142): note: see declaration of 'g_k_entry'
+rr_game.c(2360): error C2374: 'g_fov': redefinition; multiple initialization
+rr_game.c(143): note: see declaration of 'g_fov'
+rr_game.c(2361): error C2374: 'g_last_scan': redefinition; multiple initialization
+rr_game.c(144): note: see declaration of 'g_last_scan'
+rr_game.c(2362): error C2374: 'g_anchor': redefinition; multiple initialization
+rr_game.c(145): note: see declaration of 'g_anchor'
+rr_game.c(2363): error C2374: 'g_status': redefinition; multiple initialization
+rr_game.c(146): note: see declaration of 'g_status'
+rr_game.c(2365): error C2371: 'MESH_TRS': redefinition; different basic types
+rr_game.c(148): note: see declaration of 'MESH_TRS'
+rr_game.c(2391): error C2371: 'ENT_CACHE': redefinition; different basic types
+rr_game.c(174): note: see declaration of 'ENT_CACHE'
+rr_game.c(2432): error C2371: 'MOTION': redefinition; different basic types
+rr_game.c(215): note: see declaration of 'MOTION'
+rr_game.c(2441): error C2371: 'VEL_TRACK': redefinition; different basic types
+rr_game.c(224): note: see declaration of 'VEL_TRACK'
+rr_game.c(2445): error C2084: function 'RR_V3 track_velocity(uint64_t,RR_V3,DWORD)' already has a body
+rr_game.c(228): note: see previous definition of 'track_velocity'
+rr_game.c(2486): error C2084: function 'MOTION *motion_slot(uint64_t)' already has a body
+rr_game.c(269): note: see previous definition of 'motion_slot'
+rr_game.c(2520): error C2371: 'VEH_CACHE': redefinition; different basic types
+rr_game.c(303): note: see declaration of 'VEH_CACHE'
+rr_game.c(2544): error C2371: 'LOOT_CACHE': redefinition; different basic types
+rr_game.c(327): note: see declaration of 'LOOT_CACHE'
+rr_game.c(2559): error C2374: 'g_ncache': redefinition; multiple initialization
+rr_game.c(342): note: see declaration of 'g_ncache'
+rr_game.c(2564): error C2374: 'g_roster_gen': redefinition; multiple initialization
+rr_game.c(347): note: see declaration of 'g_roster_gen'
+rr_game.c(2565): error C2374: 'g_stage_n': redefinition; multiple initialization
+rr_game.c(348): note: see declaration of 'g_stage_n'
+rr_game.c(2567): error C2374: 'g_cs_ready': redefinition; multiple initialization
+rr_game.c(350): note: see declaration of 'g_cs_ready'
+rr_game.c(2568): error C2374: 'g_worker_started': redefinition; multiple initialization
+rr_game.c(351): note: see declaration of 'g_worker_started'
+rr_game.c(2580): error C2084: function 'void set_status(const char *,...)' already has a body
+rr_game.c(363): note: see previous definition of 'set_status'
+rr_game.c(2587): error C2084: function 'void game_status(char *,size_t)' already has a body
+rr_game.c(370): note: see previous definition of 'game_status'
+rr_game.c(2597): error C2084: function 'int rr_cstr(uint64_t,char *,int)' already has a body
+rr_game.c(380): note: see previous definition of 'rr_cstr'
+rr_game.c(2621): error C2084: function 'int printable_str(uint64_t)' already has a body
+rr_game.c(404): note: see previous definition of 'printable_str'
+rr_game.c(2629): error C2084: function 'int game_probe_layout(const char *,FILE *)' already has a body
+rr_game.c(412): note: see previous definition of 'game_probe_layout'
+rr_game.c(2803): error C2084: function 'int game_dump_class(const char *,FILE *)' already has a body
+rr_game.c(586): note: see previous definition of 'game_dump_class'
+rr_game.c(2848): error C2084: function 'int rr_scan_module_ptr(uint64_t,uint32_t *)' already has a body
+rr_game.c(631): note: see previous definition of 'rr_scan_module_ptr'
+rr_game.c(2890): error C2084: function 'int game_dump_static(const char *,FILE *)' already has a body
+rr_game.c(673): note: see previous definition of 'game_dump_static'
+rr_game.c(2913): error C2084: function 'int game_instance_mode(void)' already has a body
+rr_game.c(696): note: see previous definition of 'game_instance_mode'
+rr_game.c(2914): error C2084: function 'uint64_t game_world_addr(void)' already has a body
+rr_game.c(697): note: see previous definition of 'game_world_addr'
+rr_game.c(2915): error C2084: function 'int game_prim_offset(void)' already has a body
+rr_game.c(698): note: see previous definition of 'game_prim_offset'
+rr_game.c(2916): error C2084: function 'int game_dict_offset(void)' already has a body
+rr_game.c(699): note: see previous definition of 'game_dict_offset'
+rr_game.c(2917): error C2084: function 'uint64_t game_lens_debug(void)' already has a body
+rr_game.c(700): note: see previous definition of 'game_lens_debug'
+rr_game.c(2921): error C2084: function 'void runtime_write_body(FILE *)' already has a body
+rr_game.c(704): note: see previous definition of 'runtime_write_body'
+rr_game.c(2939): error C2084: function 'void runtime_alt_path(char *,size_t)' already has a body
+rr_game.c(722): note: see previous definition of 'runtime_alt_path'
+rr_game.c(2949): error C2084: function 'void runtime_save(void)' already has a body
+rr_game.c(732): note: see previous definition of 'runtime_save'
+rr_game.c(2966): error C2084: function 'void runtime_load(void)' already has a body
+rr_game.c(749): note: see previous definition of 'runtime_load'
+rr_game.c(3013): error C2084: function 'int class_named(uint64_t,const char *)' already has a body
+rr_game.c(796): note: see previous definition of 'class_named'
+rr_game.c(3021): error C2084: function 'int class_name(uint64_t,char *,size_t)' already has a body
+rr_game.c(804): note: see previous definition of 'class_name'
+rr_game.c(3026): error C2084: function 'int camera_validate(uint64_t)' already has a body
+rr_game.c(809): note: see previous definition of 'camera_validate'
+rr_game.c(3038): error C2084: function 'int camera_near_local(uint64_t)' already has a body
+rr_game.c(821): note: see previous definition of 'camera_near_local'
+rr_game.c(3055): error C2084: function 'int ascii_at(uint64_t,char *,size_t)' already has a body
+rr_game.c(838): note: see previous definition of 'ascii_at'
+rr_game.c(3077): error C2371: 'ENTRY_ROOTS': redefinition; different basic types
+rr_game.c(860): note: see declaration of 'ENTRY_ROOTS'
+rr_game.c(3083): error C2084: function 'int entry_game_ok(uint64_t)' already has a body
+rr_game.c(866): note: see previous definition of 'entry_game_ok'
+rr_game.c(3093): error C2084: function 'uint64_t entry_component(uint64_t)' already has a body
+rr_game.c(876): note: see previous definition of 'entry_component'
+rr_game.c(3122): error C2084: function 'void game_gom_list_diag(FILE *)' already has a body
+rr_game.c(905): note: see previous definition of 'game_gom_list_diag'
+rr_game.c(3165): error C2084: function 'uint64_t typeinfo_find(const char *,FILE *)' already has a body
+rr_game.c(948): note: see previous definition of 'typeinfo_find'
+rr_game.c(3223): error C2084: function 'uint64_t typeinfo_find_named(const char *,FILE *)' already has a body
+rr_game.c(1006): note: see previous definition of 'typeinfo_find_named'
+rr_game.c(3267): error C2084: function 'void game_objlist_diag(FILE *)' already has a body
+rr_game.c(1050): note: see previous definition of 'game_objlist_diag'
+rr_game.c(3323): error C2084: function 'void game_class_layout_diag(FILE *,const char *)' already has a body
+rr_game.c(1106): note: see previous definition of 'game_class_layout_diag'
+rr_game.c(3378): error C2084: function 'void game_chain_diag(FILE *)' already has a body
+rr_game.c(1161): note: see previous definition of 'game_chain_diag'
+rr_game.c(3482): error C2084: function 'void game_gom_diag(FILE *)' already has a body
+rr_game.c(1265): note: see previous definition of 'game_gom_diag'
+rr_game.c(3897): error C2084: function 'uint64_t find_entry_by_name(void)' already has a body
+rr_game.c(1680): note: see previous definition of 'find_entry_by_name'
+rr_game.c(3982): error C2084: function 'uint64_t find_entry_by_nodes(void)' already has a body
+rr_game.c(1765): note: see previous definition of 'find_entry_by_nodes'
+rr_game.c(4037): error C2084: function 'int entry_roots_structural(ENTRY_ROOTS *)' already has a body
+rr_game.c(1820): note: see previous definition of 'entry_roots_structural'
+rr_game.c(4062): error C2084: function 'int entry_roots(ENTRY_ROOTS *)' already has a body
+rr_game.c(1845): note: see previous definition of 'entry_roots'
+rr_game.c(4069): error C2084: function 'int game_entry_probe(uint64_t *,uint64_t *,uint64_t *)' already has a body
+rr_game.c(1852): note: see previous definition of 'game_entry_probe'
+rr_game.c(4078): error C2084: function 'int class_plausible(uint64_t,const char *)' already has a body
+rr_game.c(1861): note: see previous definition of 'class_plausible'
+rr_game.c(4087): error C2084: function 'int find_names(const char *,uint64_t *,int)' already has a body
+rr_game.c(1870): note: see previous definition of 'find_names'
+rr_game.c(4116): error C2084: function 'uint64_t find_class(const char *)' already has a body
+rr_game.c(1899): note: see previous definition of 'find_class'
+rr_game.c(4143): error C2084: function 'int hidden_object_find(uint64_t,HIDE_OBJECT *)' already has a body
+rr_game.c(1926): note: see previous definition of 'hidden_object_find'
+rr_game.c(4168): error C2084: function 'int hidden_object_position(uint64_t,RR_V3 *)' already has a body
+rr_game.c(1951): note: see previous definition of 'hidden_object_position'
+rr_game.c(4177): error C2371: 'SIM_PAIR': redefinition; different basic types
+rr_game.c(1960): note: see declaration of 'SIM_PAIR'
+rr_game.c(4181): error C2084: function 'void build_sim_map(void)' already has a body
+rr_game.c(1964): note: see previous definition of 'build_sim_map'
+rr_game.c(4209): error C2084: function 'uint64_t sim_for_server(uint64_t)' already has a body
+rr_game.c(1992): note: see previous definition of 'sim_for_server'
+rr_game.c(4216): error C2084: function 'unsigned int world_gen(void)' already has a body
+rr_game.c(1999): note: see previous definition of 'world_gen'
+rr_game.c(4222): error C2084: function 'void publish_cache(const ENT_CACHE *,int)' already has a body
+rr_game.c(2005): note: see previous definition of 'publish_cache'
+rr_game.c(4231): error C2084: function 'void fill_entry(ENT_CACHE *,uint64_t,unsigned int)' already has a body
+rr_game.c(2014): note: see previous definition of 'fill_entry'
+rr_game.c(4343): error C2371: 'SCAN_CTX': redefinition; different basic types
+rr_game.c(2126): note: see declaration of 'SCAN_CTX'
+rr_game.c(4348): error C2371: 'BATTLE_SCAN': redefinition; different basic types
+rr_game.c(2131): note: see declaration of 'BATTLE_SCAN'
+rr_game.c(4349): error C2374: 'g_battle_scan_busy': redefinition; multiple initialization
+rr_game.c(2132): note: see declaration of 'g_battle_scan_busy'
+rr_game.c(4349): fatal error C1003: error count exceeds 100; stopping compilation
+BUILD_FAIL

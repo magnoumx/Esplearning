@@ -1,0 +1,9 @@
+[1/2] compiling wm_drv.c  (MSVC 14.52.37025, SDK 10.0.26100.0)
+wm_drv.c
+wm_drv.c(1352): warning C4311: 'type cast': pointer truncation from 'HANDLE' to 'ULONG'
+[2/2] linking driver.sys
+
+BUILD_OK  ->  x64\Release\driver.sys  (copied to driver.sys and ..\1_run)
+
+Run build_aio.bat afterwards so RobRunAIO.exe embeds the new driver image.
+Keep the previous pair until the new one is verified in game.
