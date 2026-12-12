@@ -9,11 +9,11 @@
 #ifndef ROBRUN_SDK_OFFSETS_H
 #define ROBRUN_SDK_OFFSETS_H
 
-#define RR_OFF_WEM_CONTAINERS            0x20u  /* Models.Models.WorldEntities.WorldEntitiesModel._containers */
+#define RR_OFF_WEM_CONTAINERS            0x490u /* current build (dump/script.json) */
 #define RR_OFF_WEM_DROPPED_LOOT          0x38u  /* Models.Models.WorldEntities.WorldEntitiesModel._loots */
 #define RR_OFF_WEM_VEHICLE_LOOT          0x40u  /* Models.Models.WorldEntities.WorldEntitiesModel._vehicleLoots */
-#define RR_OFF_WEM_DOORS                 0x48u  /* Models.Models.WorldEntities.WorldEntitiesModel._doors */
-#define RR_OFF_WEM_CARS                  0x60u  /* Models.Models.WorldEntities.WorldEntitiesModel._cars */
+#define RR_OFF_WEM_DOORS                 0x4B0u /* current build (dump/script.json) */
+#define RR_OFF_WEM_CARS                  0x4C8u /* current build (dump/script.json) */
 #define RR_OFF_WEM_HELICOPTERS           0x68u  /* Models.Models.WorldEntities.WorldEntitiesModel._helicopters */
 #define RR_OFF_WEM_HIDE_OBJECTS          0x1B0u  /* Models.Models.WorldEntities.WorldEntitiesModel._hideObjects */
 #define RR_OFF_CONTAINER_POS             0x28u  /* Models.Models.Container.ContainerModel.PositionModel */
@@ -152,10 +152,10 @@
 #define RR_OFF_SENS_AIM                  0x14u  /* SensitivityModel.PlayerPreferenceAimValue */
 
 /* Additional WorldEntitiesModel dictionaries, all from the current dump. */
-#define RR_OFF_WEM_LOOT_NODES          0xB0u
-#define RR_OFF_WEM_STORAGES            0x128u
-#define RR_OFF_WEM_PLOT_CONTAINERS     0x140u
-#define RR_OFF_WEM_SAFE_DOORS          0x110u
+#define RR_OFF_WEM_LOOT_NODES            0x500u /* current build (dump/script.json) */
+#define RR_OFF_WEM_STORAGES              0x560u /* current build (dump/script.json) */
+#define RR_OFF_WEM_PLOT_CONTAINERS       0x578u /* current build (dump/script.json) */
+#define RR_OFF_WEM_SAFE_DOORS            0x5C8u /* current build (dump/script.json) */
 #define RR_OFF_WEM_LOCATION_DOORS      0x210u
 #define RR_OFF_WEM_BUILDER_DOORS       0x218u
 #define RR_OFF_WEM_CRYPTO_WB           0x2D8u

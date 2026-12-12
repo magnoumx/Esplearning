@@ -7,8 +7,8 @@
  *      launcher reports why instead of letting kd2.exe fail obscurely.
  *   2. Extract the mapper, driver image, overlay and WebView2 loader from
  *      embedded resources into a payload folder beside the launcher.
- *   3. Map the NxPort driver with `kd2.exe --auto` and verify that
- *      \Device\NxPort and the Key registry value exist.
+ *   3. Map the Qn7Svc driver with `kd2.exe --auto` and verify that
+ *      \Device\Qn7Svc and the Key registry value exist.
  *   4. Wait until ROB RUN.exe is running, then hold the overlay back until the
  *      game owns a visible window and menu_delay seconds have passed, so the
  *      overlay starts on the main menu instead of during engine start-up.
@@ -362,12 +362,12 @@ static void create_window(HINSTANCE inst, const wchar_t* title) {
     int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
     int y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
     g_wnd = CreateWindowExW(WS_EX_APPWINDOW, L"RobRunAioLauncher",
-                            title ? title : L"Felonious Funnery",
+                            title ? title : L"The Nexus",
                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                             x, y, w, h, NULL, NULL, inst, NULL);
     if (g_wnd) {
-        ShowWindow(g_wnd, SW_SHOWNORMAL);
-        UpdateWindow(g_wnd);
+        /* Hidden loader: no window by default (set NX_LOADER_UI=1 to show). */
+        if (getenv("NX_LOADER_UI")) { ShowWindow(g_wnd, SW_SHOWNORMAL); UpdateWindow(g_wnd); }
     }
 }
 
@@ -812,7 +812,7 @@ static HANDLE open_driver_device(void) {
     if (pCF) {
         for (int n = 7; n >= 0; --n) {
             wchar_t nt[64];
-            _snwprintf_s(nt, _countof(nt), _TRUNCATE, L"\\Device\\NxPort%d", n);
+            _snwprintf_s(nt, _countof(nt), _TRUNCATE, L"\\Device\\Qn7Svc%d", n);
             UNICODE_STRING un;
             OBJECT_ATTRIBUTES oa;
             IO_STATUS_BLOCK ios;
@@ -826,7 +826,7 @@ static HANDLE open_driver_device(void) {
             if (st >= 0 && h) return h;
         }
     }
-    HANDLE h = CreateFileA("\\\\.\\NxPort", GENERIC_READ | GENERIC_WRITE,
+    HANDLE h = CreateFileA("\\\\.\\Qn7Svc", GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                            OPEN_EXISTING, 0, NULL);
     return (h == INVALID_HANDLE_VALUE) ? NULL : h;
@@ -834,13 +834,13 @@ static HANDLE open_driver_device(void) {
 
 static DWORD driver_token(void) {
     DWORD v = 0;
-    reg_dword(L"SYSTEM\\NxPort", L"Key", &v);
+    reg_dword(L"SYSTEM\\Qn7Svc", L"Key", &v);
     return v;
 }
 
 static DWORD driver_init_status(void) {
     DWORD v = 0;
-    reg_dword(L"SYSTEM\\NxPort", L"BootState", &v);
+    reg_dword(L"SYSTEM\\Qn7Svc", L"BootState", &v);
     return v;
 }
 
@@ -955,7 +955,7 @@ static void wait_for_driver(void) {
         Sleep(400);
     }
     fail(L"The driver did not come up.\n\n"
-         L"kd2.exe reported success, but \\\\.\\NxPort could not be opened or\n"
+         L"kd2.exe reported success, but \\\\.\\Qn7Svc could not be opened or\n"
          L"the Key value is missing.\n\n"
          L"BootState: 0x%08lX\n\n"
          L"Reboot, then run this launcher once more. If it still fails, run\n"
@@ -1490,7 +1490,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
 
     HANDLE single = CreateMutexW(NULL, TRUE, L"Global\\RobRunAIO");
     if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(NULL, L"Felonious Funnery is already running.", L"Felonious Funnery",
+        MessageBoxW(NULL, L"The Nexus is already running.", L"The Nexus",
                     MB_ICONINFORMATION | MB_OK);
         return 0;
     }
@@ -1500,11 +1500,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
         if (masq_child) {
             exe_base_name(title, _countof(title));
         } else {
-            wcsncpy_s(title, _countof(title), L"Felonious Funnery  \u2014  Rob Run", _TRUNCATE);
+            wcsncpy_s(title, _countof(title), L"The Nexus  \u2014  Rob Run", _TRUNCATE);
         }
         create_window(inst, title);
     }
-    log_add(L"Felonious Funnery  \u2014  Rob Run%s", selftest ? L" (selftest)" : L"");
+    log_add(L"The Nexus  \u2014  Rob Run%s", selftest ? L" (selftest)" : L"");
 
     /* Run after the payload folder exists so the findings land in aio.log. */
     check_virtualization(ignore_vbs, selftest);
