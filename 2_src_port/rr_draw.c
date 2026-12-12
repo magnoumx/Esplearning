@@ -147,8 +147,6 @@ static void rr_round_fill(float x, float y, float w, float h, float r, RGBA c) {
     r_fill_ellipse(x + w - r, y + h - r, r, r, c);
 }
 
-/* Brand mark: compact capsule. Two rounded fills for body+rim, a 16-segment
- * RGB rail and glyphs only - about 70 quads per frame instead of ~400. */
 static void draw_brand_mark(int vw, int vh)
 {
     static const unsigned char palette[9][3] = {
@@ -163,121 +161,443 @@ static void draw_brand_mark(int vw, int vh)
         {  42, 245, 255 }
     };
     static const char brand[] = "THE NEXUS";
-    uint32_t now, rgb[17], red, green, blue;
-    float px, th, pad, gap, radius, w, h, x, y, cx, ty;
-    float railX, railW, u, v2, t, f, phase, sweep, shine, d;
-    int i, index;
 
-    if (vw < 16 || vh < 10) return;
+    uint32_t now;
+    uint32_t rgb[65];
+    uint32_t red, green, blue;
+    RGBA color;
+    float widths[9];
+    float px, th, tw, tracking;
+    float x, y, w, h, radius;
+    float pad, margin, logo, gap;
+    float lx, ly, tx, ty, cursor;
+    float phase, sweep, pulse, shine;
+    float u, v, t, f, d, k, a;
+    float bx, by, bw, bh, br;
+    float left, right, lineY;
+    float row, slant, stroke, diagonal;
+    float scale, available;
+    float glowX, glowY;
+    int i, j, index, rows, layer;
+    int showLogo;
+    char glyph[2];
+
+    if (vw < 16 || vh < 10)
+        return;
 
     now = rr_anim_ms();
-    phase = (float)(now & 6143u) * (6.0f / 6144.0f);
-    sweep = (float)(now & 2303u) * (1.0f / 1152.0f);
-    if (sweep > 1.0f) sweep = 2.0f - sweep;
+
+    phase = (float)(now & 8191u) * (8.0f / 8192.0f);
+
+    sweep = (float)(now & 4095u) * (1.0f / 2048.0f);
+    if (sweep > 1.0f)
+        sweep = 2.0f - sweep;
     sweep = sweep * sweep * (3.0f - 2.0f * sweep);
 
-    px = (float)vh / 34.0f;
-    if (px < 24.0f) px = 24.0f;
-    if (px > 32.0f) px = 32.0f;
+    pulse = (float)(now & 2047u) * (1.0f / 1024.0f);
+    if (pulse > 1.0f)
+        pulse = 2.0f - pulse;
+    pulse = pulse * pulse * (3.0f - 2.0f * pulse);
+
+    px = (float)vh / 60.0f;
+    if (px < 16.0f)
+        px = 16.0f;
+    if (px > 28.0f)
+        px = 28.0f;
+
     px = (float)(int)(px + 0.5f);
+    showLogo = 1;
+    glyph[1] = '\0';
 
-    gpu_font(px);
-    th = r_text_height();
-    pad = (float)(int)(px * 0.62f + 0.5f);
-    gap = (float)(int)(px * 0.55f + 0.5f);
-    radius = 7.0f;
+    for (j = 0; j < 3; ++j)
+    {
+        gpu_font(px);
 
-    w = 0.0f;
-    for (i = 0; i < 9; ++i) {
-        char g[2]; g[0] = brand[i]; g[1] = 0;
-        w += r_text_width(g);
-        if (brand[i] == ' ') w += px * 0.28f;
+        th = r_text_height();
+        tracking = px * 0.075f;
+        margin = (float)(int)(px * 0.78f + 0.5f);
+        pad = (float)(int)(px * 0.72f + 0.5f);
+        logo = (float)(int)(px * 1.22f + 0.5f);
+        gap = (float)(int)(px * 0.65f + 0.5f);
+
+        tw = 0.0f;
+
+        for (i = 0; i < 9; ++i)
+        {
+            glyph[0] = brand[i];
+            widths[i] = r_text_width(glyph);
+
+            if (brand[i] == ' ')
+                widths[i] = px * 0.40f;
+
+            tw += widths[i];
+
+            if (i < 8)
+                tw += tracking;
+        }
+
+        w = tw + pad * 2.0f;
+        if (showLogo)
+            w += logo + gap * 2.0f + 1.0f;
+
+        h = th + px * 1.18f;
+        if (showLogo && h < logo + px * 0.98f)
+            h = logo + px * 0.98f;
+
+        w = (float)(int)(w + 0.99f);
+        h = (float)(int)(h + 0.99f);
+
+        if (w + margin * 2.0f <= (float)vw &&
+            h + margin * 2.0f <= (float)vh)
+            break;
+
+        if (j == 0)
+        {
+            showLogo = 0;
+            continue;
+        }
+
+        if (j == 1)
+        {
+            scale = (float)vw / (w + margin * 2.0f);
+            available = (float)vh / (h + margin * 2.0f);
+
+            if (available < scale)
+                scale = available;
+
+            px = (float)(int)(px * scale);
+
+            if (px < 6.0f)
+                px = 6.0f;
+        }
     }
-    w += gap * 2.0f + r_text_width("N") + gap + pad * 2.0f;
-    h = th + pad * 1.5f + 3.0f;
-    w = (float)(int)(w + 0.99f);
-    h = (float)(int)(h + 0.99f);
 
-    x = 14.0f;
-    y = 10.0f;
-    if (x + w > (float)vw - 4.0f) x = (float)vw - w - 4.0f;
-    if (x < 2.0f) x = 2.0f;
+    if (w > (float)vw || h > (float)vh)
+    {
+        r_text(0.0f, 0.0f, brand,
+               RARGB(255, 245, 248, 255),
+               RT_LEFT | RT_OUTLINE);
+        return;
+    }
 
-    for (i = 0; i <= 16; ++i) {
-        u = (float)i * (1.0f / 16.0f);
+    x = margin;
+    y = margin;
+
+    if (x + w > (float)vw)
+        x = (float)vw - w;
+    if (y + h > (float)vh)
+        y = (float)vh - h;
+
+    radius = (float)(int)(px * 0.48f + 0.5f);
+
+    lx = x + pad;
+    ly = (float)(int)(y + (h - logo) * 0.5f - 0.5f);
+
+    tx = x + pad;
+    if (showLogo)
+        tx += logo + gap * 2.0f + 1.0f;
+
+    ty = (float)(int)(y + (h - th) * 0.5f - 0.5f);
+
+    for (i = 0; i <= 64; ++i)
+    {
+        u = (float)i * (1.0f / 64.0f);
         t = phase + (1.0f - u) * 3.65f;
-        if (t >= 8.0f) t -= 8.0f;
+
+        if (t >= 8.0f)
+            t -= 8.0f;
+
         index = (int)t;
-        if (index > 7) index = 7;
         f = t - (float)index;
         f = f * f * (3.0f - 2.0f * f);
+
         red = (uint32_t)((float)palette[index][0] +
-              ((float)palette[index + 1][0] - (float)palette[index][0]) * f);
+              ((float)palette[index + 1][0] -
+               (float)palette[index][0]) * f);
+
         green = (uint32_t)((float)palette[index][1] +
-                ((float)palette[index + 1][1] - (float)palette[index][1]) * f);
+                ((float)palette[index + 1][1] -
+                 (float)palette[index][1]) * f);
+
         blue = (uint32_t)((float)palette[index][2] +
-               ((float)palette[index + 1][2] - (float)palette[index][2]) * f);
+               ((float)palette[index + 1][2] -
+                (float)palette[index][2]) * f);
+
         rgb[i] = (red << 16) | (green << 8) | blue;
     }
 
-    /* Soft shadow, thin rim, dark glass body. */
-    rr_round_fill(x + 1.5f, y + 2.0f, w, h, radius, RARGB(70, 0, 0, 0));
-    rr_round_fill(x, y, w, h, radius, RARGB(150, 55, 210, 245));
-    rr_round_fill(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f,
-                  radius - 1.0f, RARGB(238, 9, 13, 21));
-
-    /* Crisp gradient rail with one travelling highlight. */
-    railX = x + 7.0f;
-    railW = w - 14.0f;
-    for (i = 0; i < 16; ++i) {
-        u = (float)i * (1.0f / 16.0f);
-        v2 = (float)(i + 1) * (1.0f / 16.0f);
-        float bx = (float)(int)(railX + railW * u + 0.5f);
-        float bw = (float)(int)(railX + railW * v2 + 0.5f) - bx;
-        if (bw <= 0.0f) continue;
-        d = (u + v2) * 0.5f - sweep;
-        if (d < 0.0f) d = -d;
-        shine = 1.0f - d * 6.0f;
-        if (shine < 0.0f) shine = 0.0f;
-        shine = shine * shine * (3.0f - 2.0f * shine);
-        r_fill(bx, y + h - 4.0f, bw, 2.0f,
-               NX_RGBA((uint32_t)(190.0f + shine * 65.0f), rgb[i]));
-        if (shine > 0.05f)
-            r_fill(bx, y + h - 4.0f, bw, 1.0f,
-                   RARGB((uint32_t)(shine * 200.0f), 255, 255, 255));
-    }
-
-    /* Monogram and wordmark share one font: crisp at any size, one draw. */
-    gpu_font(px * 1.02f);
-    th = r_text_height();
-    ty = (float)(int)(y + (h - th) * 0.5f - 1.0f);
-    cx = x + pad;
-    r_text(cx + 1.0f, ty + 1.0f, "N", RARGB(170, 0, 0, 0), RT_LEFT);
-    r_text(cx, ty, "N", NX_RGBA(255, rgb[4]), RT_LEFT);
-    cx += r_text_width("N") + gap;
-
-    r_fill(cx, y + h * 0.22f, 1.0f, h * 0.56f, RARGB(90, 120, 145, 175));
-    cx += gap;
-
-    gpu_font(px);
-    th = r_text_height();
-    ty = (float)(int)(y + (h - th) * 0.5f - 1.0f);
-    for (i = 0; i < 9; ++i) {
-        char g[2]; g[0] = brand[i]; g[1] = 0;
-        float wc = r_text_width(g);
-        if (brand[i] != ' ') {
-            u = (cx - x) / w;
-            if (u < 0.0f) u = 0.0f;
-            if (u > 1.0f) u = 1.0f;
-            index = (int)(u * 16.0f);
-            if (index > 16) index = 16;
-            r_text(cx + 1.0f, ty + 1.0f, g, RARGB(180, 0, 0, 0), RT_LEFT);
-            r_text(cx, ty, g, NX_RGBA(255, rgb[index]), RT_LEFT);
+    /* Rounded shadow, metallic rim and dark glass surface. */
+    for (layer = 0; layer < 4; ++layer)
+    {
+        if (layer == 0)
+        {
+            bx = x - 3.0f;
+            by = y + 1.0f;
+            bw = w + 6.0f;
+            bh = h + 6.0f;
+            br = radius + 3.0f;
+            color = RARGB(36, 0, 0, 0);
         }
-        cx += wc;
-        if (brand[i] == ' ') cx += px * 0.28f;
+        else if (layer == 1)
+        {
+            bx = x - 1.0f;
+            by = y + 2.0f;
+            bw = w + 2.0f;
+            bh = h + 2.0f;
+            br = radius + 1.0f;
+            color = RARGB(80, 0, 0, 0);
+        }
+        else if (layer == 2)
+        {
+            bx = x;
+            by = y;
+            bw = w;
+            bh = h;
+            br = radius;
+            color = RARGB(255, 47, 53, 69);
+        }
+        else
+        {
+            bx = x + 1.0f;
+            by = y + 1.0f;
+            bw = w - 2.0f;
+            bh = h - 2.0f;
+            br = radius - 1.0f;
+            color = RARGB(255, 10, 13, 21);
+        }
+
+        r_fill(bx + br, by, bw - br * 2.0f, bh, color);
+        r_fill(bx, by + br, br, bh - br * 2.0f, color);
+        r_fill(bx + bw - br, by + br,
+               br, bh - br * 2.0f, color);
+
+        r_fill_ellipse(bx + br, by + br, br, br, color);
+        r_fill_ellipse(bx + bw - br, by + br, br, br, color);
+        r_fill_ellipse(bx + br, by + bh - br, br, br, color);
+        r_fill_ellipse(bx + bw - br, by + bh - br,
+                       br, br, color);
     }
+
+    /* Subtle glass reflection and ambient RGB lighting. */
+    r_fill(x + radius, y + 1.0f,
+           w - radius * 2.0f, 1.0f,
+           RARGB(32, 225, 235, 255));
+
+    r_fill(x + 2.0f, y + radius,
+           w - 4.0f, h * 0.5f - radius,
+           RARGB(5, 210, 225, 255));
+
+    glowX = x + radius + (w - radius * 2.0f) * sweep;
+    glowY = y + h - 3.0f;
+
+    index = (int)(sweep * 64.0f);
+
+    r_fill_ellipse(glowX, glowY - px * 0.28f,
+                   px * 0.43f, px * 0.24f,
+                   NX_RGBA(15, rgb[index]));
+
+    /* Animated RGB light rail with a travelling highlight. */
+    left = x + radius;
+    right = x + w - radius;
+    lineY = y + h - 3.0f;
+
+    for (i = 0; i < 64; ++i)
+    {
+        u = (float)i * (1.0f / 64.0f);
+        v = (float)(i + 1) * (1.0f / 64.0f);
+
+        bx = (float)(int)(left + (right - left) * u + 0.5f);
+        bw = (float)(int)(left + (right - left) * v + 0.5f) - bx;
+
+        if (bw <= 0.0f)
+            continue;
+
+        d = (u + v) * 0.5f - sweep;
+        if (d < 0.0f)
+            d = -d;
+
+        shine = 1.0f - d * 7.0f;
+        if (shine < 0.0f)
+            shine = 0.0f;
+
+        shine = shine * shine * (3.0f - 2.0f * shine);
+
+        a = 0.0f;
+
+        if (i < 5)
+            a = (float)(5 - i) * 0.13f;
+        else if (i > 58)
+            a = (float)(i - 58) * 0.13f;
+
+        k = 1.0f - a;
+
+        r_fill(bx, lineY - 5.0f, bw, 3.0f,
+               NX_RGBA((uint32_t)((7.0f + shine * 18.0f) * k),
+                       rgb[i]));
+
+        r_fill(bx, lineY - 2.0f, bw, 2.0f,
+               NX_RGBA((uint32_t)((24.0f + shine * 45.0f) * k),
+                       rgb[i]));
+
+        r_fill(bx, lineY, bw, 2.0f,
+               NX_RGBA((uint32_t)((205.0f + shine * 50.0f) * k),
+                       rgb[i]));
+
+        if (shine > 0.01f)
+        {
+            r_fill(bx, lineY, bw, 1.0f,
+                   RARGB((uint32_t)(shine * 165.0f * k),
+                         255, 255, 255));
+        }
+    }
+
+    /* Custom slanted N monogram. */
+    if (showLogo)
+    {
+        glowX = lx + logo * 0.5f;
+        glowY = ly + logo * 0.5f;
+
+        r_fill_ellipse(glowX, glowY,
+                       logo * 0.78f, logo * 0.76f,
+                       NX_RGBA((uint32_t)(8.0f + pulse * 7.0f),
+                               rgb[5]));
+
+        r_fill_ellipse(glowX, glowY,
+                       logo * 0.60f, logo * 0.60f,
+                       NX_RGBA((uint32_t)(15.0f + pulse * 12.0f),
+                               rgb[8]));
+
+        rows = (int)logo;
+        stroke = logo * 0.185f;
+
+        if (stroke < 2.0f)
+            stroke = 2.0f;
+
+        for (i = 0; i < rows; ++i)
+        {
+            row = (float)i;
+            u = row / (float)(rows - 1);
+
+            slant = (1.0f - u) * logo * 0.14f;
+
+            left = lx + slant;
+            right = lx + logo * 0.86f - stroke + slant;
+            diagonal = left + (right - left) * u;
+
+            index = (int)(u * 14.0f);
+
+            r_fill(left, ly + row, stroke, 1.0f,
+                   NX_RGBA(255, rgb[index]));
+
+            r_fill(right, ly + row, stroke, 1.0f,
+                   NX_RGBA(255, rgb[index + 10]));
+
+            r_fill(diagonal, ly + row, stroke, 1.0f,
+                   NX_RGBA(255, rgb[index + 5]));
+
+            d = u - sweep;
+            if (d < 0.0f)
+                d = -d;
+
+            shine = 1.0f - d * 4.5f;
+
+            if (shine > 0.0f)
+            {
+                a = shine * shine * 115.0f;
+                color = RARGB((uint32_t)a, 255, 255, 255);
+
+                r_fill(left, ly + row, stroke, 1.0f, color);
+                r_fill(right, ly + row, stroke, 1.0f, color);
+                r_fill(diagonal, ly + row, stroke, 1.0f, color);
+            }
+        }
+
+        /* Fine illuminated separator. */
+        bx = (float)(int)(lx + logo + gap + 0.5f);
+        by = (float)(int)(y + h * 0.25f);
+
+        r_fill(bx, by, 1.0f, h * 0.50f,
+               RARGB(72, 145, 155, 185));
+
+        r_fill(bx, by + h * 0.12f, 1.0f, h * 0.26f,
+               NX_RGBA((uint32_t)(70.0f + pulse * 75.0f),
+                       rgb[18]));
+    }
+
     gpu_mesh_flush();
+
+    /* Individually shaded, pixel-aligned lettering. */
+    cursor = tx;
+
+    for (i = 0; i < 9; ++i)
+    {
+        glyph[0] = brand[i];
+
+        if (brand[i] != ' ')
+        {
+            bx = (float)(int)(cursor + 0.5f);
+
+            u = (cursor + widths[i] * 0.5f - x) / w;
+
+            if (u < 0.0f)
+                u = 0.0f;
+            if (u > 1.0f)
+                u = 1.0f;
+
+            index = (int)(u * 64.0f);
+
+            d = u - sweep;
+            if (d < 0.0f)
+                d = -d;
+
+            shine = 1.0f - d * 5.5f;
+            if (shine < 0.0f)
+                shine = 0.0f;
+
+            shine = shine * shine * (3.0f - 2.0f * shine);
+
+            if (i < 3)
+            {
+                red = (uint32_t)(205.0f + shine * 50.0f);
+                green = (uint32_t)(214.0f + shine * 41.0f);
+                blue = (uint32_t)(232.0f + shine * 23.0f);
+            }
+            else
+            {
+                red = (rgb[index] >> 16) & 255u;
+                green = (rgb[index] >> 8) & 255u;
+                blue = rgb[index] & 255u;
+
+                a = 0.17f + shine * 0.58f;
+
+                red = (uint32_t)((float)red +
+                      (255.0f - (float)red) * a);
+
+                green = (uint32_t)((float)green +
+                        (255.0f - (float)green) * a);
+
+                blue = (uint32_t)((float)blue +
+                       (255.0f - (float)blue) * a);
+
+                color = NX_RGBA((uint32_t)(18.0f +
+                                pulse * 12.0f + shine * 24.0f),
+                                rgb[index]);
+
+                r_text(bx - 1.0f, ty, glyph, color, RT_LEFT);
+                r_text(bx + 1.0f, ty, glyph, color, RT_LEFT);
+                r_text(bx, ty - 1.0f, glyph, color, RT_LEFT);
+                r_text(bx, ty + 1.0f, glyph, color, RT_LEFT);
+            }
+
+            r_text(bx, ty + 1.0f, glyph,
+                   RARGB(175, 0, 0, 0), RT_LEFT);
+
+            r_text(bx, ty, glyph,
+                   RARGB(255, red, green, blue), RT_LEFT);
+        }
+
+        cursor += widths[i] + tracking;
+    }
 }
 
 /* Player counter pill: emerald rim, dark body, pulsing status dot and a
