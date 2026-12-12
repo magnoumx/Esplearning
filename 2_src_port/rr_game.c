@@ -2059,6 +2059,26 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
             if (PL(bd)) { uint8_t b = 0; if (rr_read(bd + RR_OFF_PRIM_VALUE, &b, 1)) c->armor = b; }
         }
     }
+    /* Role: the shared description chain yields one constant string on this
+     * build, so read the replicated enum on the character (0x210) and map it. */
+    {
+        static const char* const roles[] = { "CIVILIAN","POLICE","ROBBER","SWAT","ARMY","MEDIC","MECHANIC","GANGSTER" };
+        uint8_t rv = 0xFF;
+        if (rr_read(p + 0x210u, &rv, 1) && rv < (uint8_t)(sizeof roles / sizeof roles[0]))
+            snprintf(c->role, sizeof c->role, "%s", roles[rv]);
+    }
+    /* Nickname: NicknameModel (0x1C0) wraps a managed string at +0x10/+0x18/+0x20. */
+    {
+        uint64_t nk = rr_u64(p + 0x1C0u);
+        for (unsigned off = 0x10; PL(nk) && off <= 0x20 && !c->name[0]; off += 8) {
+            uint64_t str = rr_u64(nk + off);
+            if (PL(str) && u_string(str, c->name, sizeof c->name) > 0) {
+                int ok = 1;
+                for (char* q = c->name; *q; ++q) if ((unsigned char)*q < 0x20 || (unsigned char)*q > 0x7E) { ok = 0; break; }
+                if (!ok || !c->name[0]) c->name[0] = 0;
+            }
+        }
+    }
     uint64_t wm = rr_u64(p + RR_OFF_CHAR_WEAPON);
     if (!c->weapon[0] && PL(wm)) {
         uint64_t eq = rr_u64(wm + RR_OFF_WEAPON_ITEM);
