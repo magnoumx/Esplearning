@@ -55,13 +55,19 @@ def load_dump(path):
     f = Path(path) / "fields.csv"
     if not f.exists():
         return None
-    with f.open(encoding="utf-8") as fh:
+    with f.open(encoding="utf-8-sig") as fh:
         for row in csv.DictReader(fh):
             cls = row.get("type_declaration", "")
-            m = re.match(r"class\s+([A-Za-z0-9_.]+)", cls)
+            m = re.search(r"\bclass\s+([A-Za-z0-9_.]+)", cls)
             if not m:
                 continue
-            fields[(m.group(1), row.get("name", ""))] = int(row["offset_hex"], 16)
+            if not row.get("offset_hex"):
+                continue
+            name = row.get("name", "")
+            if not name:
+                decl = row.get("declaration", "").split(";")[0].strip()
+                name = decl.split()[-1] if decl else ""
+            fields[(m.group(1), name)] = int(row["offset_hex"], 16)
     return fields
 
 
@@ -151,6 +157,8 @@ def main() -> int:
                 if macro in seen:
                     continue
                 seen.add(macro)
+                if macro in allow:
+                    continue
                 if not cls or not field:
                     continue
                 hit = lookup(dump, cls, field)

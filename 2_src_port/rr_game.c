@@ -21,6 +21,11 @@
 
 #include "rr_mem.h"
 #include "rr_unity.h"
+
+/* Page-granular fallback read: defined with the scan helpers far below but
+ * called earlier by the region walk. Without a prototype the compiler assumes
+ * `int`, which hides truncation bugs in the same unit. */
+static int rr_read_soft(uint64_t addr, void* out, size_t n);
 #include "rr_chain.h"
 #include "menu_bridge.h"
 #include "rr_game.h"
@@ -2504,7 +2509,7 @@ static int entry_roots_statics(ENTRY_ROOTS* roots) {
     if (!PL(k_gamemodel)) return 0;
     static uint64_t gm_inst;
     if (!(PL(gm_inst) && rr_u64(gm_inst) == k_gamemodel))
-        gm_inst = find_instance_parallel(k_gamemodel, 0x10, "BattleModel", 2500);
+        gm_inst = find_instance_of(k_gamemodel, 0x10, "BattleModel");
     if (!PL(gm_inst)) return 0;
     uint64_t bm = rr_u64(gm_inst + 0x10);           /* GameModel._battleModel */
     if (!PL(bm) || !class_named(u_klass(bm), "BattleModel")) return 0;
@@ -8275,6 +8280,29 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
             }
         }
 #endif
+        /* Value-only fallback: the name-gated path above needs both class
+         * names to resolve. When a patch renames or splits those strings the
+         * bar went empty even though the value was there. Read the boxed
+         * primitive directly (int at +0x10, then +0x18, then float) and keep
+         * only plausible ranges. */
+        if (p->health < 0) {
+            uint64_t data = rr_u64(snap[i].obj + RR_OFF_CHAR_DATA);
+            uint64_t pd = PL(data) ? rr_u64(data + RR_OFF_DATA_PRIVATE) : 0;
+            uint64_t h = PL(pd) ? rr_u64(pd + RR_OFF_PRIVATE_HEALTH) : 0;
+            if (PL(h)) {
+                int32_t iv = -1;
+                float fv = 0.0f;
+                if (rr_read(h + 0x10, &iv, sizeof iv) && iv >= 0 && iv <= 100000) {
+                    p->health = iv;
+                } else if (rr_read(h + 0x18, &iv, sizeof iv) && iv >= 0 && iv <= 100000) {
+                    p->health = iv;
+                } else if (rr_read(h + 0x10, &fv, sizeof fv) && fv == fv && fv >= 0.0f && fv <= 100000.0f) {
+                    p->health = (int)(fv + 0.5f);
+                } else if (rr_read(h + 0x18, &fv, sizeof fv) && fv == fv && fv >= 0.0f && fv <= 100000.0f) {
+                    p->health = (int)(fv + 0.5f);
+                }
+            }
+        }
         p->armor = snap[i].armor;
         p->crouch = snap[i].crouch;
         p->local = snap[i].local;

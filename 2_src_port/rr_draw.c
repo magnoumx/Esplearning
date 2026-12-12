@@ -187,11 +187,11 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         gpu_mesh_flush();
     }
 
-    /* Branding: "THE NEXUS" at the very top-left, larger, with a slow
-     * two-hue RGB wave travelling across the letters. The old version was
-     * small, static and buried; this one is the anchor element the user
-     * asked for: prominent, left-aligned, and animated without strobing
-     * (hue drift, not per-frame full-palette swings). */
+    /* No permanent watermark: the overlay draws nothing of its own over the
+     * game HUD unless it has data (the footer appears only while the screen
+     * is empty). A fixed "THE NEXUS" mark collided with the game's own top
+     * strip and was the most visible artefact in screenshots. */
+# if 0
     {
         const char* mark = "THE NEXUS";
         DWORD tnow = rr_anim_ms();
@@ -221,6 +221,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
                    NX_RGBA((uint32_t)alive, 0x5CE86A), RT_LEFT);
         }
     }
+# endif
     /* Player counter: a green pill under the compass area, only when more
      * than one contact. The old bare white text sat at the very top edge
      * where the game's own compass strip lives and was thin enough to
