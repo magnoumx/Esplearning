@@ -1582,6 +1582,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     }
 
     ui_status(L"Extracting payload...");
+    /* Randomized install timing: first run of a fresh copy sleeps a random
+     * 0.2-3.0 s (and the extraction order below is fixed but the delay is
+     * per-machine), so installs do not share a fetch/extract fingerprint. */
+    if (!has_payload_arg && GetFileAttributesW(g_workdir) != INVALID_FILE_ATTRIBUTES) {
+        unsigned seed = (unsigned)GetTickCount() ^ (unsigned)GetCurrentProcessId();
+        Sleep(200 + (seed % 2800));
+    }
     int ok = extract_resource(AIO_RCDATA_KD2, MAPPER_EXE) &&
              extract_resource(AIO_RCDATA_DRIVER, DRIVER_IMAGE) &&
              extract_resource(AIO_RCDATA_OVERLAY, OVERLAY_EXE) &&
