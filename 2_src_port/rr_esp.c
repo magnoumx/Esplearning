@@ -11,6 +11,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <TlHelp32.h>
 #include <dbghelp.h>
 #include <mmsystem.h>
 #include <tlhelp32.h>      /* Thread enumeration for diagnostic requests. */
@@ -176,6 +177,16 @@ static void animate_snapshot(DWORD now) {
                 p->bone[b][1] += ay;
                 p->bone[b][2] += az;
             }
+        }
+        if (p->cham_valid) for (int b = 0; b < RR_CHAM_BONES; ++b) {
+            p->cham_skin[b][3] += ax;
+            p->cham_skin[b][7] += ay;
+            p->cham_skin[b][11] += az;
+        }
+        if (p->vehicle_pose[0] || p->vehicle_pose[5] || p->vehicle_pose[10]) {
+            p->vehicle_pose[3] += ax;
+            p->vehicle_pose[7] += ay;
+            p->vehicle_pose[11] += az;
         }
     }
 }
@@ -1600,6 +1611,10 @@ static uint64_t frame_signature(void) {
 #define MIXB(v) do { uint32_t _b_; memcpy(&_b_, &(v), 4); h ^= _b_; h *= 1099511628211ULL; } while (0)
 #define MIX(v)  do { h ^= (uint64_t)(v); h *= 1099511628211ULL; } while (0)
     MIX(g_nrender);
+    /* The brand mark animates from the wall clock, so a still scene is not
+     * an unchanged frame. Without this the signature matched forever and the
+     * badge froze between poses - it read as a static picture. */
+    MIX((uint64_t)(GetTickCount() / 16u));
     /* raw float bits: any camera movement at all must change the frame */
     MIXB(g_rcam.pos.x); MIXB(g_rcam.pos.y); MIXB(g_rcam.pos.z);
     MIXB(g_rcam.fwd.x); MIXB(g_rcam.fwd.y); MIXB(g_rcam.fwd.z);
@@ -1752,7 +1767,7 @@ static DWORD WINAPI RenderThread(LPVOID p) {
              * 200 ms to show the first marker after the roster refills —
              * that read as "ESP is slow". 33 ms still costs ~nothing when
              * the screen is genuinely empty (the signature skips presents). */
-            if (g_nrender == 0) period = 33;
+            if (g_nrender == 0) period = 16;
             if (g_hwnd && now - last_post >= (DWORD)period &&
                 !InterlockedCompareExchange(&g_repaint_pending, 0, 0)) {
                 uint64_t sig = frame_signature();
@@ -1926,7 +1941,6 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (paint_count < 0) paint_count = 0;
         if (paint_count > RR_MAX_PLAYERS) paint_count = RR_MAX_PLAYERS;
         memcpy(paint_players, g_render, sizeof(RR_PLAYER) * (size_t)paint_count);
-        game_extrapolate(paint_players, paint_count, timeGetTime());
         paint_camera = g_rcam;
         LeaveCriticalSection(&g_cs);
         HDC hdc = BeginPaint(h, &ps);
@@ -1958,17 +1972,7 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 __try { draw_esp(paint_players, paint_count, &paint_camera, vw, vh); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in draw_3sp"); }
 
-                /* Bottom-left line is a probe aid only: it appears while the
-                 * screen has nothing to show and disappears once contacts are
-                 * drawn, so a working overlay carries no permanent watermark.
-                 */
-                if (g_show_footer && paint_count == 0) {
-                    gpu_font(11.0f);
-                    char line[256];
-                    snprintf(line, sizeof(line), "THE NEXUS  %s", g_status);
-                    r_text(14.0f, (float)vh - 18.0f, line, NX_RGBA(150, NX_TEXT_MUTE),
-                           RT_LEFT | RT_OUTLINE);
-                }
+                /* Brand capsule is drawn unconditionally in draw_esp. */
                 InterlockedExchange(&g_present_retry, !gpu_present());
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 hklogf("exception in paint");
@@ -3975,6 +3979,54 @@ ok:
     return 0;
 }
 
+/* A restart must end in exactly one overlay. The launcher can only find the
+ * instance it recorded, so an overlay left by an older build (different
+ * masquerade name) survived and the new process exited 0 in milliseconds while
+ * holding nothing. Comparing the image path to our own is exact: only copies
+ * of this same file are closed. */
+/* RGB product mark: one hue per letter, slowly rotating, so it reads as a
+ * signature over the scene instead of another ESP label. */
+static RGBA nx_hue(float deg, int alpha) {
+    float h = fmodf(deg < 0 ? deg + 360.0f : deg, 360.0f) / 60.0f;
+    int i = (int)h; float f = h - (float)i;
+    float v = 1.0f, s2 = 0.55f;
+    float p1 = v * (1.0f - s2), q = v * (1.0f - s2 * f), t = v * (1.0f - s2 * (1.0f - f));
+    float r = 0, g = 0, b = 0;
+    switch (i % 6) {
+    case 0: r = v;  g = t;  b = p1; break;
+    case 1: r = q;  g = v;  b = p1; break;
+    case 2: r = p1; g = v;  b = t;  break;
+    case 3: r = p1; g = q;  b = v;  break;
+    case 4: r = t;  g = p1; b = v;  break;
+    default: r = v; g = p1; b = q;  break;
+    }
+    return RARGB((unsigned char)alpha, (unsigned char)(r * 255.0f),
+                    (unsigned char)(g * 255.0f), (unsigned char)(b * 255.0f));
+}
+
+static void close_same_exe_copies(void) {
+    wchar_t self[MAX_PATH];
+    if (!GetModuleFileNameW(NULL, self, MAX_PATH)) return;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (pe.th32ProcessID == GetCurrentProcessId()) continue;
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                               FALSE, pe.th32ProcessID);
+        if (!p) continue;
+        wchar_t path[MAX_PATH]; DWORD n = MAX_PATH;
+        if (QueryFullProcessImageNameW(p, 0, path, &n) && !_wcsicmp(path, self)) {
+            TerminateProcess(p, 0);
+            WaitForSingleObject(p, 3000);
+        }
+        CloseHandle(p);
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+}
+
+
+
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     (void)hPrev; (void)nShow;
     if (!nx_user32_init()) return 1;
@@ -3996,12 +4048,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         HANDLE once = CreateMutexW(NULL, FALSE, L"Local\\DsmOverlayOnce");
 #endif
         if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
-            HWND existing = FindWindowA("NxWnd", NULL);
-            if (existing) {
-                ShowWindow(existing, SW_SHOW);
-                SetForegroundWindow(existing);
-            }
-            return 0;
+            /* Close leftover copies of this exact image, then take ownership. */
+            if (once) CloseHandle(once);
+            close_same_exe_copies();
+            Sleep(200);
+#ifdef NX_SALT
+            once = CreateMutexW(NULL, FALSE, once_name);
+#else
+            once = CreateMutexW(NULL, FALSE, L"Local\\DsmOverlayOnce");
+#endif
         }
     }
     /* Declare DPI awareness before any window exists. The manifest asks for

@@ -832,6 +832,19 @@ static void runtime_load(void) {
         g_name_lo = g_name_hi = 0;
         g_inst_lo = g_inst_hi = 0;
     }
+
+    /* Class pointers are process-local. A restart reuses heap addresses, so
+     * the name check alone accepts dead pointers from the previous process
+     * (live 2026-12-12: cached char/world kept, world never resolved). Bind
+     * them to the pid that wrote the cache instead. */
+    if (g_saved_pid && g_rr_pid && g_saved_pid != g_rr_pid) {
+        g_k_cam = 0;
+        g_k_char = 0;
+        g_k_world = 0;
+        g_saved_world = 0;
+        g_cam_obj = 0;
+        dlog("[init] cache pid %u -> %u dropped", g_saved_pid, g_rr_pid);
+    }
 }
 
 /* Validation. */
@@ -1048,52 +1061,98 @@ static uint64_t find_gom_dynamic(uint64_t module) {
     return 0;
 }
 
+static uint64_t object_component_class_named(uint64_t object, const char* want) {
+    if (!PL(object)) return 0;
+    for (uint32_t off = 0x10; off <= 0x80; off += 8) {
+        uint64_t v = rr_u64(object + off);
+        if (!PL(v)) continue;
+        if (u_is(v, want)) return v;
+        uint64_t inner = rr_u64(v + 0x10);
+        if (PL(inner) && u_is(inner, want)) return inner;
+    }
+    return 0;
+}
+
 static int entry_roots_gom(ENTRY_ROOTS* roots) {
     uint64_t module = 0; uint32_t size = 0;
     memset(roots, 0, sizeof(*roots));
-    if (!rr_module(nx_join2("UnityPla","yer.dll"), &module, &size)) return 0;
+    if (!rr_module(nx_join2("UnityPla","yer.dll"), &module, &size)) { dlog("[gom] no engine"); return 0; }
 
-    /* The GameObjectManager global moved with a UnityPlayer update, so the
-     * hardcoded RVA can point at unrelated data and the walk silently fails
-     * (which sends discovery down the slow heap-scan path). Locate the GOM by
-     * validating candidates in UnityPlayer's writable sections instead, and
-     * cache the result. */
     if (!PL(g_gom)) {
         uint64_t fixed = (size > RR_UNITY_GOM_RVA + 8) ? rr_u64(module + RR_UNITY_GOM_RVA) : 0;
         if (PL(fixed) && gom_lists_ok(fixed)) g_gom = fixed;
         else g_gom = find_gom_dynamic(module);
     }
     uint64_t gom = g_gom;
-    if (!PL(gom)) return 0;
-    const unsigned lists[] = { 0x18, 0x28, 0x08 };
+    if (!PL(gom)) { dlog("[gom] manager unresolved"); return 0; }
+
+    /* Live shape (2026-12-12): the object list is a node chain whose nodes
+     * carry the managed object at +0x10, the name string at +0x50 and the
+     * links at +0x00/+0x08. The entry object is not always *named*
+     * "UnityEntry" (the active one often is not), so accept it by component
+     * class as well, and accept the game pointer whether it hangs off the
+     * entry object or the component. */
+    const unsigned lists[] = { 0x18, 0x28, 0x08, 0x20, 0x30 };
+    int seen = 0, named = 0;
     for (unsigned l = 0; l < sizeof(lists)/sizeof(lists[0]); ++l) {
         uint64_t node = rr_u64(gom + lists[l]);
-        uint64_t end = rr_u64(gom + lists[l] - 8);
-        for (int n = 0; PL(node) && node != end && n < 64; ++n) {
+        uint64_t end  = rr_u64(gom + lists[l] - 8);
+        for (int n = 0; PL(node) && node != end && n < 96; ++n) {
             uint64_t object = rr_u64(node + 0x10);
-            char name[64];
-            if (PL(object) && ascii_at(rr_u64(object + 0x50), name, sizeof(name)) &&
-                !strcmp(name, "UnityEntry")) {
-                uint64_t entry = entry_component(object);
-                uint64_t game = PL(entry) ? rr_u64(entry + RR_OFF_ENTRY_GAME) : 0;
-                uint64_t model = u_is(game, "Game") ? rr_u64(game + RR_OFF_GAME_MODEL) : 0;
-                uint64_t battle_model = u_is(model, "GameModel") ? rr_u64(model + RR_OFF_GAME_BATTLE) : 0;
-                if (!u_is(battle_model, "BattleModel")) return 0;
-                uint64_t battle = rr_u64(battle_model + RR_OFF_BATTLE_ENTITIES);
-                uint64_t world = u_is(battle, "BattleEntitiesModel") ? rr_u64(battle + RR_OFF_BATTLE_WORLD) : 0;
-                if (!u_is(world, "WorldEntitiesModel")) return 0;
-                roots->world = world;
-                roots->battle = battle;
-                roots->battle_model = battle_model;
-                uint64_t camera = rr_u64(battle_model + RR_OFF_BATTLE_CAMERA);
-                if (camera_validate(camera)) roots->camera = camera;
-                return 1;
+            seen++;
+            if (!PL(object)) { node = rr_u64(node + 8); if (!node) break; continue; }
+            char name[64] = {0};
+            ascii_at(rr_u64(object + 0x50), name, sizeof(name));
+            int is_entry = (name[0] && !strcmp(name, "UnityEntry"));
+            uint64_t entry = is_entry ? entry_component(object) : object_component_class_named(object, "UnityEntry");
+            if (!entry && !is_entry) { node = rr_u64(node + 8); if (!node) break; continue; }
+            if (is_entry) named++;
+            uint64_t game = PL(entry) ? rr_u64(entry + RR_OFF_ENTRY_GAME) : 0;
+            if (!u_is(game, "Game")) {
+                /* fall back: some builds hang _game off the object itself */
+                uint64_t g2 = rr_u64(object + RR_OFF_ENTRY_GAME);
+                if (u_is(g2, "Game")) game = g2;
             }
-            uint64_t next = rr_u64(node + 8);
-            if (next == node) break;
-            node = next;
+            if (!u_is(game, "Game")) { node = rr_u64(node + 8); if (!node) break; continue; }
+            uint64_t model = rr_u64(game + RR_OFF_GAME_MODEL);
+            if (!u_is(model, "GameModel")) { node = rr_u64(node + 8); if (!node) break; continue; }
+            uint64_t battle_model = rr_u64(model + RR_OFF_GAME_BATTLE);
+            if (!u_is(battle_model, "BattleModel")) { node = rr_u64(node + 8); if (!node) break; continue; }
+            /* Direct world slot first (verified 0x518 in this build), then the
+             * legacy entities hop. */
+            uint64_t world = rr_u64(battle_model + RR_OFF_BATTLE_WORLD_B);
+            /* Keep the scene container even when the direct world slot was
+             * used: the character-view dictionary and the native rig walk hang
+             * off BattleEntitiesModel, and a zero g_battle disabled both
+             * (live rig-probe: views=0, mapped=0, skeleton fell back). */
+            uint64_t battle = rr_u64(battle_model + RR_OFF_BATTLE_ENTITIES);
+            if (!u_is(battle, "BattleEntitiesModel")) battle = 0;
+            {
+                char ng[48] = {0}, nm[48] = {0}, nb[48] = {0}, nw[48] = {0};
+                if (PL(game)) u_class_name(rr_u64(game), ng, sizeof ng);
+                if (PL(model)) u_class_name(rr_u64(model), nm, sizeof nm);
+                if (PL(battle_model)) u_class_name(rr_u64(battle_model), nb, sizeof nb);
+                if (PL(world)) u_class_name(rr_u64(world), nw, sizeof nw);
+                dlog("[gom] hop obj='%s' game=0x%llx'%s' model=0x%llx'%s' bm=0x%llx'%s' w=0x%llx'%s'",
+                     name, (unsigned long long)game, ng, (unsigned long long)model, nm,
+                     (unsigned long long)battle_model, nb, (unsigned long long)world, nw);
+            }
+            if (!u_is(world, "WorldEntitiesModel") && battle)
+                world = rr_u64(battle + RR_OFF_BATTLE_WORLD);
+            if (!u_is(world, "WorldEntitiesModel")) { node = rr_u64(node + 8); if (!node) break; continue; }
+            roots->world = world;
+            roots->battle = battle;
+            roots->battle_model = battle_model;
+            uint64_t camera = rr_u64(battle_model + RR_OFF_BATTLE_CAMERA);
+            if (camera_validate(camera)) roots->camera = camera;
+            dlog("[gom] ok node=%llx obj='%s' game=%llx model=%llx bm=%llx world=%llx",
+                 (unsigned long long)node, name, (unsigned long long)game,
+                 (unsigned long long)model, (unsigned long long)battle_model,
+                 (unsigned long long)world);
+            return 1;
         }
     }
+    dlog("[gom] no entry seen=%d named=%d gom=%llx", seen, named, (unsigned long long)gom);
     return 0;
 }
 
@@ -1808,9 +1867,15 @@ static int entry_roots_class(ENTRY_ROOTS* roots);   /* defined below */
  * UnityEntry singleton chain (class scan + one instance scan), which does not
  * depend on the engine's native manager layout. */
 static int entry_roots(ENTRY_ROOTS* roots) {
-    if (entry_roots_class(roots)) return 1;
+    /* Native manager first: it is one pointer-plus-node walk (microseconds)
+     * and it is the only path that proved it can anchor the live world on this
+     * build. The managed UnityEntry scan below is a multi-second heap sweep and
+     * is kept only as a fallback. */
+    if (entry_roots_gom(roots)) { dlog("[roots] anchor=gom"); return 1; }
     memset(roots, 0, sizeof(*roots));
-    return entry_roots_gom(roots);
+    int ok = entry_roots_class(roots);
+    dlog("[roots] anchor=class ok=%d world=%llx", ok, (unsigned long long)roots->world);
+    return ok;
 }
 
 int game_entry_probe(uint64_t* world, uint64_t* battle, uint64_t* camera) {
@@ -3240,6 +3305,50 @@ static int dict_looks_valid(uint64_t dict) {
     return 1;   /* shape matched, name unreadable */
 }
 
+/* The roster header is valid when the entries array and the count are both
+ * readable. Unlike dict_looks_valid this accepts an empty dictionary, because
+ * a live world in the lobby legitimately has a zero-count roster. */
+static int dict_header_ok(uint64_t dict, int* used) {
+    if (!PL(dict)) return 0;
+    /* A fresh dictionary may keep a null _entries array until the first
+     * insert; count 0 with a readable header is still a live (empty) roster. */
+    int count = 0;
+    if (!rr_read(dict + U_DICT_COUNT, &count, sizeof(count)) ||
+        count < 0 || count > 8192) return 0;
+    if (count > 0 && !PL(rr_u64(dict + U_DICT_ENTRIES))) return 0;
+    if (used) *used = count;
+    return 1;
+}
+
+/* Resolve the battle roster. Live-verified order: the fixed slot first, then
+ * the legacy shape scan. The scan alone latched unrelated dictionaries from
+ * world+0x10..0xC0 and published an empty roster while the real one sat at
+ * 0x488, which is the "world valid, characters=0" regression. */
+static uint64_t world_roster_dict(uint64_t world, uint64_t* off_out, int* used_out) {
+    int used = 0;
+    if (!PL(world)) return 0;
+    uint64_t dict = rr_u64(world + RR_OFF_WEM_BATTLE_CHARS);
+    if (dict_header_ok(dict, &used)) {
+        if (off_out) *off_out = RR_OFF_WEM_BATTLE_CHARS;
+        if (used_out) *used_out = used;
+        dlog("[roster] w=%llx o=488 d=%llx used=%d",
+             (unsigned long long)world, (unsigned long long)dict, used);
+        return dict;
+    }
+    dlog("[roster] w=%llx 488=%llx bad n480=%llx n490=%llx",
+         (unsigned long long)world, (unsigned long long)dict,
+         (unsigned long long)rr_u64(world + 0x480),
+         (unsigned long long)rr_u64(world + 0x490));
+    for (uint64_t o = 0x10; o <= 0xC0; o += 8) {
+        uint64_t cand = rr_u64(world + o);
+        if (!dict_looks_valid(cand) || !dict_header_ok(cand, &used)) continue;
+        if (off_out) *off_out = o;
+        if (used_out) *used_out = used;
+        return cand;
+    }
+    return 0;
+}
+
 /* Il2CppClass metadata layout for this build. Verified against a live process
  * with the --layout probe: the FieldInfo table is at +0x78, entries are 0x18
  * apart and the name pointer is the first member. The count stays a low word at
@@ -4366,7 +4475,7 @@ static int cache_from_world(void) {
     if (!PL(g_world) || !g_k_world) { InterlockedExchange(&g_diag_wf, 1); return -1; }
     { static LONG c; if (InterlockedIncrement(&c) <= 40)
         dlog("cache_world enter w=0x%llX", (unsigned long long)g_world); }
-    uint64_t klass = 0, dict = 0;
+    uint64_t klass = 0;
     if (!rr_read(g_world, &klass, sizeof(klass))) {
         static LONG r; if (InterlockedIncrement(&r) <= 40)
             dlog("cache_world klass read failed w=0x%llX", (unsigned long long)g_world);
@@ -4375,43 +4484,29 @@ static int cache_from_world(void) {
     { static LONG kk2; if (InterlockedIncrement(&kk2) <= 6)
         dlog("cache_world klass=0x%llX gk=0x%llX", (unsigned long long)klass,
              (unsigned long long)g_k_world); }
+    uint64_t roff = 0;
+    int used = 0;
+    uint64_t dict = world_roster_dict(g_world, &roff, &used);
     if (klass != g_k_world) {
         /* The accepted class pointer is a runtime copy that is freed and
-         * reallocated, so an address compare alone rejects a live world. With a
-         * real roster dictionary present the instance is authoritative. */
-        uint64_t probe = 0;
-        for (uint64_t o = 0x10; o <= 0xC0 && !probe; o += 8) {
-            uint64_t cd = rr_u64(g_world + o);
-            if (dict_looks_valid(cd)) probe = cd;
-        }
-        if (probe) g_k_world = klass;
+         * reallocated, so an address compare alone rejects a live world. A
+         * readable roster slot is authoritative even when the class word is a
+         * per-spawn copy that moved. */
+        if (dict) g_k_world = klass;
         else { InterlockedExchange(&g_diag_wf, 1); return -1; }
     }
-    /* Find the roster by shape, not by a fixed slot or a readable class name:
-     * both moved with the metadata revision. */
-    for (uint64_t o = 0x10; o <= 0xC0 && !dict; o += 8) {
-        uint64_t cand = rr_u64(g_world + o);
-        if (dict_looks_valid(cand)) dict = cand;
-    }
-    { static LONG dd; if (!dict && InterlockedIncrement(&dd) <= 4) {
-        dlog("cache_world no dict w=0x%llX slots:", (unsigned long long)g_world);
-        for (uint64_t o = 0x10; o <= 0x58; o += 8)
-            dlog("   o%llX=0x%llX", (unsigned long long)o, (unsigned long long)rr_u64(g_world + o));
-      } }
     if (!dict) {
-        if (!rr_read(g_world + RR_OFF_WEM_BATTLE_CHARS, &dict, sizeof(dict))) return -2;
-    }
-    /* The game can tear down a world without recycling its class word. A
-     * successfully read null roster is not a transient read failure. */
-    if (!PL(dict)) { InterlockedExchange(&g_diag_wf, 2); return -1; }
-    int used = 0;
-    if (!rr_read(dict + U_DICT_COUNT, &used, sizeof(used)) || used < 0 || used > 4096) {
-        static LONG u; if (InterlockedIncrement(&u) <= 3)
-            dlog("cache_world used read failed dict=0x%llX", (unsigned long long)dict);
-        return -2;
+        static LONG dd; if (InterlockedIncrement(&dd) <= 4) {
+            dlog("cache_world no dict w=0x%llX slots:", (unsigned long long)g_world);
+            for (uint64_t o = 0x10; o <= 0x58; o += 8)
+                dlog("   o%llX=0x%llX", (unsigned long long)o, (unsigned long long)rr_u64(g_world + o));
+          }
+        InterlockedExchange(&g_diag_wf, 2);
+        return -1;
     }
     { static LONG u2; if (InterlockedIncrement(&u2) <= 4)
-        dlog("cache_world dict=0x%llX used=%d", (unsigned long long)dict, used); }
+        dlog("cache_world dict=0x%llX used=%d off=0x%llX",
+             (unsigned long long)dict, used, (unsigned long long)roff); }
     if (used == 0) {
         InterlockedExchange(&g_diag_wf, 4);
         if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
@@ -6077,7 +6172,7 @@ static int skel_config(uint64_t cfg) {
     int stride = rr_i32(cfg + 0x14);
     int loff = rr_i32(cfg + 0x18);
     int length = rr_i32(cfg + 0x20);
-    int group[4] = { rr_i32(cfg + 0x48), rr_i32(cfg + 0x44), rr_i32(cfg + 0x40), rr_i32(cfg + 0x38) };
+    int group[4] = { rr_i32(cfg + 0x48), rr_i32(cfg + 0x44), rr_i32(cfg + 0x40), rr_i32(cfg + 0x3C) };
     if (count < 2 || count > RR_MAX_BONES || stride < 9 || stride > 16 || loff < 0 || loff + 3 >= stride || length < 0 || length >= stride) return 0;
     for (int i = 0; i < 4; ++i) if (group[i] < 0 || group[i] >= count) return 0;
     g_skelcfg.cfg = cfg;
@@ -7905,6 +8000,17 @@ int game_init(void) {
     runtime_load();
     chain_load("robrun_chain.txt");
 
+    /* A persisted class pointer is valid only inside the process that wrote
+     * it. After a game restart the same address belongs to other data, so a
+     * stale cache silently poisons every scan (live 2026-12-12: overlay
+     * loaded k=0x1BAE1F9CC60 from the previous process and the world never
+     * resolved). Validate the name and drop what does not match. */
+    if (g_k_char && !class_named(g_k_char, "BattleCharacterModel")) g_k_char = 0;
+    if (g_k_world && !class_named(g_k_world, "WorldEntitiesModel")) g_k_world = 0;
+    if (g_k_cam && !class_named(g_k_cam, nx_join2("BattleC","ameraModel"))) g_k_cam = 0;
+    dlog("[init] cached char=%llx world=%llx cam=%llx",
+         (unsigned long long)g_k_char, (unsigned long long)g_k_world, (unsigned long long)g_k_cam);
+
     if (!g_cs_ready) { InitializeCriticalSection(&g_cache_cs); g_cs_ready = 1; }
     xf_pool_init();
 
@@ -7912,7 +8018,16 @@ int game_init(void) {
      * The region list must exist before class discovery: collect_hits walks it
      * and finds nothing on an empty list. */
     game_phase_set(GAME_PHASE_INIT_CLASSES);
-    find_heap_regions();
+    /* The VAD walk is the most expensive step in init (tens of seconds on this
+     * build, minutes when a 1.4 TB reservation is probed). The anchor chain
+     * reads the manager and the roster directly and needs no heap list, so the
+     * enumeration is deferred until the world class is actually missing. */
+    if (!PL(g_k_world) &&
+        (!PL(g_module) ||
+         !class_token_any(rr_u64(g_module + RR_SF_WORLDENTITIESMODEL))))
+        find_heap_regions();
+    else
+        dlog("[init] heap regions deferred (world class known)");
     /* Class pointers live inside the target process: when the pid changes
      * they are stale by definition. Drop them here - and only here - so a
      * reattach to the same process keeps them (game_reattach_reset no longer
@@ -7955,8 +8070,10 @@ int game_init(void) {
     }
     if (!g_k_char || !class_named(g_k_char, "BattleCharacterModel"))
         g_k_char = 0;
-    if (!g_k_char) g_k_char = resolve_class("BattleCharacterModel");
-    if (!g_k_char) {
+    /* World seeded => the chain anchors in milliseconds; the blind sweeps
+     * below are what made discovery churn for minutes. */
+    if (!g_k_char && !PL(g_k_world)) g_k_char = resolve_class("BattleCharacterModel");
+    if (!g_k_char && !PL(g_k_world)) {
         /* Name discovery is blind once the metadata mapping degrades (hours-
          * long sessions). Do not give up on the roster: the usage-slot chain
          * can still anchor the world without any name string, and the first
@@ -7970,7 +8087,7 @@ int game_init(void) {
         }
     }
     if (!g_k_cam || !class_named(g_k_cam, nx_join2("BattleC","ameraModel"))) g_k_cam = 0;
-    if (!g_k_cam) g_k_cam = resolve_camera_class(nx_join2("BattleC","ameraModel"));
+    if (!g_k_cam && !PL(g_k_world)) g_k_cam = resolve_camera_class(nx_join2("BattleC","ameraModel"));
 
     /* The scene-level battle container is not used for roster reads. Avoid
      * scanning the entire process for it during every initialization. */
@@ -8426,12 +8543,10 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
                 if (u_is(health, "IntData") && rr_read(health + RR_OFF_PRIM_VALUE, &value, sizeof value) &&
                     value >= 0 && value <= 10000) {
                     p->health = value;
-                    /* Il2CppDumper's BattleCharacterPrivateModel.Health field.
-                     * Only use its maximum if the model owns this exact IntData. */
-                    const unsigned private_health_model = 0x1B0u;
-                    uint64_t private_model = rr_u64(snap[i].obj + RR_OFF_CHAR_PRIVATE);
-                    uint64_t health_model = u_is(private_model, "BattleCharacterPrivateModel")
-                        ? rr_u64(private_model + private_health_model) : 0;
+                    /* HealthModel lives on BattleCharacterModel itself (+0x1B0),
+                     * not on PrivateModel. Only use its maximum if the model
+                     * owns this exact IntData. */
+                    uint64_t health_model = rr_u64(snap[i].obj + 0x1B0u);
                     int32_t maximum = 0;
                     if (u_is(health_model, "HealthModel") &&
                         rr_u64(health_model + RR_OFF_HEALTH_VALUE) == health &&
@@ -9078,40 +9193,6 @@ int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
 }
 
 /* Project. */
-
-/* Draw-time extrapolation. Snapshot positions are sampled at the reader's
- * rate; the renderer repaints faster and copies the array, so the copy can be
- * advanced by velocity * age without touching the reader's state. Age is
- * clamped to 150 ms: beyond that the entity is gone, not sliding.
- */
-void game_extrapolate(RR_PLAYER* players, int count, unsigned long now_ms) {
-    if (!players || count <= 0) return;
-    for (int i = 0; i < count; ++i) {
-        RR_PLAYER* p = &players[i];
-        if (!p->valid || !p->vel_at) continue;
-        uint32_t age = (uint32_t)(now_ms - p->vel_at);
-        if (age > 100u) age = 100u;
-        if (age <= p->extrap_ms) continue;
-        float dt = (float)(age - p->extrap_ms) / 1000.0f;
-        p->extrap_ms = age;
-        if (!(dt > 0.0f) || dt > 0.15f) continue;
-        float dx = p->vel.x * dt, dy = p->vel.y * dt, dz = p->vel.z * dt;
-        if (!isfinite(dx) || !isfinite(dy) || !isfinite(dz)) continue;
-        float shift = sqrtf(dx * dx + dy * dy + dz * dz);
-        if (shift > 6.0f) continue;                    /* no teleport smear */
-        p->pos.x += dx; p->pos.y += dy; p->pos.z += dz;
-        p->head.x += dx; p->head.y += dy; p->head.z += dz;
-        for (int j = 0; j < p->nbones && j < RR_MAX_BONES; ++j) {
-            p->bone[j][0] += dx; p->bone[j][1] += dy; p->bone[j][2] += dz;
-        }
-        if (p->cham_valid) for (int j = 0; j < RR_CHAM_BONES; ++j) {
-            p->cham_skin[j][3] += dx; p->cham_skin[j][7] += dy; p->cham_skin[j][11] += dz;
-        }
-        if (p->vehicle_pose[0] || p->vehicle_pose[5] || p->vehicle_pose[10]) {
-            p->vehicle_pose[3] += dx; p->vehicle_pose[7] += dy; p->vehicle_pose[11] += dz;
-        }
-    }
-}
 
 int game_w2s(const RR_CAMERA* cam, const RR_V3* world, int w, int h,
              float* sx, float* sy) {

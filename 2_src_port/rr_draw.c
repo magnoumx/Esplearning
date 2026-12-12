@@ -133,6 +133,153 @@ static void draw_plot_panel(int vw, int vh) {
         r_text(x, y + (float)i * 16.0f, lines[i], style_slot(6), RT_LEFT | RT_OUTLINE);
 }
 
+/* Rounded filled rectangle from one central cross plus four corner discs.
+ * gpu.h has no rounded-rect primitive; this keeps the border continuous. */
+static void rr_round_fill(float x, float y, float w, float h, float r, RGBA c) {
+    if (r < 1.0f) r = 1.0f;
+    if (r > w * 0.5f) r = w * 0.5f;
+    if (r > h * 0.5f) r = h * 0.5f;
+    r_fill(x + r, y, w - 2.0f * r, h, c);
+    r_fill(x, y + r, w, h - 2.0f * r, c);
+    r_fill_ellipse(x + r, y + r, r, r, c);
+    r_fill_ellipse(x + w - r, y + r, r, r, c);
+    r_fill_ellipse(x + r, y + h - r, r, r, c);
+    r_fill_ellipse(x + w - r, y + h - r, r, r, c);
+}
+
+/* Brand mark: compact capsule. Two rounded fills for body+rim, a 16-segment
+ * RGB rail and glyphs only - about 70 quads per frame instead of ~400. */
+static void draw_brand_mark(int vw, int vh)
+{
+    static const unsigned char palette[9][3] = {
+        {  42, 245, 255 },
+        {  65, 135, 255 },
+        { 145,  80, 255 },
+        { 255,  65, 210 },
+        { 255,  72, 105 },
+        { 255, 180,  45 },
+        { 105, 255, 100 },
+        {  35, 255, 185 },
+        {  42, 245, 255 }
+    };
+    static const char brand[] = "THE NEXUS";
+    uint32_t now, rgb[17], red, green, blue;
+    float px, th, pad, gap, radius, w, h, x, y, cx, ty;
+    float railX, railW, u, v2, t, f, phase, sweep, shine, d;
+    int i, index;
+
+    if (vw < 16 || vh < 10) return;
+
+    now = rr_anim_ms();
+    phase = (float)(now & 6143u) * (6.0f / 6144.0f);
+    sweep = (float)(now & 2303u) * (1.0f / 1152.0f);
+    if (sweep > 1.0f) sweep = 2.0f - sweep;
+    sweep = sweep * sweep * (3.0f - 2.0f * sweep);
+
+    px = (float)vh / 34.0f;
+    if (px < 24.0f) px = 24.0f;
+    if (px > 32.0f) px = 32.0f;
+    px = (float)(int)(px + 0.5f);
+
+    gpu_font(px);
+    th = r_text_height();
+    pad = (float)(int)(px * 0.62f + 0.5f);
+    gap = (float)(int)(px * 0.55f + 0.5f);
+    radius = 7.0f;
+
+    w = 0.0f;
+    for (i = 0; i < 9; ++i) {
+        char g[2]; g[0] = brand[i]; g[1] = 0;
+        w += r_text_width(g);
+        if (brand[i] == ' ') w += px * 0.28f;
+    }
+    w += gap * 2.0f + r_text_width("N") + gap + pad * 2.0f;
+    h = th + pad * 1.5f + 3.0f;
+    w = (float)(int)(w + 0.99f);
+    h = (float)(int)(h + 0.99f);
+
+    x = 14.0f;
+    y = 10.0f;
+    if (x + w > (float)vw - 4.0f) x = (float)vw - w - 4.0f;
+    if (x < 2.0f) x = 2.0f;
+
+    for (i = 0; i <= 16; ++i) {
+        u = (float)i * (1.0f / 16.0f);
+        t = phase + (1.0f - u) * 3.65f;
+        if (t >= 8.0f) t -= 8.0f;
+        index = (int)t;
+        if (index > 7) index = 7;
+        f = t - (float)index;
+        f = f * f * (3.0f - 2.0f * f);
+        red = (uint32_t)((float)palette[index][0] +
+              ((float)palette[index + 1][0] - (float)palette[index][0]) * f);
+        green = (uint32_t)((float)palette[index][1] +
+                ((float)palette[index + 1][1] - (float)palette[index][1]) * f);
+        blue = (uint32_t)((float)palette[index][2] +
+               ((float)palette[index + 1][2] - (float)palette[index][2]) * f);
+        rgb[i] = (red << 16) | (green << 8) | blue;
+    }
+
+    /* Soft shadow, thin rim, dark glass body. */
+    rr_round_fill(x + 1.5f, y + 2.0f, w, h, radius, RARGB(70, 0, 0, 0));
+    rr_round_fill(x, y, w, h, radius, RARGB(150, 55, 210, 245));
+    rr_round_fill(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f,
+                  radius - 1.0f, RARGB(238, 9, 13, 21));
+
+    /* Crisp gradient rail with one travelling highlight. */
+    railX = x + 7.0f;
+    railW = w - 14.0f;
+    for (i = 0; i < 16; ++i) {
+        u = (float)i * (1.0f / 16.0f);
+        v2 = (float)(i + 1) * (1.0f / 16.0f);
+        float bx = (float)(int)(railX + railW * u + 0.5f);
+        float bw = (float)(int)(railX + railW * v2 + 0.5f) - bx;
+        if (bw <= 0.0f) continue;
+        d = (u + v2) * 0.5f - sweep;
+        if (d < 0.0f) d = -d;
+        shine = 1.0f - d * 6.0f;
+        if (shine < 0.0f) shine = 0.0f;
+        shine = shine * shine * (3.0f - 2.0f * shine);
+        r_fill(bx, y + h - 4.0f, bw, 2.0f,
+               NX_RGBA((uint32_t)(190.0f + shine * 65.0f), rgb[i]));
+        if (shine > 0.05f)
+            r_fill(bx, y + h - 4.0f, bw, 1.0f,
+                   RARGB((uint32_t)(shine * 200.0f), 255, 255, 255));
+    }
+
+    /* Monogram and wordmark share one font: crisp at any size, one draw. */
+    gpu_font(px * 1.02f);
+    th = r_text_height();
+    ty = (float)(int)(y + (h - th) * 0.5f - 1.0f);
+    cx = x + pad;
+    r_text(cx + 1.0f, ty + 1.0f, "N", RARGB(170, 0, 0, 0), RT_LEFT);
+    r_text(cx, ty, "N", NX_RGBA(255, rgb[4]), RT_LEFT);
+    cx += r_text_width("N") + gap;
+
+    r_fill(cx, y + h * 0.22f, 1.0f, h * 0.56f, RARGB(90, 120, 145, 175));
+    cx += gap;
+
+    gpu_font(px);
+    th = r_text_height();
+    ty = (float)(int)(y + (h - th) * 0.5f - 1.0f);
+    for (i = 0; i < 9; ++i) {
+        char g[2]; g[0] = brand[i]; g[1] = 0;
+        float wc = r_text_width(g);
+        if (brand[i] != ' ') {
+            u = (cx - x) / w;
+            if (u < 0.0f) u = 0.0f;
+            if (u > 1.0f) u = 1.0f;
+            index = (int)(u * 16.0f);
+            if (index > 16) index = 16;
+            r_text(cx + 1.0f, ty + 1.0f, g, RARGB(180, 0, 0, 0), RT_LEFT);
+            r_text(cx, ty, g, NX_RGBA(255, rgb[index]), RT_LEFT);
+        }
+        cx += wc;
+        if (brand[i] == ' ') cx += px * 0.28f;
+    }
+    gpu_mesh_flush();
+}
+
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh) {
     BR_Config* b = br_get();
     b->telem_cham_n=0;
@@ -187,41 +334,8 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         gpu_mesh_flush();
     }
 
-    /* No permanent watermark: the overlay draws nothing of its own over the
-     * game HUD unless it has data (the footer appears only while the screen
-     * is empty). A fixed "THE NEXUS" mark collided with the game's own top
-     * strip and was the most visible artefact in screenshots. */
-# if 0
-    {
-        const char* mark = "THE NEXUS";
-        DWORD tnow = rr_anim_ms();
-        gpu_font(26.0f);
-        float x = 12.0f;
-        float mark_w = r_text_width(mark);
-        for (const char* c = mark; *c; ++c) {
-            char one[2] = { *c, 0 };
-            float ph = (float)tnow * 0.0011f +
-                       (x / (mark_w > 1.0f ? mark_w : 1.0f)) * 6.2831853f;
-            /* Hue pair: cyan -> violet sweep, kept bright with outline so it
-             * stays legible over any sky or wall. */
-            int r = (int)(90.0f + 80.0f * sinf(ph));
-            int g = (int)(150.0f + 80.0f * sinf(ph + 1.5f));
-            int b = (int)(235.0f + 20.0f * sinf(ph + 3.0f));
-            if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0;
-            if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
-            r_text(x, 10.0f, one, NX_RGBA(0xF0, ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b),
-                   RT_LEFT | RT_OUTLINE);
-            x += r_text_width(one);
-        }
-        if (rr_auth_live()) {
-            /* Licence heartbeat: a small dot beside the mark that breathes. */
-            DWORD t2 = rr_anim_ms();
-            int alive = (int)(150.0f + 100.0f * sinf((float)t2 * 0.002f));
-            r_text(12.0f + mark_w + 6.0f, 10.0f, ".",
-                   NX_RGBA((uint32_t)alive, 0x5CE86A), RT_LEFT);
-        }
-    }
-# endif
+    draw_brand_mark(vw, vh);
+    gpu_mesh_flush();
     /* Player counter: a green pill under the compass area, only when more
      * than one contact. The old bare white text sat at the very top edge
      * where the game's own compass strip lives and was thin enough to
