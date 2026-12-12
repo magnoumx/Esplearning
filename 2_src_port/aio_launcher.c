@@ -685,8 +685,18 @@ static int extract_resource(int id, const wchar_t* name) {
 
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (GetFileAttributesExW(path, GetFileExInfoStandard, &fad) &&
-        fad.nFileSizeHigh == 0 && fad.nFileSizeLow == size)
-        return 1;
+        fad.nFileSizeHigh == 0 && fad.nFileSizeLow == size) {
+        /* Tamper gate: a same-size modified blob must not be trusted. The
+         * manifest hash is written beside it; a mismatch forces re-extract. */
+        char want[65] = {0}, have[65] = {0};
+        wchar_t man[MAX_PATH * 2];
+        _snwprintf_s(man, _countof(man), _TRUNCATE, L"%s.sha", path);
+        FILE* fm = _wfopen(man, L"rb");
+        if (fm) { fread(want, 1, 64, fm); fclose(fm); }
+        if (want[0] && sha256_file(path, have) && _stricmp(want, have) == 0)
+            return 1;
+        /* Hash missing or different: fall through and rewrite from the image. */
+    }
 
     HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
@@ -704,6 +714,13 @@ static int extract_resource(int id, const wchar_t* name) {
     if (!ok || written != size) {
         log_add(L"error: could not write %s (0x%08lX)", name, GetLastError());
         return 0;
+    }
+    char hex[65];
+    if (sha256_file(path, hex)) {
+        wchar_t man[MAX_PATH * 2];
+        _snwprintf_s(man, _countof(man), _TRUNCATE, L"%s.sha", path);
+        FILE* fm = _wfopen(man, L"wb");
+        if (fm) { fwrite(hex, 1, 64, fm); fclose(fm); }
     }
     log_add(L"extracted %s (%lu bytes)", name, (unsigned long)size);
     return 1;

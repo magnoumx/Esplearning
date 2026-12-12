@@ -9,11 +9,8 @@
 #ifndef ROBRUN_SDK_OFFSETS_H
 #define ROBRUN_SDK_OFFSETS_H
 
-#define RR_OFF_WEM_CONTAINERS            0x490u /* current build (dump/script.json) */
 #define RR_OFF_WEM_DROPPED_LOOT          0x38u  /* Models.Models.WorldEntities.WorldEntitiesModel._loots */
 #define RR_OFF_WEM_VEHICLE_LOOT          0x40u  /* Models.Models.WorldEntities.WorldEntitiesModel._vehicleLoots */
-#define RR_OFF_WEM_DOORS                 0x4B0u /* current build (dump/script.json) */
-#define RR_OFF_WEM_CARS                  0x4C8u /* current build (dump/script.json) */
 #define RR_OFF_WEM_HELICOPTERS           0x68u  /* Models.Models.WorldEntities.WorldEntitiesModel._helicopters */
 #define RR_OFF_WEM_HIDE_OBJECTS          0x1B0u  /* Models.Models.WorldEntities.WorldEntitiesModel._hideObjects */
 #define RR_OFF_CONTAINER_POS             0x28u  /* Models.Models.Container.ContainerModel.PositionModel */
@@ -30,8 +27,8 @@
 #define RR_OFF_INTERACT_POS_Z            0x18u  /* Models.Models.InteractPosition.InteractPositionModel.Z */
 #define RR_OFF_LOOK_MODEL                0x70u  /* Models.Models.BattleCharacter.BattleCharacterModel.LookDirection */
 #define RR_OFF_CHAR_SKELETON             0x138u  /* Models.Models.BattleCharacter.BattleCharacterModel.SkeletonModel */
-#define RR_OFF_CHAR_INVEH                0x1C8u  /* Models.Models.BattleCharacter.BattleCharacterModel.InVehicleModel */
-#define RR_OFF_CHAR_STATE                0x1E0u  /* Models.Models.BattleCharacter.BattleCharacterModel.StateModel */
+#define RR_OFF_CHAR_INVEH                0x1D0u  /* Models.Models.BattleCharacter.BattleCharacterModel.InVehicleModel */
+#define RR_OFF_CHAR_STATE                0x1E8u  /* Models.Models.BattleCharacter.BattleCharacterModel.StateModel */
 #define RR_OFF_COMMON_ITEM_IN_HANDS      0xB8u  /* Models.Data.BattleCharacterCommonData.ItemInHands */
 #define RR_OFF_INVEH_ID                  0x10u  /* Models.Models.InVehicle.InVehicleModel._entityId */
 #define RR_OFF_INVEH_TYPE                0x20u  /* Models.Models.InVehicle.InVehicleModel._vehicleType */
@@ -49,16 +46,16 @@
 #define RR_OFF_VOICE_ROOM_PARTICIPANTS   0x38u  /* Game.Global.VoiceChat.VoiceChatRoomModel.ParticipantsModel */
 #define RR_OFF_VOICE_STRING_MAP          0x18u  /* Game.Global.VoiceChat.VoiceChatParticipantsModel._participantStringIdToModels */
 #define RR_OFF_VOICE_SLOT                0x38u  /* Game.Battle.VoiceChat.VoiceChatBattleParticipantModel.SlotDescription */
-#define RR_OFF_VOICE_HIDE_ID             0x64u  /* Game.Battle.VoiceChat.VoiceChatBattleParticipantModel.HideObjectEntityId */
+#define RR_OFF_VOICE_HIDE_ID             0x0u  /* Game.Battle.VoiceChat.VoiceChatBattleParticipantModel.HideObjectEntityId */
 #define RR_OFF_VOICE_USER_ID             0x18u  /* Game.Global.VoiceChat.VoiceChatRoomParticipantModel.ProductUserIdString */
 #define RR_OFF_VOICE_SPEAKING            0x21u  /* Game.Global.VoiceChat.VoiceChatRoomParticipantModel.IsSpeaking */
 #define RR_OFF_SLOTS_DICTIONARY          0x10u  /* Models.Models.BattleCharacterSlots.BattleCharacterSlotsModel._slots */
-#define RR_OFF_SLOT_DATA                 0x10u  /* Models.Models.BattleCharacterSlots.BattleCharacterSlotModel._data_1 */
+#define RR_OFF_SLOT_DATA                 0x10u  /* Models.Models.BattleCharacterSlots.BattleCharacterSlotModel._data */
 #define RR_OFF_SLOT_DESC                 0x18u  /* Models.Models.BattleCharacterSlots.BattleCharacterSlotModel.Description */
 #define RR_OFF_SLOT_ENTITY_ID            0x20u  /* Models.Data.BattleCharacterSlotData.EntityId */
-#define RR_OFF_SLOT_NICKNAME             0x30u  /* Models.Data.BattleCharacterSlotData.Nickname */
-#define RR_OFF_SLOT_USER_ID              0x40u  /* Models.Data.BattleCharacterSlotData.EOSProductUserId */
-#define RR_OFF_SEATS_DATA                0x10u  /* Models.Models.VehicleSeats.VehicleSeatsModel._data_1 */
+#define RR_OFF_SLOT_NICKNAME             0x0u  /* Models.Data.BattleCharacterSlotData.Nickname */
+#define RR_OFF_SLOT_USER_ID              0x38u  /* Models.Data.BattleCharacterSlotData.EOSProductUserId */
+#define RR_OFF_SEATS_DATA                0x10u  /* Models.Models.VehicleSeats.VehicleSeatsModel._data */
 #define RR_OFF_SEAT_OCCUPIED             0x20u  /* Models.Data.Vehicle.VehicleSeatData.Occupied */
 #define RR_OFF_SEAT_ENTITY_ID            0x28u  /* Models.Data.Vehicle.VehicleSeatData.EntityId */
 #define RR_OFF_CAR_ID                    0x10u  /* Models.Models.Car.CarModel.Id */
@@ -147,15 +144,12 @@
 #define RR_OFF_ROTIN_YAW                 0x10u  /* PlayerRotationInputModel._yaw */
 #define RR_OFF_ROTIN_PITCH               0x14u  /* PlayerRotationInputModel._pitch */
 #define RR_OFF_BATTLE_GLOBAL             0xB0u  /* Game.Battle.BattleEntitiesModel._globalModel */
-#define RR_OFF_GLOBAL_SENSITIVITY        0x58u  /* Game.Global.GlobalModel._sensitivityModel */
+#define RR_OFF_GLOBAL_SENSITIVITY        0x58u  /* Game.Global.GlobalModel.SensitivityModel */
 #define RR_OFF_SENS_HIP                  0x10u  /* SensitivityModel.PlayerPreferenceValue */
 #define RR_OFF_SENS_AIM                  0x14u  /* SensitivityModel.PlayerPreferenceAimValue */
 
 /* Additional WorldEntitiesModel dictionaries, all from the current dump. */
-#define RR_OFF_WEM_LOOT_NODES            0x500u /* current build (dump/script.json) */
-#define RR_OFF_WEM_STORAGES              0x560u /* current build (dump/script.json) */
-#define RR_OFF_WEM_PLOT_CONTAINERS       0x578u /* current build (dump/script.json) */
-#define RR_OFF_WEM_SAFE_DOORS            0x5C8u /* current build (dump/script.json) */
+#define RR_OFF_WEM_STORAGES              0x128u /* Models.Models.WorldEntities.WorldEntitiesModel._storages */
 #define RR_OFF_WEM_LOCATION_DOORS      0x210u
 #define RR_OFF_WEM_BUILDER_DOORS       0x218u
 #define RR_OFF_WEM_CRYPTO_WB           0x2D8u
