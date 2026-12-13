@@ -36,7 +36,7 @@ extern "C" {
     X(show_police, 1, 0, 1) \
     X(show_party, 1, 0, 1) \
     X(aa_target_party, 0, 0, 1) \
-    X(cham_on, 0, 0, 1) \
+    X(cham_on, 1, 0, 1) \
     X(dist_cop, 0, 0, 2000) \
     X(dist_robber, 0, 0, 2000) \
     X(dist_citizen, 0, 0, 2000) \
@@ -44,7 +44,7 @@ extern "C" {
     X(skel_distance, 35000, 0, 200000) \
     X(line_w, 1, 1, 4) \
     X(esp_font, 11, 8, 18) \
-    X(radar_on, 0, 0, 1) \
+    X(radar_on, 1, 0, 1) \
     X(radar_range, 150, 25, 500) \
     X(aa_on, 0, 0, 1) \
     X(aa_show_fov, 1, 0, 1) \
@@ -72,8 +72,8 @@ extern "C" {
     X(aa_bone, 0, 0, 9) \
     X(aa_los_on, 0, 0, 1) \
     X(aa_closest_first, 0, 0, 1) \
-    X(show_loot, 0, 0, 1) \
-    X(show_loot_nodes, 0, 0, 1) \
+    X(show_loot, 1, 0, 1) \
+    X(show_loot_nodes, 1, 0, 1) \
     X(loot_tier_none, 1, 0, 1) \
     X(loot_tier_common, 1, 0, 1) \
     X(loot_tier_uncommon, 1, 0, 1) \
@@ -81,7 +81,7 @@ extern "C" {
     X(loot_tier_epic, 1, 0, 1) \
     X(loot_tier_legendary, 1, 0, 1) \
     X(loot_tier_exotic, 1, 0, 1) \
-    X(vehicle_chams, 0, 0, 1) \
+    X(vehicle_chams, 1, 0, 1) \
     X(show_containers, 0, 0, 1) \
     X(show_doors, 0, 0, 1) \
     X(show_dropped_loot, 0, 0, 1) \
@@ -96,7 +96,7 @@ extern "C" {
      * are the two categories where an icon carries more than the name alone. */ \
     X(vehicle_label, 1, 0, 2) \
     X(vehicle_icons, 1, 0, 1) \
-    X(vehicle_shape, 1, 0, 2) \
+    X(vehicle_shape, 0, 0, 2) \
     X(vehicle_name, 0, 0, 1) \
     X(vehicle_distance, 1, 0, 1) \
     X(vehicle_name_mode, 0, 0, 2) \
@@ -161,9 +161,9 @@ extern "C" {
     /* Master switches. One off cancels the whole subsystem regardless of the
      * individual rows inside it. */ \
     X(master_player, 1, 0, 1) \
-    X(master_loot, 0, 0, 1) \
+    X(master_loot, 1, 0, 1) \
     X(master_world, 1, 0, 1) \
-    X(master_radar, 0, 0, 1) \
+    X(master_radar, 1, 0, 1) \
     X(master_look, 1, 0, 1) \
     X(master_aim, 0, 0, 1) \
     /* Fight mode: player ESP only, world and radar off. Toggled with F3. */ \
@@ -205,6 +205,7 @@ extern "C" {
     X(show_growtables, 0, 0, 1) \
     X(show_crypto, 0, 0, 1) \
     X(world_range, 35000, 500, 200000) \
+    X(loot_range, 15000, 500, 200000) \
     X(loot_min_value, 0, 0, 100000) \
     X(show_loot_value, 1, 0, 1) \
     X(show_player_list, 0, 0, 1) \

@@ -9483,11 +9483,10 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->crouch = snap[i].crouch;
         p->local = snap[i].local;
         p->hidden_in_object = snap[i].hidden_in_object;
-        /* A remote row with no PrivateModel and no nickname is a
-         * preallocated/template object, not a spawned character. These were
-         * the id-only "players who do not exist" cards. Local rows keep their
-         * empty nickname because the game does not replicate it to itself. */
-        if (!p->local && !PL(snap[i].priv) && !p->name[0]) continue;
+        /* Remote rows without PrivateModel/nickname are still real characters
+         * on this client: only the local side gets a PrivateModel, and the
+         * slot nickname often resolves late. Keep the row so boxes/skeletons
+         * work; the synthetic hide-slot ghosts are filtered separately. */
         if (!p->local) {
             if (local_clan[0] && strcmp(local_clan, snap[i].clan_tag) == 0)
                 p->relationships |= RR_REL_CLAN;

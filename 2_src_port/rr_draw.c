@@ -794,7 +794,9 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
             /* Per-role cap: police, robbers and civilians can be limited
              * independently without touching the global distance.
              */
-            int cap = p->is_loot || p->is_vehicle ? b->max_distance
+            int cap = p->is_loot ? ((p->is_loot >= 1 && p->is_loot <= 6)
+                                       ? b->loot_range : b->world_range)
+                    : p->is_vehicle ? b->max_distance
                     : role_distance_cap(p->role, b);
             if (cap > 0 && p->dist > (float)cap / 100.0f) continue;
         }

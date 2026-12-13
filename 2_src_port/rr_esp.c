@@ -2140,7 +2140,7 @@ static int render_digest_selftest(void) {
         { "head", SCENE_CROWD, "f8ca0b6d6a6b668f", 4156 },
         { "oof", SCENE_CROWD, "02e6cf120ebb0c63", 4340 },
         { "r4dar", SCENE_CROWD, "d0b12d838dc33e7b", 4770 },
-        { "loot", SCENE_WORLD, "9a1145b99d223c63", 3800 },
+        { "loot", SCENE_WORLD, "2d0cf1398b125683", 3860 },
         { "world", SCENE_WORLD, "5534af6ecc531a6d", 4160 },
         { "vehicles", SCENE_VEHICLES, "f0dfd933b3d5e2cb", 4270 },
     };

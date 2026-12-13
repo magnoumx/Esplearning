@@ -877,7 +877,8 @@ footer .keys{gap:8px}
           <article class="card">
             <h2>Ranges</h2>
             <div class="rows">
-              <label class="srow"><span class="top"><span>ESP range<small>One range for players, skeletons, names, weapons and cars</small></span><output></output></span><input type="range" min="0" max="2000" step="10" value="350" data-key="max_distance" data-scale="100" data-unit=" m"></label>
+              <label class="srow"><span class="top"><span>ESP range<small>Players, skeletons, names, weapons and cars</small></span><output></output></span><input type="range" min="0" max="2000" step="10" value="350" data-key="max_distance" data-scale="100" data-unit=" m"></label>
+              <label class="srow"><span class="top"><span>Loot range<small>Separate from the player range</small></span><output></output></span><input type="range" min="5" max="1000" step="5" value="150" data-key="loot_range" data-scale="100" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Line width</span><output></output></span><input type="range" min="1" max="4" step="1" value="1" data-key="line_w" data-unit=" px"></label>
               <label class="row"><span>8-way text outline<small>Full halo ring; off uses 2 diagonal passes</small></span><input type="checkbox" data-key="text_outline8" checked><i class="sw"></i></label>
               <label class="row"><span>No camera shake<small>Damps recoil jitter while firing</small></span><input type="checkbox" data-key="no_shake"><i class="sw"></i></label>
@@ -2377,6 +2378,22 @@ window.addEventListener("hashchange", () => {
 
 </script>
 
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  function tidy() {
+    document.querySelectorAll('h3.grp').forEach(function (h) {
+      var n = h.nextElementSibling, any = false;
+      while (n && !n.matches('h3.grp,h2')) {
+        if (n.offsetParent !== null && getComputedStyle(n).display !== 'none') { any = true; break; }
+        n = n.nextElementSibling;
+      }
+      if (!any) h.style.display = 'none';
+    });
+  }
+  tidy();
+  setTimeout(tidy, 100);
+});
+</script>
 <style id="nx-simple-visuals">
 /* Keep the useful switches; hide the fine-tuning that most sessions never
  * touch. The values still exist and remain loadable for power users. */
