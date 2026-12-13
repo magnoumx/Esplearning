@@ -158,3 +158,11 @@ RobRunPort.exe, and the 2026-12-13 build.
 - scene_test --proj-suite: RESULT OK; --motion-suite: RESULT OK.
 - 20-minute soak: overlay alive, native rig found, no new crash entry.
 - AIO --selftest: exit 0; embedded payload equals core.
+
+### N-010 - 2026-12-13 06:26 BSOD during --aimtest
+
+| Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|
+| P0 | Qn7Svc mapped driver | OPEN (reproduced once) | Event 1001: 0x50 PAGE_FAULT_IN_NONPAGED_AREA, address ffffd78735bae870, access 0x11; dump 121326-11015-01.dmp. aimtest.log 06:25 stops after "injecting in 5 s"; the overlay was already running and held the same mapped driver, while --aimtest opened a second client. KslD.sys in the dump is Microsoft Defender's KslD, not our test driver; Qn7Svc is absent from the module list because its headers are erased. | Do not run --aimtest with the overlay running. Add a single-client gate or serialize driver opens/IOCTLs; retest with the overlay closed. |
+
+The user-mode crash.log C0000005 entries are a separate overlay fault, not this bugcheck.
