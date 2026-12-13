@@ -6088,7 +6088,9 @@ static void cache_vehicles(void) {
             memcpy(&k, head, 8); memcpy(&id, head + id_off, 4);
             if (id != key || !class_named(k, want_class)) continue;
             uint64_t tr = rr_u64(obj + tr_off);
-            if (!PL(tr)) continue;
+            /* Some freshly spawned cars expose the model before the transform
+             * slot is linked. Keep the row; the marker path resolves position
+             * from the object transform as a fallback. */
             VEH_CACHE* v = &g_vehicles_stage[count];
             memset(v, 0, sizeof(*v));
             v->obj = obj; v->klass = k; v->tr = tr; v->id = id; v->kind = kind;
@@ -9634,7 +9636,13 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
             if (!p->hidden_in_object && want_fallback_bones && snap[i].skel) {
                 const int nb = build_bones(snap[i].skel, f[4], p->pos.x, p->pos.y, p->pos.z, p->bone);
                 p->nbones = (nb > 0 && nb <= RR_MAX_BONES) ? nb : 0;
-                if (p->nbones) memcpy(p->bone_group, g_skelcfg.group, sizeof(p->bone_group));
+                if (p->nbones) {
+                    memcpy(p->bone_group, g_skelcfg.group, sizeof(p->bone_group));
+                    /* The skeleton model is available before the native mesh
+                     * arrives. Mark it as mesh-sourced so the spine chain draws
+                     * on the first sample instead of waiting tens of seconds. */
+                    p->mesh_bones = 1;
+                }
             }
         }
         /* Retain the last rendered pose through a brief read gap. The skeleton
@@ -9732,6 +9740,19 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
                 ++out[i].occupants;
 
 #endif
+    /* The vehicle row can be published before its occupancy property is
+     * readable. Players already carry vehicle_id; count them here so an
+     * occupied car turns red on the same frame. */
+    for (int i = 0; i < written; ++i) {
+        if (!out[i].is_vehicle) continue;
+        int count = 0;
+        for (int j = 0; j < written; ++j) {
+            if (out[j].is_vehicle || out[j].is_loot) continue;
+            if (out[j].inveh && out[j].vehicle_id && out[j].vehicle_id == out[i].id) ++count;
+        }
+        if (count > 0) { out[i].occupants = count; out[i].occupants_known = 1; }
+    }
+
     if (loot_world == g_world) for (int i = 0; i < nl && written < max; ++i) {
         const LOOT_CACHE* loot = &lsnap[i];
         RR_PLAYER* p = &out[written++];
