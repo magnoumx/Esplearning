@@ -13,7 +13,7 @@
 
 static const char* const k_scene_names[SCENE_COUNT] = {
     "empty", "stand", "walk", "run", "jump", "crouch", "rotate", "crowd",
-    "vehicles", "world", "fov_sweep", "cam_move", "teleport", "pose_gap"
+    "vehicles", "world", "fov_sweep", "cam_move", "teleport", "pose_gap", "gallery"
 };
 
 const char* scene_name(SCENE_ID id) {
@@ -100,6 +100,9 @@ static void camera_look(RR_CAMERA* cam, RR_V3 from, RR_V3 at) {
 
 static void vehicle_init(RR_PLAYER* p, int i, float x, float z, const char* name, int kind) {
     player_init(p, i, x, 0.0f, z);
+    /* The camera sits at the origin looking down +Z; without this the card
+     * printed a stale/zero distance and the range filters had nothing to read. */
+    p->dist = sqrtf(x * x + z * z);
     p->is_vehicle = kind;
     p->vehicle_cham_valid = 1;
     p->vehicle_rendered = 1;
@@ -194,12 +197,12 @@ static int build_vehicles(uint32_t tick, RR_PLAYER* out, int max, RR_CAMERA* cam
     int n = 0;
     if (max < 1) return 0;
     float t = (float)tick * (1.0f / 60.0f);
-    vehicle_init(&out[n++], 0, -6.0f, 14.0f, "SEDAN", 1);
-    if (n < max) vehicle_init(&out[n++], 1, 0.0f, 18.0f, "PICKUP", 1);
-    if (n < max) vehicle_init(&out[n++], 2, 6.0f, 14.0f, "TRUCK", 1);
-    if (n < max) vehicle_init(&out[n++], 3, 0.0f, 24.0f, "HELICOPTER", 2);
+    vehicle_init(&out[n++], 0, -10.0f, 14.0f, "Longhorn Wild", 1);
+    if (n < max) vehicle_init(&out[n++], 1, 0.0f, 22.0f, "Buletti Soltempra", 1);
+    if (n < max) vehicle_init(&out[n++], 2, 10.0f, 14.0f, "Longhorn Titan", 1);
+    if (n < max) vehicle_init(&out[n++], 3, 6.0f, 30.0f, "Police Romanov R22", 2);
     if (n < max) {
-        vehicle_init(&out[n], 4, 0.0f, 40.0f, "BOAT", 1);
+        vehicle_init(&out[n], 4, -14.0f, 38.0f, "Fukurou Tensa", 1);
         out[n].vehicle_speed = 22.0f;
         ++n;
     }
@@ -239,6 +242,21 @@ int scene_build(const SCENE_INPUT* in, RR_PLAYER* out, int max, RR_CAMERA* cam) 
     case SCENE_CROWD:      return build_crowd(in->tick, out, max, cam);
     case SCENE_VEHICLES:   return build_vehicles(in->tick, out, max, cam);
     case SCENE_WORLD:      return build_world(in->tick, out, max, cam);
+    case SCENE_GALLERY: {
+        int n = build_vehicles(in->tick, out, max, cam);
+        struct { float x, z; int kind; const char* label; } loot[] = {
+            { -7.0f, 10.0f, 1, "Cash" },
+            { -3.5f, 10.0f, 1, "Medkit" },
+            {  0.0f, 10.0f, 1, "Armor" },
+            {  3.5f, 10.0f, 3, "Container" },
+            {  7.0f, 10.0f, 1, "Crypto" },
+            { -5.0f, 18.0f, 1, "Weapon" },
+        };
+        int lc = (int)(sizeof loot / sizeof loot[0]);
+        for (int i = 0; i < lc && n < max; ++i, ++n)
+            marker_init(&out[n], 100 + i, loot[i].x, loot[i].z, loot[i].kind, loot[i].label);
+        return n;
+    }
     case SCENE_FOV_SWEEP: {
         int n = build_single(SCENE_STAND, in->tick, out, max, cam);
         /* 40..120 degrees over 80 ticks, then back: a smooth sweep. */

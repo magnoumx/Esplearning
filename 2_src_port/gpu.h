@@ -9,6 +9,7 @@
 #define WDE_GPU_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <windows.h>
 
 #ifdef __cplusplus
@@ -48,13 +49,20 @@ int      gpu_capture(const char* path);   /* PNG of the current back buffer */  
 
 void gpu_pen(RGBA c, float width);
 void gpu_font(float px);     /* text size for the next r_text calls */
+/* Size + DWrite weight. 0 = regular, 1 = semibold (the old default), 2 = bold. */
+void gpu_font_ex(float px, int weight);
 void gpu_set_text_outline(int ways);   /* halo directions: 2, 4 or 8 */
+/* Device generation. A texture cache must drop its D2D bitmaps when this
+ * changes; cached images belong to the device that decoded them. */
+unsigned gpu_generation(void);
 
 /* Primitives (screen space, pixels). */
 void r_line(float x1, float y1, float x2, float y2);
 void r_line_c(float x1, float y1, float x2, float y2, RGBA c, float w);
 void r_rect(float x, float y, float w, float h, RGBA c, float stroke);
 void r_fill(float x, float y, float w, float h, RGBA c);
+void r_fill_round(float x, float y, float w, float h, float radius, RGBA c);
+void r_round_rect(float x, float y, float w, float h, float radius, RGBA c, float stroke);
 void r_ellipse(float cx, float cy, float rx, float ry, RGBA c, float stroke);
 void r_fill_ellipse(float cx, float cy, float rx, float ry, RGBA c);
 int  r_fill_triangles(const float* xy, int vertex_count, const unsigned short* indices, int triangle_count, RGBA color);
@@ -63,8 +71,15 @@ int  r_fill_triangles(const float* xy, int vertex_count, const unsigned short* i
  * returns NULL when the file is missing or the surface is not up yet, and the
  * caller falls back to the vector glyph. */
 void* r_image_load(const wchar_t* path);
+/* Decode a PNG held in memory. `data` need not outlive the call. */
+void* r_image_load_mem(const void* data, size_t len);
 void  r_image_size(void* img, float* w, float* h);
 void  r_image_draw(void* img, float x, float y, float w, float h, float alpha);
+/* Tint is optional: 0 keeps the sprite's original colours. When set, the RGB
+ * bytes multiply the sprite and `alpha` is the final opacity. */
+void  r_image_draw_ex(void* img, float x, float y, float w, float h, float alpha,
+                      RGBA tint, int filter);
+void  r_image_release(void* img);
 void gpu_mesh_flush(void);
 void r_polyline(const float* xy, int n, RGBA c, float w);
 

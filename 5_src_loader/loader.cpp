@@ -34,6 +34,11 @@
 
 #include "brand_resources.h"
 #include "rr_paths.h"
+extern "C" HMODULE nx_ntdll_module(void) {
+    static HMODULE ntdll;
+    if (!ntdll) ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll;
+}
 #include "rr_protect.h"
 #include "rr_protect.h"
 
@@ -1234,6 +1239,160 @@ static bool fetch_file(const wchar_t* url, const std::string& out_path, size_t* 
     return fetch_file_ex(url, utf8_to_wide(out_path), 100u * 1024u, true, "", "", nullptr, out_size);
 }
 
+/* ---- icon pack updater -------------------------------------------------
+ * The live sprites are served from the same pinned host as the licence and
+ * release checks. The pack is content-addressed: the manifest names the
+ * archive SHA-256, the loader verifies it, extracts into
+ * <home>\assets\icons\<sha>, then flips current.txt atomically. If anything
+ * fails the previous pack (or the embedded icons.enc) stays in use.
+ */
+static std::string read_text_file(const std::wstring& path, size_t cap = 1u << 20) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return std::string();
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= 0 || (size_t)size.QuadPart > cap) {
+        CloseHandle(h);
+        return std::string();
+    }
+    std::string out((size_t)size.QuadPart, '\0');
+    DWORD got = 0;
+    bool ok = ReadFile(h, &out[0], (DWORD)out.size(), &got, nullptr) && got == out.size();
+    CloseHandle(h);
+    return ok ? out : std::string();
+}
+
+static std::string asset_json_text(const std::string& body, const char* key) {
+    std::string needle = std::string("\"") + key + "\"";
+    size_t p = body.find(needle);
+    if (p == std::string::npos) return std::string();
+    p = body.find(':', p + needle.size());
+    if (p == std::string::npos) return std::string();
+    ++p;
+    while (p < body.size() && (body[p] == ' ' || body[p] == '\t' || body[p] == '\r' || body[p] == '\n')) ++p;
+    if (p >= body.size() || body[p] != '"') return std::string();
+    ++p;
+    size_t e = p;
+    while (e < body.size() && body[e] != '"') ++e;
+    return body.substr(p, e - p);
+}
+
+static long long asset_json_number(const std::string& body, const char* key) {
+    std::string needle = std::string("\"") + key + "\"";
+    size_t p = body.find(needle);
+    if (p == std::string::npos) return 0;
+    p = body.find(':', p + needle.size());
+    if (p == std::string::npos) return 0;
+    return _strtoi64(body.c_str() + p + 1, nullptr, 10);
+}
+
+static bool make_dir(const std::wstring& path) {
+    if (CreateDirectoryW(path.c_str(), nullptr)) return true;
+    return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+static int count_pngs(const std::wstring& dir) {
+    WIN32_FIND_DATAW fd;
+    std::wstring pattern = dir + L"\\*.png";
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int n = 0;
+    do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ++n; } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
+
+static bool sync_icons(void) {
+    char home[MAX_PATH];
+    if (!rr_home_dir(home, sizeof home)) return false;
+    std::wstring base = utf8_to_wide(home) + L"\\assets";
+    std::wstring icons = base + L"\\icons";
+    std::wstring staging = icons + L"\\staging";
+    if (!make_dir(base) || !make_dir(icons) || !make_dir(staging)) return false;
+
+    std::wstring current = icons + L"\\current.txt";
+    std::string current_body = read_text_file(current, 4096);
+    std::string current_sha;
+    {
+        size_t p = current_body.find("sha256=");
+        if (p != std::string::npos) {
+            p += 7;
+            size_t e = current_body.find_first_of("\r\n", p);
+            current_sha = current_body.substr(p, e == std::string::npos ? std::string::npos : e - p);
+        }
+    }
+
+    std::wstring manifest_path = base + L"\\icons.manifest.tmp";
+    std::string manifest_sha;
+    if (!fetch_file_ex(L"https://tickets.thenexus.cc/api/assets/icons/manifest",
+                       manifest_path, 16, false, "", "", &manifest_sha, nullptr)) {
+        /* Offline: an already installed pack is still usable. */
+        return !current_sha.empty() &&
+               count_pngs(icons + L"\\" + utf8_to_wide(current_sha)) > 100;
+    }
+    std::string body = read_text_file(manifest_path);
+    DeleteFileW(manifest_path.c_str());
+    std::string sha = asset_json_text(body, "sha256");
+    std::string zip_rel = asset_json_text(body, "zip");
+    long long want_size = asset_json_number(body, "size");
+    if (sha.empty() || zip_rel.empty()) return false;
+    std::wstring current_dir = icons + L"\\" + utf8_to_wide(sha);
+    if (sha == current_sha && count_pngs(current_dir) > 0) return true;
+
+    std::wstring url = L"https://tickets.thenexus.cc";
+    url += utf8_to_wide(zip_rel[0] == '/' ? zip_rel : "/" + zip_rel);
+    wchar_t zip_leaf[96];
+    swprintf_s(zip_leaf, L"\\%hs.zip", sha.c_str());
+    std::wstring zip_path = staging + zip_leaf;
+    std::string got_sha;
+    size_t got_size = 0;
+    if (!fetch_file_ex(url.c_str(), zip_path, 1024, false, "", "", &got_sha, &got_size) ||
+        got_sha != sha || (want_size > 0 && (long long)got_size != want_size)) {
+        DeleteFileW(zip_path.c_str());
+        return false;
+    }
+
+    std::wstring target = icons + L"\\" + utf8_to_wide(sha);
+    if (!make_dir(target)) { DeleteFileW(zip_path.c_str()); return false; }
+    wchar_t args[1024];
+    swprintf_s(args, L"-xf \"%ls\" -C \"%ls\"", zip_path.c_str(), target.c_str());
+    bool extracted = false;
+    HANDLE proc = nullptr;
+    if (spawn(L"C:\\Windows\\System32\\tar.exe", args, staging, &proc)) {
+        WaitForSingleObject(proc, 30000);
+        CloseHandle(proc);
+        extracted = GetFileAttributesW((target + L"\\icons.index").c_str()) != INVALID_FILE_ATTRIBUTES &&
+                    count_pngs(target) > 100;
+    }
+    DeleteFileW(zip_path.c_str());
+    if (!extracted) { RemoveDirectoryW(target.c_str()); return false; }
+
+    std::wstring next = current + L".tmp";
+    FILE* f = _wfopen(next.c_str(), L"w");
+    if (!f) return false;
+    fprintf(f, "schema=1\nsha256=%s\ndir=%ls\ncount=%d\n", sha.c_str(), target.c_str(), count_pngs(target));
+    fclose(f);
+    if (!MoveFileExW(next.c_str(), current.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return false;
+    /* Keep the current pack; older content-addressed folders are disposable. */
+    WIN32_FIND_DATAW fd;
+    std::wstring pattern = icons + L"\\*";
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..") ||
+                !wcscmp(fd.cFileName, L"staging") || !wcscmp(fd.cFileName, utf8_to_wide(sha).c_str()))
+                continue;
+            std::wstring old = icons + L"\\" + fd.cFileName;
+            /* Best-effort; a pack in use by an already-running overlay stays. */
+            RemoveDirectoryW(old.c_str());
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return true;
+}
+
 /* (Dead code removed 2026-12-07, AUD-22: download_base_url /
  * cache_dir_for_version / ensure_artifact had zero callers — the audit
  * flagged ensure_artifact as dead, and download_base_url carried the
@@ -1632,10 +1791,14 @@ int wmain(int argc, wchar_t** argv) {
         args += pidb;
     }
 
-    switch (install_icons(icons)) {
-    case 2: ok("game icons installed"); break;
-    case 0: warn("icon pack missing - vector glyphs only"); break;
-    default: break;   /* already installed: stay quiet */
+    if (sync_icons()) {
+        ok("game icons updated");
+    } else {
+        switch (install_icons(icons)) {
+        case 2: ok("game icons installed"); break;
+        case 0: warn("icon pack missing - vector glyphs only"); break;
+        default: break;   /* already installed: stay quiet */
+        }
     }
 
     wait_for_game();

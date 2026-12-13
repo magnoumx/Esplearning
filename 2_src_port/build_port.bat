@@ -74,6 +74,7 @@ cl %CFLAGS% /c render\rr_skin.c /Fo:rr_skin.obj || goto fail
 cl %CFLAGS% /c render\rr_radar.c /Fo:rr_radar.obj || goto fail
 cl %CFLAGS% /c render\rr_vehicles.c /Fo:rr_vehicles.obj || goto fail
 cl %CFLAGS% /c render\rr_loot.c /Fo:rr_loot.obj || goto fail
+cl %CFLAGS% /c render\rr_world_card.c /Fo:rr_world_card.obj || goto fail
 
 cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes.obj || goto fail
 
@@ -130,12 +131,12 @@ python ..\tools\pack_menu.py NxMenu.html menu.enc || goto fail
 python ..\tools\pack_menu.py login.html login.enc || goto fail
 rc /nologo /fo app.res app.rc || goto fail
 link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /NODEFAULTLIB:WindowsApp.lib /NODEFAULTLIB:WindowsApp_downlevel.lib /DEBUG /PDB:RobRunPort.pdb /OUT:RobRunPort.new.exe /MAP:RobRunPort.map ^
-  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj nx_user32.obj rr_gdrv.obj rr_ksld.obj rr_orelia.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj menu_message_signing.obj ^
+  rr_esp.obj config_table.obj rr_game.obj rr_mem.obj nx_user32.obj rr_gdrv.obj rr_ksld.obj rr_orelia.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_world_card.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj menu_message_signing.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
  rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj rr_stealth.obj ^
   gpu.obj menu_webview.obj app.res ^
   kernel32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib ws2_32.lib iphlpapi.lib psapi.lib ntdll.lib ^
-  d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib d3dcompiler.lib dbghelp.lib ^
+  d3d11.lib dxgi.lib d2d1.lib dxguid.lib dwrite.lib dcomp.lib windowscodecs.lib d3dcompiler.lib dbghelp.lib ^
   /LIBPATH:"%WV2%\lib\x64" WebView2Loader.dll.lib || goto fail
 
 if not exist WebView2Loader.dll copy /Y "%WV2%\lib\x64\WebView2Loader.dll" . >nul

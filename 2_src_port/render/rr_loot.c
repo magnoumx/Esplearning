@@ -1,5 +1,8 @@
 /* rr_loot.c - carryable and container markers.
- * Extracted from rr_draw.c.
+ *
+ * Loot uses the same card engine as vehicles: one sprite cell, one title, one
+ * optional distance and the shared accent rule. The old per-row backplate and
+ * category bar are gone; rarity still colours the icon and title.
  */
 #include "rr_icon_pack.h"
 #include <windows.h>
@@ -20,75 +23,100 @@
 #include "nexus_theme.h"
 #include "rr_render.h"
 #include "rr_render_internal.h"
+#include "rr_world_card.h"
 
 void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
-    float x, y;
+    if (!p || !cam) return;
+    float x = 0.0f, y = 0.0f;
     if (!game_w2s(cam, &p->pos, vw, vh, &x, &y)) return;
-    /* Rarity only escalates above Common; Common and Uncommon stay neutral so
-     * the rare items are the ones that pull the eye.
-     */
-    /* Carryables use the rarity ramp; classified props use their category
-     * colour so a container, a door and an ATM read differently at a glance.
-     */
-    RGBA color = (p->is_loot >= 20) ? style_world_kind(p->is_loot) : style_loot(p);
-    /* Priority 7: while firing, world labels are noise; keep the marker only. */
-    const int prio = br_get()->esp_priority;
-    const int minimal = (prio == 7) && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-    BR_Config* cfg = br_get();
-    /* The glyph follows its own switch, not the label cycle. It used to be
-     * suppressed whenever the cycle said "Name only", so turning on icons while
-     * keeping names changed nothing on screen.
-     */
-    int mode = cfg->loot_label;
-    int show_icon = cfg->loot_icons ? 1 : 0;
-    if (show_icon) {
-        /* Fixtures and carried items get their own glyph; a container should
-         * not read as a soldier's loot dot.
-         */
-        ICON_KIND gi = icon_loot(p->name, p->is_loot);
-        if (!icon_pack_draw(p->name, gi, x, y, 7.0f, color))
-            icon_draw(gi, x, y, 6.0f, color, 1.3f);
-    }
-    if (mode == 1 && show_icon) return;   /* icon only */
-    if (minimal) return;
-    if (mode == 1) mode = 0;              /* icon-only but icons off: show the name */
 
-    /* Label only what a player can act on: drop the "Node:" prefix and the
-     * rarity word once the colour already says it.
-     */
+    BR_Config* cfg = br_get();
+    if (!cfg) return;
+    RGBA color = (p->is_loot >= 20) ? style_world_kind(p->is_loot) : style_loot(p);
+    const int prio = cfg->esp_priority;
+    const int minimal = (prio == 7) && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+    int mode = cfg->loot_label;
+    int show_icon = cfg->loot_icons && mode != 0;
+    if (mode == 1 && !show_icon) mode = 0;
+    int show_text = mode != 1;
+    int show_dist = cfg->loot_distance && p->dist >= 1.0f;
+    if (!show_icon && !show_text) return;
+
+    ICON_KIND gi = icon_loot(p->name, p->is_loot);
+    void* image = NULL;
+    float iw = 0.0f, ih = 0.0f;
+    if (show_icon) {
+        image = icon_pack_image(p->name, gi, &iw, &ih);
+        if (!image) icon_pack_image("ui_LootMoney", gi, &iw, &ih);
+    }
+
+    if (mode == 1 || minimal) {
+        float h = (float)cfg->world_icon_size;
+        float w = image && ih > 0.0f ? h * (iw / ih) : h;
+        float alpha = (float)cfg->world_icon_opacity / 100.0f;
+        if (image) {
+            r_image_draw_ex(image, x - w * 0.5f, y - h * 0.5f, w, h, alpha,
+                            0, cfg->image_filter);
+        } else {
+            icon_draw(gi, x, y, h * 0.42f, color, 1.3f);
+        }
+        if (show_dist && !minimal) {
+            char val[24];
+            snprintf(val, sizeof val, "%.0f m", p->dist);
+            gpu_font_ex((float)cfg->world_label_size, cfg->world_label_weight);
+            float tw = r_text_width(val);
+            r_text(x - tw * 0.5f, y + h * 0.5f + 4.0f, val, style_slot(21), RT_OUTLINE);
+        }
+        return;
+    }
+
     const char* name = p->name[0] ? p->name : "Loot";
     if (!strncmp(name, "Node:", 5)) name += 5;
     else if (!strncmp(name, "Container:", 10)) name += 10;
     while (*name == ' ') ++name;
-    char cashbuf[24] = "";
-    if (cfg->show_buyer_cash && p->is_loot == 38) {
-        int cash = game_buyer_cash(game_world_addr(), p->id);
-        if (cash > 0) snprintf(cashbuf, sizeof cashbuf, "$%d  ", cash);
-    }
-    char label[RR_NAME_MAX + 32];
-    char val[16] = "";
-    if (cfg->show_loot_value && p->loot_value > 0)
-        snprintf(val, sizeof val, "  $%d", p->loot_value);
-    if (p->dist >= 1.0f) snprintf(label, sizeof label, "%s%.32s%s  %.0fm", cashbuf, name, val, p->dist);
-    else snprintf(label, sizeof label, "%s%.32s%s", cashbuf, name, val);
-    {
-        BR_Config* cfg2 = br_get();
-        gpu_font((float)(cfg2->esp_font > 0 ? cfg2->esp_font : 11));
-    }
-    float lw = r_text_width(label);
-    float th = r_text_height();
-    float lx3 = x;
-    float ly = label_place(x, y + (mode == 0 ? 5.0f : 7.0f), lw + 10.0f, th + 4.0f, &lx3);
-    r_fill(lx3 - 5.0f, ly - 2.0f, lw + 10.0f, th + 4.0f, RARGB(158, 8, 12, 16));
-    r_fill(lx3 - 5.0f, ly - 2.0f, 2.0f, th + 4.0f, color);
-    r_text(lx3, ly, label, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
-}
 
-/* Off-screen arrows. Contacts outside the view get a chevron pinned to a
- * screen edge, aimed along their true bearing, so a target behind the camera is
- * still findable. Only the nearest few are drawn: a full ring is noise.
- */
-/* Label de-confliction. Two contacts side by side otherwise print on top of each
- * other and neither can be read. Each placed label claims its rect; a later one
- * is pushed up in 15 px steps until it fits. Bounded and reset per frame.
- */
+    char title[RR_NAME_MAX + 40];
+    char cash[24] = "";
+    if (cfg->show_buyer_cash && p->is_loot == 38) {
+        int amount = game_buyer_cash(game_world_addr(), p->id);
+        if (amount > 0) snprintf(cash, sizeof cash, "$%d  ", amount);
+    }
+    if (cfg->show_loot_value && p->loot_value > 0)
+        snprintf(title, sizeof title, "%s%.32s  $%d", cash, name, p->loot_value);
+    else
+        snprintf(title, sizeof title, "%s%.32s", cash, name);
+
+    char value[24] = "";
+    if (show_dist) snprintf(value, sizeof value, "%.0f m", p->dist);
+
+    WORLD_CARD card;
+    world_card_from_config(&card, cfg, cfg->world_label_size, cfg->world_label_weight,
+                           cfg->world_label_size, cfg->world_label_weight);
+    card.image = image;
+    card.image_w = iw;
+    card.image_h = ih;
+    card.image_height = (float)cfg->world_icon_size;
+    card.image_opacity = (float)cfg->world_icon_opacity / 100.0f;
+    card.image_tint = 0;
+    card.vector_kind = show_icon ? gi : ICON_GENERIC;
+    card.vector_color = color;
+    card.title = title;
+    card.value = value[0] ? value : NULL;
+    card.title_color = style_contrast(color);
+    card.value_color = style_slot(21);
+    card.accent_color = color;
+    card.accent_fill = 1.0f;
+    float mw = 0.0f, mh = 0.0f;
+    world_card_measure(&card, &mw, &mh);
+    float cx = x, cy = y + 16.0f;
+    if (mw > 0.0f && mh > 0.0f) {
+        float left = x;
+        float top = label_place(x, cy - mh * 0.5f, mw, mh, &left);
+        cx = left + mw * 0.5f;
+        cy = top + mh * 0.5f;
+    }
+    float ox = x, oy = y, ow = 0.0f, oh = 0.0f;
+    world_card_draw(&card, cx, cy, &ox, &oy, &ow, &oh);
+    (void)ox; (void)oy; (void)ow; (void)oh;
+}

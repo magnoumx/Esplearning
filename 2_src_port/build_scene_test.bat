@@ -26,7 +26,7 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 ( echo VCVARS_FAIL & exit /b 1 )
 
 set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc /I."
-set "LIBS=d2d1.lib d3d11.lib dxgi.lib dcomp.lib dwrite.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib shell32.lib advapi32.lib"
+set "LIBS=d2d1.lib dxguid.lib d3d11.lib dxgi.lib dcomp.lib dwrite.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib shell32.lib advapi32.lib"
 
 echo [1/2] compile
 cl %CFLAGS% /c scene_test.c /Fo:scene_test.obj || goto fail
@@ -39,6 +39,7 @@ cl %CFLAGS% /c render\rr_skin.c /Fo:rr_skin_test.obj || goto fail
 cl %CFLAGS% /c render\rr_radar.c /Fo:rr_radar_test.obj || goto fail
 cl %CFLAGS% /c render\rr_vehicles.c /Fo:rr_vehicles_test.obj || goto fail
 cl %CFLAGS% /c render\rr_loot.c /Fo:rr_loot_test.obj || goto fail
+cl %CFLAGS% /c render\rr_world_card.c /Fo:rr_world_card_test.obj || goto fail
 
 cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes_test.obj || goto fail
 
@@ -60,7 +61,7 @@ cl %CFLAGS% /c config_table.c /Fo:config_table_test.obj || goto fail
 if errorlevel 1 goto fail
 
 echo [2/2] link
-cl %CFLAGS% scene_test.obj rr_scene_test.obj rr_replay_test.obj rr_frame_test.obj rr_render_test.obj rr_draw_test.obj rr_skin_test.obj rr_radar_test.obj rr_vehicles_test.obj rr_loot_test.obj rr_boxes_test.obj rr_plates_test.obj rr_oof_test.obj rr_test_config_test.obj config_table_test.obj ^
+cl %CFLAGS% scene_test.obj rr_scene_test.obj rr_replay_test.obj rr_frame_test.obj rr_render_test.obj rr_draw_test.obj rr_skin_test.obj rr_radar_test.obj rr_vehicles_test.obj rr_loot_test.obj rr_world_card_test.obj rr_boxes_test.obj rr_plates_test.obj rr_oof_test.obj rr_test_config_test.obj config_table_test.obj ^
    rr_icons_test.obj rr_icon_pack_test.obj rr_paths_test.obj rr_aim_test.obj rr_friends_test.obj ^
    gpu_test.obj rr_esp_stub.obj /Fe:scene_test.exe /link /SUBSYSTEM:CONSOLE %LIBS% || goto fail
 

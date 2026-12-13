@@ -95,3 +95,6 @@ int rr_auth_live(void) { return 1; }
 int game_vehicle_trunk_count(uint64_t world, int vehicle_id) { (void)world; (void)vehicle_id; return -1; }
 int game_buyer_cash(uint64_t world, int buyer_id) { (void)world; (void)buyer_id; return -1; }
 const RR_PLOT_INFO* rr_plot_current(void) { static RR_PLOT_INFO none; return &none; }
+
+
+void hklogf(const char* fmt, ...) { (void)fmt; }

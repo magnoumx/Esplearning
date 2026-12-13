@@ -1,0 +1,4 @@
+# fixture pack for --assets-test
+car	buletti_soltempra	car_buletti_soltempra_1.png	96	46	bulettisoltempra,carbulettisoltempra1	3813cc00e17a7e04bde33e392561a74d845302e1e9c86bfcb1e8627ecb59e002
+ui	ui_LootMoney	ui_LootMoney.png	62	62	uilootmoney	cfc0dcbf2f9f6d3334b3321b0152383971cec34150d1b9eb5d98733e2902ac2f
+ui	ui_Car	ui_Car.png	66	50	uicar	ae7e9c348b7b70d712b1944702e16592219fb36b0d70cf40e836244f96704837

@@ -10,6 +10,7 @@ static const char* nx_j(const char* a,const char* b){nx_buf[0]=0;strcat_s(nx_buf
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <d2d1_1.h>
+#include <d2d1effects.h>
 #include <wincodec.h>
 #include <d2d1helper.h>
 #include <dwrite_3.h>
@@ -19,6 +20,7 @@ static const char* nx_j(const char* a,const char* b){nx_buf[0]=0;strcat_s(nx_buf
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d2d1.lib")
+#pragma comment(lib, "dxguid.lib")
 #pragma comment(lib, "dwrite.lib")
 #pragma comment(lib, "dcomp.lib")
 #pragma comment(lib, "d3dcompiler.lib")
@@ -47,6 +49,11 @@ static IDWriteFactory5*         g_dwf;
 static IDWriteFontCollection1*  g_fontcoll;
 static IDWriteTextFormat*       g_fmt;          /* rebuilt when the size changes */
 static float                    g_fmt_px = 13.0f;
+static int                      g_fmt_weight = 1;
+static IWICImagingFactory*      g_wic;
+static ID2D1Effect*             g_tint_effect;
+static int                      g_tint_tried;
+static unsigned                 g_generation = 1;
 
 static ID2D1SolidColorBrush*    g_brush;
 static RGBA                     g_brush_col;
@@ -198,7 +205,13 @@ static void font_from_file(void) {
     file->Release();
 }
 
-static int make_format(float px) {
+static DWRITE_FONT_WEIGHT weight_of(int weight) {
+    if (weight >= 2) return DWRITE_FONT_WEIGHT_BOLD;
+    if (weight >= 1) return DWRITE_FONT_WEIGHT_SEMI_BOLD;
+    return DWRITE_FONT_WEIGHT_NORMAL;
+}
+
+static int make_format(float px, int weight) {
     if (g_fmt) { g_fmt->Release(); g_fmt = NULL; }
     /* A condensed grotesque reads cleanly at 10-12 px over bright scenery. The
      * bundled face is tried first, then system families from most to least
@@ -211,7 +224,7 @@ static int make_format(float px) {
     HRESULT hr = E_FAIL;
     for (size_t i = 0; i < sizeof(families) / sizeof(families[0]); ++i) {
         IDWriteFontCollection* coll = (i == 0 && g_fontcoll) ? g_fontcoll : NULL;
-        hr = g_dwf->CreateTextFormat(families[i], coll, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        hr = g_dwf->CreateTextFormat(families[i], coll, weight_of(weight),
                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                      px, L"en-us", &g_fmt);
         if (SUCCEEDED(hr) && g_fmt) break;
@@ -224,6 +237,7 @@ static int make_format(float px) {
     g_fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     g_fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     g_fmt_px = px;
+    g_fmt_weight = weight;
     return 1;
 }
 
@@ -292,12 +306,22 @@ static void dg_text(const wchar_t* s, int n) {
     for (int i = 0; i < n; ++i) dg_u32((uint32_t)s[i]);
 }
 
+void gpu_font_ex(float px, int weight) {
+    dg_begin(8); dg_f(px); dg_f((float)weight); dg_out("font", px, (float)weight, 0, 0, 0);
+    if (px < 6.0f) px = 6.0f;
+    if (px > 96.0f) px = 96.0f;
+    if (weight < 0) weight = 0;
+    if (weight > 2) weight = 2;
+    if (g_fmt && fabsf(px - g_fmt_px) < 0.5f && g_fmt_weight == weight) return;
+    make_format(px, weight);
+}
+
 void gpu_font(float px) {
     dg_begin(8); dg_f(px); dg_out("font", px, 0, 0, 0, 0);
     if (px < 6.0f) px = 6.0f;
     if (px > 96.0f) px = 96.0f;
-    if (g_fmt && fabsf(px - g_fmt_px) < 0.5f) return;
-    make_format(px);
+    if (g_fmt && fabsf(px - g_fmt_px) < 0.5f && g_fmt_weight == 1) return;
+    make_format(px, 1);
 }
 
 /* One switch for both text caches: they are measured as a unit. */
@@ -505,6 +529,33 @@ void r_fill(float x, float y, float w, float h, RGBA c) {
     if (b) g_d2dc->FillRectangle(D2D1::RectF(x, y, x + w, y + h), b);
 }
 
+void r_fill_round(float x, float y, float w, float h, float radius, RGBA c) {
+    dg_begin(11); dg_f4(x, y, w, h); dg_f(radius); dg_u32(c);
+    dg_out("fillr", x, y, w, h, c);
+    if (!g_d2dc || w <= 0.0f || h <= 0.0f) return;
+    float r = radius;
+    if (r < 0.0f) r = 0.0f;
+    if (r > w * 0.5f) r = w * 0.5f;
+    if (r > h * 0.5f) r = h * 0.5f;
+    ensure_batch();
+    ID2D1SolidColorBrush* b = brush_for(c);
+    if (b) g_d2dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r), b);
+}
+
+void r_round_rect(float x, float y, float w, float h, float radius, RGBA c, float stroke) {
+    dg_begin(12); dg_f4(x, y, w, h); dg_f(radius); dg_u32(c); dg_f(stroke);
+    dg_out("rectr", x, y, w, h, c);
+    if (!g_d2dc || w <= 0.0f || h <= 0.0f) return;
+    float r = radius;
+    if (r < 0.0f) r = 0.0f;
+    if (r > w * 0.5f) r = w * 0.5f;
+    if (r > h * 0.5f) r = h * 0.5f;
+    ensure_batch();
+    ID2D1SolidColorBrush* b = brush_for(c);
+    if (b) g_d2dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), r, r),
+                                        b, stroke < 1.0f ? 1.0f : stroke);
+}
+
 void r_ellipse(float cx, float cy, float rx, float ry, RGBA c, float stroke) {
     dg_begin(6); dg_f4(cx, cy, rx, ry); dg_u32(c); dg_f(stroke); dg_out("ell", cx, cy, rx, ry, c);
     if (!g_d2dc || rx <= 0.0f) return;
@@ -592,34 +643,50 @@ void gpu_mesh_flush(void) {
  * decode happens once per icon; the caller owns the pointer and frees it by
  * process exit (icons live for the whole run).
  */
-void* r_image_load(const wchar_t* path) {
-    if (!g_d2dc || !path || !*path) return NULL;
-    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    IWICImagingFactory* wic = NULL;
-    HRESULT hr0 = CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
-                                   IID_PPV_ARGS(&wic));
-    if (FAILED(hr0) || !wic) return NULL;
-    IWICBitmapDecoder* dec = NULL;
-    IWICBitmapFrameDecode* frame = NULL;
+static ID2D1Bitmap1* bitmap_from_source(IWICBitmapSource* src) {
+    if (!g_d2dc || !g_wic || !src) return NULL;
     IWICFormatConverter* conv = NULL;
     ID2D1Bitmap1* bmp = NULL;
-    HRESULT hra = wic->CreateDecoderFromFilename(path, NULL, GENERIC_READ,
-                                                  WICDecodeMetadataCacheOnLoad, &dec);
-    HRESULT hrb = (SUCCEEDED(hra) && dec) ? dec->GetFrame(0, &frame) : E_FAIL;
-    HRESULT hrc = (SUCCEEDED(hrb) && frame) ? wic->CreateFormatConverter(&conv) : E_FAIL;
-    HRESULT hrd = (SUCCEEDED(hrc) && conv)
-        ? conv->Initialize(frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
-                           NULL, 0.0, WICBitmapPaletteTypeCustom) : E_FAIL;
-    if (SUCCEEDED(hrd)) {
+    if (SUCCEEDED(g_wic->CreateFormatConverter(&conv)) && conv &&
+        SUCCEEDED(conv->Initialize(src, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
+                                   NULL, 0.0, WICBitmapPaletteTypeCustom))) {
         D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
             D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
         g_d2dc->CreateBitmapFromWicBitmap(conv, &bp, &bmp);
     }
     if (conv) conv->Release();
+    return bmp;
+}
+
+void* r_image_load(const wchar_t* path) {
+    if (!g_d2dc || !g_wic || !path || !*path) return NULL;
+    IWICBitmapDecoder* dec = NULL;
+    IWICBitmapFrameDecode* frame = NULL;
+    ID2D1Bitmap1* bmp = NULL;
+    if (SUCCEEDED(g_wic->CreateDecoderFromFilename(path, NULL, GENERIC_READ,
+                                                    WICDecodeMetadataCacheOnLoad, &dec)) &&
+        dec && SUCCEEDED(dec->GetFrame(0, &frame)) && frame)
+        bmp = bitmap_from_source(frame);
     if (frame) frame->Release();
     if (dec) dec->Release();
-    wic->Release();
+    return bmp;
+}
+
+void* r_image_load_mem(const void* data, size_t len) {
+    if (!g_d2dc || !g_wic || !data || !len || len > 0xFFFFFFFFu) return NULL;
+    IWICStream* stream = NULL;
+    IWICBitmapDecoder* dec = NULL;
+    IWICBitmapFrameDecode* frame = NULL;
+    ID2D1Bitmap1* bmp = NULL;
+    if (SUCCEEDED(g_wic->CreateStream(&stream)) && stream &&
+        SUCCEEDED(stream->InitializeFromMemory((BYTE*)data, (DWORD)len)) &&
+        SUCCEEDED(g_wic->CreateDecoderFromStream(stream, NULL, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        dec && SUCCEEDED(dec->GetFrame(0, &frame)) && frame)
+        bmp = bitmap_from_source(frame);
+    if (frame) frame->Release();
+    if (dec) dec->Release();
+    if (stream) stream->Release();
     return bmp;
 }
 
@@ -634,11 +701,52 @@ void r_image_size(void* img, float* w, float* h) {
 }
 
 void r_image_draw(void* img, float x, float y, float w, float h, float alpha) {
-    dg_begin(10); dg_f4(x, y, w, h); dg_u32((uint32_t)(alpha * 255.0f)); dg_out("image", x, y, w, h, 0);
+    r_image_draw_ex(img, x, y, w, h, alpha, 0, 0);
+}
+
+void r_image_draw_ex(void* img, float x, float y, float w, float h, float alpha,
+                     RGBA tint, int filter) {
+    dg_begin(10); dg_f4(x, y, w, h); dg_u32((uint32_t)(alpha * 255.0f)); dg_u32(tint);
+    dg_f((float)filter); dg_out("image", x, y, w, h, 0);
     if (!g_d2dc || !img || w <= 0.0f || h <= 0.0f || alpha <= 0.0f) return;
     ensure_batch();
-    g_d2dc->DrawBitmap((ID2D1Bitmap*)img, D2D1::RectF(x, y, x + w, y + h), alpha,
-                       D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, NULL);
+    ID2D1Bitmap* bmp = (ID2D1Bitmap*)img;
+    if (!tint) {
+        g_d2dc->DrawBitmap(bmp, D2D1::RectF(x, y, x + w, y + h), alpha,
+                           D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, NULL);
+        return;
+    }
+    if (!g_tint_effect && !g_tint_tried) {
+        g_tint_tried = 1;
+        g_d2dc->CreateEffect(CLSID_D2D1ColorMatrix, &g_tint_effect);
+    }
+    if (!g_tint_effect) {
+        g_d2dc->DrawBitmap(bmp, D2D1::RectF(x, y, x + w, y + h), alpha,
+                           D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, NULL);
+        return;
+    }
+    D2D1_SIZE_F sz = bmp->GetSize();
+    if (sz.width <= 0.0f || sz.height <= 0.0f) return;
+    float r = ((tint >> 16) & 0xFF) / 255.0f * alpha;
+    float g = ((tint >> 8) & 0xFF) / 255.0f * alpha;
+    float b = (tint & 0xFF) / 255.0f * alpha;
+    D2D1_MATRIX_5X4_F m = {};
+    m._11 = r; m._22 = g; m._33 = b; m._44 = alpha;
+    g_tint_effect->SetInput(0, bmp);
+    g_tint_effect->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, m);
+    D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
+    g_d2dc->GetTransform(&old);
+    g_d2dc->SetTransform(D2D1::Matrix3x2F::Scale(w / sz.width, h / sz.height) *
+                         D2D1::Matrix3x2F::Translation(x, y));
+    g_d2dc->DrawImage(g_tint_effect, D2D1::Point2F(0.0f, 0.0f), D2D1::RectF(0, 0, sz.width, sz.height),
+                      filter ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC
+                             : D2D1_INTERPOLATION_MODE_LINEAR,
+                      D2D1_COMPOSITE_MODE_SOURCE_OVER);
+    g_d2dc->SetTransform(old);
+}
+
+void r_image_release(void* img) {
+    if (img) ((ID2D1Bitmap*)img)->Release();
 }
 
 void r_polyline(const float* xy, int n, RGBA c, float w) {
@@ -830,10 +938,13 @@ static int create_swap(void) {
 
 int gpu_init(HWND hwnd, int w, int h) {
     g_hwnd = hwnd; g_w = w; g_h = h;
+    ++g_generation;
     /* WIC (PNG capture) needs COM on this thread; WebView2 does it in the
      * overlay, but the offline harness has no WebView2.
      */
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (!g_wic) CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                 IID_PPV_ARGS(&g_wic));
 
     D3D_FEATURE_LEVEL lv[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
                                D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
@@ -858,7 +969,7 @@ int gpu_init(HWND hwnd, int w, int h) {
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory5),
                                    (IUnknown**)&g_dwf))) return 0;
     font_from_file();
-    make_format(13.0f);
+    make_format(13.0f, 1);
 
     if (FAILED(DCompositionCreateDevice(dxdev, __uuidof(IDCompositionDevice), (void**)&g_dcomp)))
         return 0;
@@ -876,6 +987,7 @@ int gpu_init(HWND hwnd, int w, int h) {
 }
 
 int gpu_ready(void) { return g_ready; }
+unsigned gpu_generation(void) { return g_generation; }
 
 
 /* ---- PNG capture --------------------------------------------------------
@@ -944,6 +1056,10 @@ int gpu_capture(const char* path) {
 }
 
 void gpu_shutdown(void) {
+    ++g_generation;
+    if (g_tint_effect) { g_tint_effect->Release(); g_tint_effect = NULL; }
+    g_tint_tried = 0;
+    if (g_wic) { g_wic->Release(); g_wic = NULL; }
     if (g_frame_event) { CloseHandle(g_frame_event); g_frame_event = NULL; }
     InterlockedExchange(&g_frame_granted, 0);
     release_target();

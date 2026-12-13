@@ -37,6 +37,7 @@ typedef enum {
     SCENE_CAMERA_MOVE,  /* camera pans and dollies */
     SCENE_TELEPORT,     /* a player jumps 30 m in one tick */
     SCENE_POSE_GAP,     /* a player's pose goes stale for N ticks */
+    SCENE_GALLERY,      /* live asset preview: vehicles, loot, cards */
     SCENE_COUNT
 } SCENE_ID;
 

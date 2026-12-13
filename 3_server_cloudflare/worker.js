@@ -181,6 +181,27 @@ export default {
       return handleKeyValidation(request, clientIP, env);
     }
 
+    // ========== ICON PACK ==========
+    if (path === '/api/assets/icons/manifest') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return jsonResponse({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' });
+      }
+      return handleIconManifest(request, env);
+    }
+    if (path.startsWith('/api/assets/icons/pack/')) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return jsonResponse({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' });
+      }
+      return handleIconPack(request, env, path.slice('/api/assets/icons/pack/'.length));
+    }
+    if (path === '/api/admin/assets/icons') {
+      if (request.method !== 'POST') {
+        return jsonResponse({ error: 'Method not allowed' }, 405, { Allow: 'POST' });
+      }
+      return handleIconUpload(request, env, url);
+    }
+    // ========== END ICON PACK ==========
+
     // 404
     return new Response(JSON.stringify({ error: 'Not found', version: '1.2.0' }), {
       status: 404,
@@ -188,6 +209,85 @@ export default {
     });
   },
 };
+
+/* ---------- icon pack ----------
+ * Content-addressed assets. The manifest is small and mutable; each zip is
+ * stored under its SHA-256 and never rewritten, so the CDN can cache it for a
+ * year. AUTH_KV is the live helper binding; KEYS_KV is the updater fallback.
+ */
+function iconKv(env) {
+  return env.AUTH_KV || env.KEYS_KV || null;
+}
+
+async function handleIconManifest(request, env) {
+  const kv = iconKv(env);
+  if (!kv) return jsonResponse({ error: 'asset storage unavailable' }, 503);
+  const body = await kv.get('assets:icons:manifest');
+  if (!body) return jsonResponse({ error: 'icon pack not published' }, 404);
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
+async function handleIconPack(request, env, leaf) {
+  const kv = iconKv(env);
+  if (!kv) return jsonResponse({ error: 'asset storage unavailable' }, 503);
+  const name = String(leaf || '').replace(/[^a-f0-9.]/gi, '');
+  const match = /^([a-f0-9]{64})\.zip$/i.exec(name);
+  if (!match) return jsonResponse({ error: 'bad pack name' }, 400);
+  const sha = match[1].toLowerCase();
+  const body = await kv.get(`assets:icons:pack:${sha}`, { type: 'arrayBuffer' });
+  if (!body) return jsonResponse({ error: 'pack not found' }, 404);
+  const headers = {
+    'Content-Type': 'application/zip',
+    'Content-Length': String(body.byteLength),
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-File-SHA256': sha,
+    'X-Content-Type-Options': 'nosniff',
+    'ETag': `"${sha}"`,
+  };
+  return request.method === 'HEAD' ? new Response(null, { status: 200, headers })
+                                    : new Response(body, { status: 200, headers });
+}
+
+async function handleIconUpload(request, env, url) {
+  const expected = env.ADMIN_SECRET || ADMIN_SECRET;
+  const auth = request.headers.get('Authorization') || '';
+  if (!expected || auth !== `Bearer ${expected}`) {
+    return jsonResponse({ error: 'Unauthorized' }, 401);
+  }
+  const kv = iconKv(env);
+  if (!kv) return jsonResponse({ error: 'asset storage unavailable' }, 503);
+  const bytes = await request.arrayBuffer();
+  if (!bytes || bytes.byteLength < 1024) return jsonResponse({ error: 'invalid zip' }, 400);
+  if (bytes.byteLength > 24 * 1024 * 1024) return jsonResponse({ error: 'zip too large' }, 413);
+  const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  const version = String(url.searchParams.get('version') || '').replace(/[^0-9A-Za-z._-]/g, '') ||
+    new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+  const count = Number(url.searchParams.get('count') || 0) || 0;
+  const manifest = {
+    schema: 1,
+    product: 'robrun',
+    pack: 'robrun-icons',
+    version,
+    sha256: digest,
+    size: bytes.byteLength,
+    count,
+    min_loader: '1.5.0',
+    zip: `/api/assets/icons/pack/${digest}.zip`,
+    created: new Date().toISOString(),
+    sig: String(url.searchParams.get('sig') || ''),
+  };
+  await kv.put(`assets:icons:pack:${digest}`, bytes);
+  await kv.put('assets:icons:manifest', JSON.stringify(manifest));
+  return jsonResponse({ ok: true, ...manifest }, 200, { 'Cache-Control': 'no-store' });
+}
 
 /**
  * Handle /v1/loader/check - Return version metadata

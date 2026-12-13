@@ -76,6 +76,7 @@ void draw_vehicle_outline(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int 
                           RGBA color, float weight);
 void draw_vehicle_icon(float cx, float cy, int kind, RGBA color, float dist,
                        const char* name);
+void draw_vehicle_marker(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh);
 
 /* loot and off-screen arrows */
 void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh);
