@@ -52,7 +52,8 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
     }
 
     if (mode == 1 || minimal) {
-        float h = (float)cfg->world_icon_size;
+        float h = (float)cfg->world_icon_size / (1.0f + p->dist / 45.0f);
+        if (h < 8.0f) h = 8.0f;
         float w = image && ih > 0.0f ? h * (iw / ih) : h;
         float alpha = (float)cfg->world_icon_opacity / 100.0f;
         if (image) {
@@ -96,7 +97,8 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
     card.image = image;
     card.image_w = iw;
     card.image_h = ih;
-    card.image_height = (float)cfg->world_icon_size;
+    card.image_height = (float)cfg->world_icon_size / (1.0f + p->dist / 45.0f);
+    if (card.image_height < 8.0f) card.image_height = 8.0f;
     card.image_opacity = (float)cfg->world_icon_opacity / 100.0f;
     card.image_tint = 0;
     card.vector_kind = show_icon ? gi : ICON_GENERIC;

@@ -31,7 +31,7 @@ extern "C" {
     X(show_head, 1, 0, 1) \
     X(show_corpse_mark, 0, 0, 1) \
     X(show_knockout, 1, 0, 1) \
-    X(show_self, 1, 0, 1) \
+    X(show_self, 0, 0, 1) \
     X(show_clan, 1, 0, 1) \
     X(show_police, 1, 0, 1) \
     X(show_party, 1, 0, 1) \

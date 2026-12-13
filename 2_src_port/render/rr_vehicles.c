@@ -273,7 +273,7 @@ void draw_vehicle_marker(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int v
     if (show_dist) snprintf(value, sizeof value, "%.0f m", p->dist);
 
     float icon_h = (float)b->vehicle_icon_size / (1.0f + p->dist / (float)b->vehicle_icon_falloff);
-    if (icon_h < 24.0f) icon_h = 24.0f;
+    if (icon_h < 10.0f) icon_h = 10.0f;
     if (icon_h > (float)b->vehicle_icon_size) icon_h = (float)b->vehicle_icon_size;
 
     if (mode == 1) {
