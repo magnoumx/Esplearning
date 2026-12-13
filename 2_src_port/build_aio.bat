@@ -47,6 +47,21 @@ for %%F in ("..\1_run\kd2.exe" "..\1_run\kernel-mode.sys" "..\1_run\RobRunPort.e
         exit /b 1
     )
 )
+rem The loader must embed the overlay that was just built. A stale
+rem ..\1_run\RobRunPort.exe silently ships old discovery code and produces
+rem "0 players" with no build error, so make the mismatch fatal.
+if not exist RobRunPort.exe (
+    echo [ERROR] RobRunPort.exe missing - run build_port.bat first
+    pause
+    exit /b 1
+)
+fc /b RobRunPort.exe "..\1_run\RobRunPort.exe" >nul
+if errorlevel 1 (
+    echo [ERROR] ..\1_run\RobRunPort.exe is not the freshly built overlay
+    echo         run build_port.bat first; refusing to embed stale code
+    pause
+    exit /b 1
+)
 if not exist payload mkdir payload >nul 2>&1
 python ..\tools\pack_payload.py "..\1_run\kd2.exe" payload\kd2.enc || goto fail
 python ..\tools\pack_payload.py "..\1_run\kernel-mode.sys" payload\driver.enc || goto fail

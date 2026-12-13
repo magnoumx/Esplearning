@@ -9,8 +9,8 @@
 #ifndef ROBRUN_SDK_OFFSETS_H
 #define ROBRUN_SDK_OFFSETS_H
 
-#define RR_OFF_WEM_DROPPED_LOOT        0x4A0u /* current build */
-#define RR_OFF_WEM_VEHICLE_LOOT        0x4A8u /* current build */
+#define RR_OFF_WEM_DROPPED_LOOT        0x38u  /* WorldEntitiesModel._loots (private Dictionary) */
+#define RR_OFF_WEM_VEHICLE_LOOT        0x40u  /* WorldEntitiesModel._vehicleLoots */
 #define RR_OFF_WEM_HELICOPTERS           0x68u  /* Models.Models.WorldEntities.WorldEntitiesModel._helicopters */
 #define RR_OFF_WEM_HIDE_OBJECTS          0x1B0u  /* Models.Models.WorldEntities.WorldEntitiesModel._hideObjects */
 #define RR_OFF_CONTAINER_POS             0x28u  /* Models.Models.Container.ContainerModel.PositionModel */
@@ -149,18 +149,18 @@
 #define RR_OFF_SENS_AIM                  0x14u  /* SensitivityModel.PlayerPreferenceAimValue */
 
 /* Additional WorldEntitiesModel dictionaries, all from the current dump. */
-#define RR_OFF_WEM_STORAGES            0x560u /* current build */
-#define RR_OFF_WEM_LOCATION_DOORS      0x690u /* current build */
-#define RR_OFF_WEM_BUILDER_DOORS       0x218u /* current build */
-#define RR_OFF_WEM_CRYPTO_WB           0x758u /* current build */
-#define RR_OFF_WEM_CARGO_OPEN_WB       0x538u /* current build */
-#define RR_OFF_WEM_MONEY_WB            0x530u /* current build */
-#define RR_OFF_WEM_FIRST_AID           0x710u /* current build */
+#define RR_OFF_WEM_STORAGES            0x128u /* WorldEntitiesModel._storages */
+#define RR_OFF_WEM_LOCATION_DOORS      0x210u /* WorldEntitiesModel._locationDoors */
+#define RR_OFF_WEM_BUILDER_DOORS       0x218u /* WorldEntitiesModel._builderDoors */
+#define RR_OFF_WEM_CRYPTO_WB           0x2D8u /* WorldEntitiesModel._cryptoWorkbenchPublicModels */
+#define RR_OFF_WEM_CARGO_OPEN_WB       0xE0u  /* WorldEntitiesModel._cargoOpenWorkbenches */
+#define RR_OFF_WEM_MONEY_WB            0x158u /* WorldEntitiesModel._moneyWorkbenches */
+#define RR_OFF_WEM_FIRST_AID           0x290u /* WorldEntitiesModel._firstAidCabinetModels */
 #define RR_OFF_WEM_COP_EQUIP           0x2B0u
 #define RR_OFF_WEM_COP_REWARD          0x2B8u
-#define RR_OFF_WEM_CASH_NODES          0x6E8u /* current build */
-#define RR_OFF_WEM_PLOT_LOOTS          0x770u /* current build */
-#define RR_OFF_WEM_CARGOS              0x518u /* current build */
+#define RR_OFF_WEM_CASH_NODES          0x268u /* WorldEntitiesModel._cashLootNodes */
+#define RR_OFF_WEM_PLOT_LOOTS          0x2F0u /* WorldEntitiesModel._plotLoots */
+#define RR_OFF_WEM_CARGOS              0xC8u  /* WorldEntitiesModel._cargos */
 
 /* WorldEntitiesModel._containerInventories (dump 0x168). */
 #define RR_OFF_WEM_CONTAINER_INV        0x168u
@@ -168,6 +168,10 @@
 /* Vehicle/plot internals from the dump (CarModel + VehicleModel). */
 #define RR_OFF_CAR_ENGINE               0xF8u   /* CarModel.Engine */
 #define RR_OFF_CAR_CHAR_OWNER           0x30u   /* CarModel.CharacterOwner  */
+#define RR_OFF_VEHICLE_ID                0x10u   /* VehicleModel.Id          */
+#define RR_OFF_VEHICLE_TRANSFORM        0x28u   /* VehicleModel.Transform   */
+#define RR_OFF_VEHICLE_SEATS            0x30u   /* VehicleModel.Seats       */
+#define RR_OFF_VEHICLE_OWNER_ROLE       0x50u   /* VehicleModel.OwnerRole   */
 #define RR_OFF_VEHICLE_ENGINE           0x38u   /* VehicleModel.Engine      */
 #define RR_OFF_VEHICLE_CHAR_OWNER       0x40u   /* VehicleModel.CharacterOwner */
 #define RR_OFF_VEHICLE_TRUNK_OWNER      0x40u   /* VehicleTrunkModel.OwnerNickname */

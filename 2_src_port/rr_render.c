@@ -176,6 +176,22 @@ float label_place(float cx, float y, float w, float h, float* out_x) {
  */
 #include "nexus_theme.h"
 
+/* Any label colour that is too dark to read on ground/sky gets lifted to a
+ * light tone. A saved profile can set a slot to near-black; text drawn in it
+ * was invisible against roads, asphalt and shadow, which read as "ESP is not
+ * drawing" even though the label was there. Shapes keep their exact colour;
+ * only text goes through this. */
+RGBA style_contrast(RGBA c) {
+    unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
+    unsigned lum = (r * 30u + g * 59u + b * 11u) / 100u;
+    if (lum >= 120u) return c;
+    unsigned k = 210u - lum;
+    r = r + k > 255u ? 255u : r + k;
+    g = g + k > 255u ? 255u : g + k;
+    b = b + k > 255u ? 255u : b + k;
+    return RARGB(255u, r, g, b);
+}
+
 RGBA style_slot(int i) {
     BR_Config* b = br_get();
     if (!b || i < 0 || i >= BR_COLOR_COUNT) return NX_RGB(NX_TEXT);
@@ -187,12 +203,24 @@ RGBA style_slot(int i) {
  * neutral contact, red for a hostile role, blue for police, mute for the rest.
  * Slot colours still win where the user picked one explicitly.
  */
+/* Role strings from the game are upper-case ("CIVILIAN", "POLICE",
+ * "ROBBER"). The old strstr checks were case-sensitive, so every role fell
+ * through, style_player() returned 0, and boxes/skeletons were drawn with a
+ * zero alpha colour (invisible/black) while the colour pickers looked broken. */
+static int role_has(const char* role, const char* fragment) {
+    if (!role || !fragment) return 0;
+    size_t n = strlen(fragment);
+    for (const char* p = role; *p; ++p)
+        if (_strnicmp(p, fragment, n) == 0) return 1;
+    return 0;
+}
+
 RGBA style_role(const char* role) {
     if (!role) return 0;
-    if (strstr(role, "cop")) return style_slot(2);
-    if (strstr(role, "robber")) return style_slot(1);
-    if (strstr(role, "hubber") || strstr(role, "civilian")) return style_slot(3);
-    if (strstr(role, "citizen")) return style_slot(3);
+    if (role_has(role, "cop") || role_has(role, "police")) return style_slot(2);
+    if (role_has(role, "robber")) return style_slot(1);
+    if (role_has(role, "hubber") || role_has(role, "civilian")) return style_slot(3);
+    if (role_has(role, "citizen")) return style_slot(3);
     return 0;
 }
 
@@ -202,7 +230,10 @@ RGBA style_player(const RR_PLAYER* p) {
     if (p->relationships & RR_REL_POLICE) return style_slot(2);
     if (p->dead) return style_slot(5);
     if (p->local) return style_slot(4);
-    return style_role(p->role);
+    {
+        RGBA c = style_role(p->role);
+        return c ? c : style_slot(0);
+    }
 }
 
 RGBA style_loot(const RR_PLAYER* p) {

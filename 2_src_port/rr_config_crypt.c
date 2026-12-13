@@ -393,33 +393,36 @@ int config_encrypt_to_file(const char* json, const char* filename) {
         memset(key, 0, 32);
         return 0;
     }
-    FILE* f = NULL;
-    if (fopen_s(&f, tmp_path, "wb") != 0) {
+    /* Win32 I/O: the CRT fwrite path faults on this build (same fault class
+     * as fread), so write the envelope through WriteFile and close cleanly. */
+    HANDLE hf = CreateFileA(tmp_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) {
         set_error("Failed to open file for writing");
         memset(key, 0, 32);
         return 0;
     }
-    
+    DWORD wrote = 0;
     int success = 1;
-    
-    if (fwrite(&(uint8_t){CONFIG_VERSION}, 1, 1, f) != 1) {
+    const uint8_t ver = CONFIG_VERSION;
+    if (!WriteFile(hf, &ver, 1, &wrote, NULL) || wrote != 1) {
         set_error("Failed to write version");
         success = 0;
-    } else if (fwrite(iv, 1, 16, f) != 16) {
+    } else if (!WriteFile(hf, iv, 16, &wrote, NULL) || wrote != 16) {
         set_error("Failed to write IV");
         success = 0;
-    } else if (fwrite(ciphertext, 1, json_len, f) != json_len) {
+    } else if (!WriteFile(hf, ciphertext, (DWORD)json_len, &wrote, NULL) ||
+               wrote != (DWORD)json_len) {
         set_error("Failed to write ciphertext");
         success = 0;
-    } else if (fwrite(mac, 1, 16, f) != 16) {
+    } else if (!WriteFile(hf, mac, 16, &wrote, NULL) || wrote != 16) {
         set_error("Failed to write MAC");
         success = 0;
-    } else if (fwrite(&crc, 1, 4, f) != 4) {
+    } else if (!WriteFile(hf, &crc, 4, &wrote, NULL) || wrote != 4) {
         set_error("Failed to write CRC");
         success = 0;
     }
-    
-    fclose(f);
+    CloseHandle(hf);
     memset(key, 0, 32);
     
     if (!success) {
@@ -441,62 +444,51 @@ int config_decrypt_from_file(const char* filename, char* out, size_t max_len) {
         return 0;
     }
     
-    FILE* f = NULL;
-    if (fopen_s(&f, filename, "rb") != 0) {
+    /* Use Win32 I/O, not CRT fread. The CRT fread path faults on this build
+     * (crash.log C0000005 rva=0x858F1) and killed the overlay after init. */
+    HANDLE hf = CreateFileA(filename, GENERIC_READ,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) {
         set_error("File not found");
         return 0;
     }
-    
-    uint8_t version;
+    LARGE_INTEGER fsz;
+    if (!GetFileSizeEx(hf, &fsz) || fsz.QuadPart < 37 || fsz.QuadPart > 65536) {
+        set_error("Invalid config size");
+        CloseHandle(hf);
+        return 0;
+    }
+    uint8_t* fb = (uint8_t*)malloc((size_t)fsz.QuadPart);
+    if (!fb) {
+        set_error("Out of memory");
+        CloseHandle(hf);
+        return 0;
+    }
+    DWORD got = 0;
+    BOOL read_ok = ReadFile(hf, fb, (DWORD)fsz.QuadPart, &got, NULL);
+    CloseHandle(hf);
+    if (!read_ok || got != (DWORD)fsz.QuadPart) {
+        free(fb);
+        set_error("Failed to read config");
+        return 0;
+    }
+
+    uint8_t version = fb[0];
     uint8_t iv[16];
     uint8_t mac[16];
-    uint32_t stored_crc;
-    
-    if (fread(&version, 1, 1, f) != 1 || version != CONFIG_VERSION) {
-        set_error("Invalid file format version");
-        fclose(f);
+    uint32_t stored_crc = 0;
+    memcpy(iv, fb + 1, 16);
+
+    size_t clen = (size_t)got - 1 - 16 - 16 - 4;
+    if (version != CONFIG_VERSION || clen > max_len) {
+        free(fb);
+        set_error(version != CONFIG_VERSION ? "Invalid file format version" : "Ciphertext too large");
         return 0;
     }
-    
-    if (fread(iv, 1, 16, f) != 16) {
-        set_error("Failed to read IV");
-        fclose(f);
-        return 0;
-    }
-    
-    /* Read ciphertext (remaining file - IV - MAC - CRC) */
-    fseek(f, -20, SEEK_END);  /* MAC (16) + CRC (4) */
-    long pos = ftell(f);
-    fseek(f, 1 + 16, SEEK_SET);  /* Back to after IV */
-    
-    uint8_t ciphertext[65536];
-    size_t clen = (size_t)pos - (1 + 16);
-    
-    if (clen > max_len || clen > sizeof(ciphertext)) {
-        set_error("Ciphertext too large");
-        fclose(f);
-        return 0;
-    }
-    
-    if (fread(ciphertext, 1, clen, f) != clen) {
-        set_error("Failed to read ciphertext");
-        fclose(f);
-        return 0;
-    }
-    
-    if (fread(mac, 1, 16, f) != 16) {
-        set_error("Failed to read MAC");
-        fclose(f);
-        return 0;
-    }
-    
-    if (fread(&stored_crc, 1, 4, f) != 4) {
-        set_error("Failed to read CRC");
-        fclose(f);
-        return 0;
-    }
-    
-    fclose(f);
+    const uint8_t* ciphertext = fb + 1 + 16;
+    memcpy(mac, ciphertext + clen, 16);
+    memcpy(&stored_crc, ciphertext + clen + 16, 4);
     
     /* Decrypt */
     uint8_t key[32];
@@ -519,5 +511,6 @@ int config_decrypt_from_file(const char* filename, char* out, size_t max_len) {
     }
     
     memset(key, 0, 32);
+    free(fb);
     return (int)clen;
 }

@@ -15,6 +15,7 @@
 #include "nexus_theme.h"
 #include "rr_render.h"
 #include "rr_icons.h"
+#include "rr_icon_pack.h"
 #include "render/rr_render_internal.h"
 
 /* Small integer formatter used for the #id fallback. */
@@ -125,8 +126,15 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             /* Glyph mode replaces the weapon name. The category comes from
              * the replicated WeaponDescription name, so a rifle reads as a
              * rifle instead of a text slab over the head. */
-            float wx = fx, wy = label_place(fx, by - 15.0f, 18.0f, 14.0f, &wx);
-            icon_draw(icon_weapon(p->weapon), wx, wy + 6.0f, 8.0f, style_slot(7), 1.15f);
+            float wx = fx, wy = label_place(fx, by - 15.0f, 26.0f, 20.0f, &wx);
+            /* 13 px: an 8 px glyph was unreadable at range. If the atlas has
+             * no entry for this description and the name resolves to no known
+             * family, draw the generic weapon silhouette so every equipped
+             * character still shows an icon. */
+            ICON_KIND wk = icon_weapon(p->weapon);
+            RGBA wcol = style_contrast(style_slot(7));
+            if (!icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + 4.0f, 13.0f, wcol))
+                icon_draw(wk == ICON_GENERIC ? ICON_WEAPON : wk, wx, wy + 4.0f, 13.0f, wcol, 1.15f);
         } else {
             char wbuf[24] = "";
             if (p->weapon[0]) {
@@ -140,7 +148,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             float ww = r_text_width(wbuf);
             float wx = fx;
             float wy = label_place(fx, by - 15.0f, ww, 11.0f, &wx);
-            r_text(wx, wy, wbuf, style_slot(7), RT_CENTER | RT_OUTLINE);
+            r_text(wx, wy, wbuf, style_contrast(style_slot(7)), RT_CENTER | RT_OUTLINE);
         }
     }
     if (b->show_distance && p->dist >= 1.0f) {
@@ -151,7 +159,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
         float dw = r_text_width(dbuf);
         float dx2 = fx;
         float dy2 = label_place(fx, by + bh + 3.0f, dw, 13.0f, &dx2);
-        r_text(dx2, dy2, dbuf, style_slot(8), RT_CENTER | RT_OUTLINE);
+        r_text(dx2, dy2, dbuf, style_contrast(style_slot(8)), RT_CENTER | RT_OUTLINE);
     }
     if (p->hidden_in_object) {
         gpu_font(11.0f);

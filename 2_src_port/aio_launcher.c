@@ -47,7 +47,13 @@
 
 #define PAYLOAD_DIR_NAME L"payload"
 #define GAME_EXE_NAME    L"ROB RUN.exe"
-#define OVERLAY_EXE      L"overlay_core.exe"
+/* The overlay image is extracted under a per-build name. An overlay copied to
+ * %TEMP% and started from disk keeps the *payload* copy open (the image file is
+ * mapped), so a fixed name made every later build fail to refresh it:
+ * "overlay_core.exe is in use". A unique name per build cannot collide, and the
+ * stale file simply stops being referenced. */
+#define OVERLAY_EXE      g_overlay_name
+static wchar_t g_overlay_name[64];
 #define MAPPER_EXE       L"kd2.exe"
 #define DRIVER_IMAGE     L"kernel-mode.sys"
 #define WV2_LOADER       L"WebView2Loader.dll"
@@ -634,6 +640,52 @@ static void temp_dir(wchar_t* out, size_t cap) {
         return;
     }
     if (n > 0 && out[n - 1] == L'\\') out[n - 1] = 0;
+}
+
+/* A previous launch can leave several masqueraded copies in %TEMP%. A copy
+ * whose name is picked again makes CopyFileW fail with a sharing violation,
+ * which was the live "overlay had exited / no game data" loop. Terminate only
+ * processes whose image is inside %TEMP% and whose leaf name is one of our
+ * masquerade names. */
+static int kill_temp_masquerades(void) {
+    wchar_t tmp[MAX_PATH * 2], prefix[MAX_PATH * 2 + 2];
+    temp_dir(tmp, _countof(tmp));
+    _snwprintf_s(prefix, _countof(prefix), _TRUNCATE, L"%s\\", tmp);
+    size_t plen = wcslen(prefix);
+    int killed = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (pe.th32ProcessID == GetCurrentProcessId() ||
+            pe.th32ProcessID == parent_pid()) continue;
+        HANDLE p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                               FALSE, pe.th32ProcessID);
+        if (!p) continue;
+        wchar_t image[MAX_PATH * 2];
+        DWORD cap = _countof(image);
+        if (QueryFullProcessImageNameW(p, 0, image, &cap) &&
+            _wcsnicmp(image, prefix, plen) == 0) {
+            const wchar_t* leaf = wcsrchr(image, L'\\');
+            leaf = leaf ? leaf + 1 : image;
+            wchar_t base[64];
+            wcsncpy_s(base, _countof(base), leaf, _TRUNCATE);
+            wchar_t* dot = wcsrchr(base, L'.');
+            if (dot) *dot = 0;
+            for (size_t i = 0; i < _countof(kMasqNames); ++i) {
+                if (_wcsicmp(base, kMasqNames[i]) == 0) {
+                    if (TerminateProcess(p, 0)) ++killed;
+                    WaitForSingleObject(p, 2000);
+                    break;
+                }
+            }
+        }
+        CloseHandle(p);
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return killed;
 }
 
 /* Copy this launcher to %TEMP% under a random name and start it there, so
@@ -1375,6 +1427,19 @@ static void read_overlay_status(DWORD since, OVERLAY_STATE* out) {
     const wchar_t* base = g_overlay_dir[0] ? g_overlay_dir : g_workdir;
     path_join(base, L"status.log", path, _countof(path));
     FILE* f = _wfopen(path, L"r, ccs=UTF-8");
+    if (!f) {
+        /* The overlay writes its telemetry to %LOCALAPPDATA%\Nexus\logs,
+         * while the masqueraded copy runs from %TEMP%. The loader used to
+         * look only beside the copy and therefore declared "no game data"
+         * while status.log already showed n=19. */
+        wchar_t lad[MAX_PATH * 2];
+        DWORD ln = GetEnvironmentVariableW(L"LOCALAPPDATA", lad, _countof(lad));
+        if (ln && ln < _countof(lad)) {
+            _snwprintf_s(path, _countof(path), _TRUNCATE,
+                         L"%s\\Nexus\\logs\\status.log", lad);
+            f = _wfopen(path, L"r, ccs=UTF-8");
+        }
+    }
     if (!f) return;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return; }
     long size = ftell(f);
@@ -1471,6 +1536,7 @@ static DWORD overlay_running_pid(const wchar_t* track) {
 }
 
 static int launch_overlay(OVERLAY* ov) {
+    kill_temp_masquerades();
     /* A restart must produce one clean instance: close any overlay left from a
      * previous run instead of adopting it (the single-instance mutex would
      * otherwise make the new process exit with code 0 in milliseconds). */
@@ -1852,6 +1918,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
         unsigned seed = (unsigned)GetTickCount() ^ (unsigned)GetCurrentProcessId();
         Sleep(200 + (seed % 2800));
     }
+    if (!g_overlay_name[0])
+        _snwprintf_s(g_overlay_name, _countof(g_overlay_name), _TRUNCATE,
+                     L"overlay_%08X.exe",
+                     (unsigned)(GetTickCount() ^ (DWORD)GetCurrentProcessId()));
     int ok = extract_resource(AIO_RCDATA_KD2, MAPPER_EXE) &&
              extract_resource(AIO_RCDATA_DRIVER, DRIVER_IMAGE) &&
              extract_resource(AIO_RCDATA_OVERLAY, OVERLAY_EXE) &&
@@ -1920,18 +1990,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
             }
         }
     }
-    wait_for_game();
-    DWORD window_pid = wait_for_menu();
-
     if (dry_run) {
+        wait_for_game();
+        wait_for_menu();
         log_add(L"DRY RUN OK");
         ui_status(L"Dry run finished: detection and menu timing verified.");
         Sleep(500);
         return 0;
     }
 
-    g_expected_pid = window_pid;
-    supervise_overlay(window_pid);
+    /* Start the overlay before the game (the order that survives EAC). The
+     * overlay's reader waits for the process and attaches when it appears;
+     * supervise_overlay holds it while the game is absent instead of reporting
+     * a failed attach. Only after the overlay is attached do we block on game
+     * detection and the menu window, so the loader reports the real state. */
+    g_expected_pid = 0;
+    supervise_overlay(0);
+    DWORD game_pid = wait_for_game();
+    DWORD window_pid = wait_for_menu();
+    g_expected_pid = window_pid ? window_pid : game_pid;
     log_add(L"done");
     return 0;
 }

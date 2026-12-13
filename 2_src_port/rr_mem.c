@@ -375,7 +375,32 @@ long rr_drv_get_context(uint32_t thread_id, RR_THREAD_CTX* out) {
 }
 
 int rr_query_region(uint64_t addr, RR_REGION* out) {
-    if (!g_dev || !g_pdioc || !out) return 0;
+    if (!out) return 0;
+    /* The mapped Qn7Svc image does not implement the VAD query IOCTL
+     * (MKCTL 0x8A6), which left the region list empty (status reg=0) and hid
+     * the BattleEntitiesUpdater view chain. VirtualQueryEx gives the same
+     * committed ranges through a query-only handle. */
+    {
+        static HANDLE qh;
+        static DWORD qpid;
+        if (qpid != g_rr_pid) {
+            if (qh) { CloseHandle(qh); qh = NULL; }
+            qpid = g_rr_pid;
+            if (qpid) qh = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, qpid);
+        }
+        if (qh) {
+            MEMORY_BASIC_INFORMATION mbi;
+            if (VirtualQueryEx(qh, (LPCVOID)(uintptr_t)addr, &mbi, sizeof mbi)) {
+                out->state = (uint32_t)mbi.State;
+                out->protect = mbi.Protect;
+                out->type = mbi.Type;
+                out->base = (uint64_t)(uintptr_t)mbi.BaseAddress;
+                out->size = (uint64_t)mbi.RegionSize;
+                return 1;
+            }
+        }
+    }
+    if (!g_dev || !g_pdioc) return 0;
     DRVCMD c;
     c.key = g_drvkey;
     c.size = 0;

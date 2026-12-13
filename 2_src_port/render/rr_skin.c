@@ -282,10 +282,38 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                 r_fill_ellipse(hxx, hyy - r * 0.5f, r, r, col);
             }
         }
-        /* No rig means no skeleton. The old two-segment torso fallback drew a
-         * plus over every unrigged character, which reads as a broken pose
-         * rather than a body. Box, name and bars already describe the entity;
-         * the skeleton appears once the joint palette maps. */
+        /* Box-derived fallback: when the native rig is not available (remote
+         * SkeletonModel empty on this build), draw an estimated head/spine/limb
+         * skeleton inside the projected box. It is deliberately a light
+         * estimate, not a fake joint palette; it keeps the layer useful while
+         * the native updater is unresolved. */
+        else {
+            float cx = bx + bw * 0.5f;
+            float head_y = by + bh * 0.10f;
+            float neck_y = by + bh * 0.20f;
+            float hip_y = by + bh * 0.58f;
+            float knee_y = by + bh * 0.78f;
+            float foot_y = by + bh * 0.98f;
+            float shoulder = bw * 0.28f;
+            float hip_w = bw * 0.18f;
+            gpu_pen(col, pen);
+            r_line(cx, neck_y, cx, hip_y);
+            r_line(cx, neck_y, cx - shoulder, neck_y + bh * 0.10f);
+            r_line(cx, neck_y, cx + shoulder, neck_y + bh * 0.10f);
+            r_line(cx - shoulder, neck_y + bh * 0.10f, cx - shoulder * 1.25f, hip_y);
+            r_line(cx + shoulder, neck_y + bh * 0.10f, cx + shoulder * 1.25f, hip_y);
+            r_line(cx, hip_y, cx - hip_w, knee_y);
+            r_line(cx, hip_y, cx + hip_w, knee_y);
+            r_line(cx - hip_w, knee_y, cx - hip_w, foot_y);
+            r_line(cx + hip_w, knee_y, cx + hip_w, foot_y);
+            r_fill_ellipse(cx, head_y, 4.0f, 4.0f, col);
+            if (b->skel_joints) {
+                r_fill_ellipse(cx, neck_y, 2.5f, 2.5f, col);
+                r_fill_ellipse(cx, hip_y, 2.5f, 2.5f, col);
+                r_fill_ellipse(cx - hip_w, knee_y, 2.5f, 2.5f, col);
+                r_fill_ellipse(cx + hip_w, knee_y, 2.5f, 2.5f, col);
+            }
+        }
     }
 }
 

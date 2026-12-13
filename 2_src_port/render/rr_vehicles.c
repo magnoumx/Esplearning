@@ -153,7 +153,9 @@ void draw_vehicle_icon(float cx, float cy, int kind, RGBA color, float dist,
     /* The silhouette comes from the model name, not the coarse is_vehicle
      * class: a helicopter used to be "kind 2" and everything else a car.
      */
-    ICON_KIND k = (kind == 2) ? ICON_HELI : icon_vehicle(name);
+    ICON_KIND k = (kind == 2) ? ICON_HELI
+                : (kind == 3) ? icon_vehicle(name && name[0] ? name : "van")
+                              : icon_vehicle(name);
     /* Game sprite when the pack has this model, vector hull otherwise. */
     if (icon_pack_draw(name, k, cx, cy, s, color)) return;
     icon_draw(k, cx, cy, s, color, s > 9.0f ? 1.9f : 1.4f);

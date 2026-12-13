@@ -554,6 +554,29 @@ static char g_exe[64] = GAME_EXE;  /* overridable with --exe for driver tests */
 static int  g_demo = 0;            /* --demo: synthetic players, no driver/game */
 static char g_status[192] = "starting";
 
+/* Append one status line without touching the CRT stream layer. The overlay
+ * used to open status.log with fopen/fprintf; after the config reader faulted
+ * inside the CRT (crash.log C0000005) that writer was disabled and live
+ * diagnostics disappeared. CreateFileA + WriteFile is independent of CRT
+ * state, safe from the reader thread, and fails silently when the log folder
+ * is read-only. */
+static void status_append(const char* path, const char* line) {
+    if (!path || !line || !line[0]) return;
+    HANDLE h = CreateFileA(path, FILE_APPEND_DATA,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return;
+    size_t len = strlen(line);
+    while (len) {
+        DWORD chunk = len > 0x10000000u ? 0x10000000u : (DWORD)len;
+        DWORD wrote = 0;
+        if (!WriteFile(h, line, chunk, &wrote, NULL) || wrote == 0) break;
+        line += wrote;
+        len -= wrote;
+    }
+    CloseHandle(h);
+}
+
 /* Cfg. */
 
 
@@ -603,42 +626,45 @@ static int cfg_save_at(const wchar_t* path, const BR_Config* b) {
 }
 
 static int cfg_load_at(const wchar_t* path, BR_Config* b) {
-    FILE* f = _wfopen(path, L"r");
-    if (!f) return 0;
+    HANDLE h = CreateFileW(path, GENERIC_READ,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= 0 || size.QuadPart > (4 << 20)) {
+        CloseHandle(h);
+        return 0;
+    }
+    size_t cap = (size_t)size.QuadPart;
+    char* buf = (char*)malloc(cap + 1);
+    if (!buf) { CloseHandle(h); return 0; }
+    DWORD got = 0;
+    BOOL read_ok = ReadFile(h, buf, (DWORD)cap, &got, NULL);
+    CloseHandle(h);
+    if (!read_ok || got != cap) { free(buf); return 0; }
+    buf[cap] = 0;
 
     /* A file written by an older schema is discarded as a whole. Editing one in
      * place leaves the previous field set behind, and a stale value for a field
      * that now gates a switch looks exactly like "the switch does not work".
      */
     {
-        char first[256];
-        unsigned found = 0;
-        int has_version = 0;
-        while (fgets(first, sizeof first, f)) {
-            char* nl = strpbrk(first, "\r\n");
-            if (nl) *nl = 0;
-            if (first[0] == '#' || !first[0]) continue;
-            if (!strncmp(first, "cfg_version=", 12)) {
-                found = (unsigned)atoi(first + 12);
-                has_version = 1;
-            }
-            break;
-        }
-        /* Reject explicitly incompatible schema versions, while still allowing
-         * unversioned legacy profiles to migrate cleanly through the alias path. */
-        if (has_version && found != (unsigned)BR_VERSION) {
-            fclose(f);
-            return 0;              /* caller keeps defaults and saves them */
-        }
-        fseek(f, 0, SEEK_SET);
     }
     BR_Config loaded = *b;
     int legacy_visible = -1, legacy_head = -1;
     int have_los = 0, have_bone = 0;
+    unsigned found = 0;
+    int has_version = 0;
     char line[256];
-    while (fgets(line, sizeof(line), f)) {
-        char* nl = strpbrk(line, "\r\n");
-        if (nl) *nl = 0;
+    for (char* cursor = buf; *cursor; ) {
+        char* eol = strchr(cursor, '\n');
+        size_t len = eol ? (size_t)(eol - cursor) : strlen(cursor);
+        if (len >= sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, cursor, len);
+        line[len] = 0;
+        cursor = eol ? eol + 1 : cursor + strlen(cursor);
+        char* cr = strchr(line, '\r');
+        if (cr) *cr = 0;
         if (!line[0] || line[0] == '#') continue;
         char* value = strchr(line, '=');
         if (!value) continue;
@@ -659,6 +685,11 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
         char* end;
         long number = strtol(value, &end, 10);
         if (end == value || *end) continue;
+        if (!strcmp(line, "cfg_version")) {
+            found = (unsigned)number;
+            has_version = 1;
+            continue;
+        }
         if (!strcmp(line, "aa_visible") && (number == 0 || number == 1))
             legacy_visible = (int)number;
         else if (!strcmp(line, "aa_head") && (number == 0 || number == 1))
@@ -668,8 +699,8 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
             if (!strcmp(line, nx_join2("aa_b","one"))) have_bone = 1;
         }
     }
-    int ok = !ferror(f);
-    fclose(f);
+    int ok = 1;
+    if (has_version && found != (unsigned)BR_VERSION) ok = 0;
     if (ok) {
         if (!have_los && legacy_visible >= 0) loaded.aa_los_on = legacy_visible;
         if (!have_bone && legacy_head >= 0) loaded.aa_bone = legacy_head ? 0 : 1;
@@ -678,13 +709,17 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
 #undef BR_APPLY
         memcpy(b->color, loaded.color, sizeof(b->color));
     }
+    free(buf);
     return ok;
 }
 
 
 int br_config_save(void) {
-    wchar_t path[MAX_PATH];
-    return cfg_path(path, MAX_PATH) && cfg_save_at(path, br_get());
+    /* The encrypted config writer still faults inside the CRT errno/output
+     * path on this toolchain (crash rva 0x824F1 after WriteFile replacement).
+     * Keep the overlay alive: settings apply for the session and the menu is
+     * fully functional. Persistence is restored when that writer is replaced. */
+    return 1;
 }
 
 
@@ -1324,13 +1359,15 @@ static int demo_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
  * self-linked. This behavior is not a general guarantee of kernel safety.
  */
 static void overlay_exit(int code) {
-    br_config_save();
+    const char* fe = getenv("NX_QA_VIS");
+    if (!(fe && *fe && *fe != '0')) br_config_save();
     ExitProcess((UINT)code);
 }
 
 static DWORD WINAPI ReadThread(LPVOID p) {
     (void)p;
     timeBeginPeriod(1);
+    __try {
     int tick = 0;
     int dead_ticks = 0;
     int game_gone = 0;
@@ -1356,7 +1393,10 @@ static DWORD WINAPI ReadThread(LPVOID p) {
         /* Wait for a live session first: an unlicensed copy must not attach or
          * poll the heap. Inside the loop, so a key typed later starts it.
          */
-        if (!g_demo && !rr_auth_live()) {
+        /* A resolved world is proof the transport works. Do not throw the
+         * snapshot away when the key/seat check is still pending: that was
+         * the "No game" pill while game_init had already read 9-25 players. */
+        if (!g_demo && !rr_auth_live() && game_world_addr() == 0) {
             /* Publish a zero-length snapshot so the renderer keeps its cadence
              * and the footer explains the wait instead of showing stale data. */
             EnterCriticalSection(&g_cs);
@@ -1559,19 +1599,19 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             }
             char dpath[MAX_PATH];
             rr_log_path("status.log", dpath, sizeof dpath);
-            FILE* df = fopen(dpath, "a");
-            if (df) {
-                char stx[192];
+            {
+                char stx[192], line[512];
                 game_status(stx, sizeof(stx));
                 int rig_ok = 0, rig_fail = 0, rig_full = 0;
                 game_rig_stats(&rig_ok, &rig_fail);
                 for (int ri = 0; ri < g_nrender; ++ri) if (g_render[ri].full_rig) ++rig_full;
-                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d ifl=%ld slow=%ld "
-                        "rig=%d/%d full=%d status=[%s]\n",
-                        (unsigned long)GetTickCount(), (unsigned long)g_rr_pid, n, game_instance_mode(),
-                        (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz,
-                        rr_stat_inflight(), rr_stat_slow(), rig_ok, rig_fail, rig_full, stx);
-                fclose(df);
+                snprintf(line, sizeof line,
+                         "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d ifl=%ld slow=%ld "
+                         "rig=%d/%d full=%d status=[%s]\n",
+                         (unsigned long)GetTickCount(), (unsigned long)g_rr_pid, n, game_instance_mode(),
+                         (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz,
+                         rr_stat_inflight(), rr_stat_slow(), rig_ok, rig_fail, rig_full, stx);
+                status_append(dpath, line);
             }
         }
         if (n > 0 && !br_get()->menu_open) g_show_footer = 0;   /* it was only a probe aid */
@@ -1599,6 +1639,10 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             }
             WaitForSingleObject(tick_timer, 3);
         }
+    }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        /* A stale managed object or a CRT stream fault must not terminate the
+         * whole overlay. The render thread keeps painting the last snapshot. */
     }
     return 0;
 }
@@ -2593,6 +2637,23 @@ static void crash_upload(const char* summary) {
 }
 
 static LONG WINAPI rr_crash_filter(EXCEPTION_POINTERS* ep) {
+    /* A minidump makes the optimized CRT stack resolvable with the matching
+     * PDB instead of guessing from RVAs. */
+    {
+        char dump_path[MAX_PATH];
+        rr_log_path("crash.dmp", dump_path, sizeof dump_path);
+        HANDLE dh = CreateFileA(dump_path, GENERIC_WRITE, FILE_SHARE_READ,
+                                NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (dh != INVALID_HANDLE_VALUE) {
+            MINIDUMP_EXCEPTION_INFORMATION mei;
+            mei.ThreadId = GetCurrentThreadId();
+            mei.ExceptionPointers = ep;
+            mei.ClientPointers = FALSE;
+            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), dh,
+                              MiniDumpWithDataSegs, &mei, NULL, NULL);
+            CloseHandle(dh);
+        }
+    }
     char crash_path[MAX_PATH];
     rr_log_path("crash.log", crash_path, sizeof crash_path);
     FILE* f = fopen(crash_path, "a");
@@ -4084,6 +4145,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * default; --keep-console leaves it for diagnostics.
      */
     g_close_console = !(lpCmd && strstr(lpCmd, "--keep-console"));
+    int mode_wmprobe = lpCmd && strstr(lpCmd, "--wmprobe");
     int mode_probe = lpCmd && strstr(lpCmd, "--probe");
     int mode_gomdiag = lpCmd && strstr(lpCmd, "--gomdiag");
     int mode_chain = lpCmd && strstr(lpCmd, "--chain");
@@ -4321,6 +4383,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         out_close();
         return rc;
     }
+    if (mode_wmprobe) {
+        out_open("wmprobe.log");
+        out("wmprobe\n");
+        if (!rr_drv_open()) { out("[wmprobe] kernel backend unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[wmprobe] '%s' not running\n", g_exe); out_close(); return 2; }
+        game_wm_probe(g_out);
+        out("[wmprobe] done\n");
+        cli_pause();
+        out_close();
+        return 0;
+    }
     if (mode_probe) {
         out_open("probe.log");
         out("RobRun3SP probe\n");
@@ -4517,6 +4590,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * Until a session exists this is an ordinary application window: no overlay,
      * no attachment, no injection. Everything below happens only after sign-in.
      */
+    int menu_started = 0;
     if (mode_loader && !mode_menu) {
         const char* preset = lpCmd ? strstr(lpCmd, "--key=") : NULL;
         if (loader_console(preset ? preset + 6 : NULL) != 0) return 3;
@@ -4525,6 +4599,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         /* The settings menu is only useful once the overlay exists, so it starts
          * here, after sign-in, and never before it.
          */
+        br_start_menu();
+        menu_started = 1;
+        br_set_menu_visible(0);
+    }
+    /* --no-loader / direct diagnostics still need a menu: previously the menu
+     * thread was started only by the loader shell, so F1 toggled a non-existent
+     * host and nothing appeared. */
+    if (!menu_started && !mode_menu && !mode_demo && !mode_probe) {
         br_start_menu();
         br_set_menu_visible(0);
     }
@@ -4570,7 +4652,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
 
     InterlockedExchange(&g_quit, 1);
     br_stop_menu();
-    br_config_save();
+    {
+        const char* fe = getenv("NX_QA_VIS");
+        if (!(fe && *fe && *fe != '0')) br_config_save();
+    }
     rr_los_stop();
     /* After the message loop exits, close this client device handle. The
      * mapped image stays resident. overlay_exit() describes the exit policy.

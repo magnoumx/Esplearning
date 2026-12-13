@@ -118,7 +118,6 @@ typedef struct RR_PLAYER {
      */
     RR_V3    vel;                  /* metres/second, smoothed                */
     uint32_t vel_at;
-    uint32_t extrap_ms;
     float    dist;                 /* metres from the camera                */
     float    rot_yaw;              /* yaw, degrees                          */
     int      dead;
@@ -291,10 +290,6 @@ int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
 
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */
-/* Advances rendered positions by their velocity since the last sample (draw-time copy only).
- * Age is clamped so a stale entry cannot slide across the map. */
-void game_extrapolate(RR_PLAYER* players, int count, unsigned long now_ms);
-
 int  game_w2s(const RR_CAMERA* cam, const RR_V3* world, int w, int h,
               float* sx, float* sy);
 void game_w2s_many(const RR_CAMERA* cam, const RR_V3* world, int count, int w, int h, float* xy);
@@ -359,6 +354,7 @@ int  game_instance_mode(void);
 /* Rig mapping outcome for the status line: cham_ok / cham_fail counters. */
 void game_rig_stats(int* ok, int* fail);
 int  game_rig_probe(FILE* out);
+int  game_wm_probe(FILE* out);
 uint64_t game_world_addr(void);
 void game_scene_debug(uint64_t* battle, uint64_t* updater, int* scanning);
 uint64_t game_lens_debug(void);

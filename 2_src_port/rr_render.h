@@ -80,6 +80,8 @@ int rr_is_local_vehicle(const RR_PLAYER* arr, int n, const RR_PLAYER* p);
  * colours, the rarity ramp and the world-kind ramp.
  */
 RGBA style_slot(int index);
+/* Readability lift for text drawn over a bright scene. */
+RGBA style_contrast(RGBA c);
 RGBA style_role(const char* role);
 RGBA style_player(const RR_PLAYER* p);
 RGBA style_loot(const RR_PLAYER* p);

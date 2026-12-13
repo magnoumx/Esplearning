@@ -48,8 +48,8 @@ if not exist "%WV2%\include\WebView2.h" (
 REM RR_AUTH_ALLOW_UNSIGNED=1: the deployed auth backend does not sign replies
 REM yet (I-030 transition). Accepted replies are logged, never silent. Flip
 REM to 0 once the Worker P-256 key is pinned (owner decision pending).
-set "CFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I. /DRR_AUTH_ALLOW_UNSIGNED=1 /FI nx_user32_force.h"
-set "CXXFLAGS=/nologo /O2 /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc /DRR_AUTH_ALLOW_UNSIGNED=1 /FI nx_user32_force.h"
+set "CFLAGS=/nologo /O2 /Zi /FS /D_CRT_SECURE_NO_WARNINGS /W3 /MT /I. /DRR_AUTH_ALLOW_UNSIGNED=1 /FI nx_user32_force.h"
+set "CXXFLAGS=/nologo /O2 /Zi /FS /D_CRT_SECURE_NO_WARNINGS /W3 /MT /EHsc /DRR_AUTH_ALLOW_UNSIGNED=1 /FI nx_user32_force.h"
 
 rem Config keys are packed so no schema word is a plain literal.
 python ..\tools\gen_config_keys.py menu_bridge.h config_keys.h || goto fail
@@ -129,7 +129,7 @@ rem stream into the page file at start-up; no plaintext page is in the PE.
 python ..\tools\pack_menu.py NxMenu.html menu.enc || goto fail
 python ..\tools\pack_menu.py login.html login.enc || goto fail
 rc /nologo /fo app.res app.rc || goto fail
-link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /NODEFAULTLIB:WindowsApp.lib /NODEFAULTLIB:WindowsApp_downlevel.lib /OUT:RobRunPort.new.exe /MAP:RobRunPort.map ^
+link /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /NODEFAULTLIB:WindowsApp.lib /NODEFAULTLIB:WindowsApp_downlevel.lib /DEBUG /PDB:RobRunPort.pdb /OUT:RobRunPort.new.exe /MAP:RobRunPort.map ^
   rr_esp.obj config_table.obj rr_game.obj rr_mem.obj nx_user32.obj rr_gdrv.obj rr_ksld.obj rr_orelia.obj rr_unity.obj rr_chain.obj rr_draw.obj rr_skin.obj rr_radar.obj rr_vehicles.obj rr_loot.obj rr_boxes.obj rr_plates.obj rr_oof.obj rr_test_config.obj rr_icons.obj rr_icon_pack.obj rr_scene.obj rr_replay.obj rr_frame.obj rr_render.obj rr_paths.obj rr_aim.obj rr_auth.obj menu_message_signing.obj ^
   rr_los_geom.obj rr_los_capture.obj rr_los_runtime.obj rr_los.obj rr_spawn.obj ^
  rr_nodescan.obj rr_classscan.obj rr_find.obj rr_clean.obj rr_friends.obj rr_stealth.obj ^

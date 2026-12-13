@@ -105,7 +105,7 @@ static const char* category_file(ICON_KIND k) {
     /* Any vehicle whose model name has no sprite still reads as a car. */
     case ICON_SEDAN: case ICON_SUV: case ICON_PICKUP: case ICON_TRUCK:
     case ICON_SPORT: case ICON_BIKE: case ICON_HELI: case ICON_BOAT:
-    case ICON_ARMORED:
+    case ICON_ARMORED: case ICON_POLICE:
         return "ui_Car";
     case ICON_MONEY:     return "ui_LootMoney";
     case ICON_MEDICAL:   return "ui_Syringe";

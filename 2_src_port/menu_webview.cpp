@@ -1420,6 +1420,23 @@ static BOOL CALLBACK initialize_bridge(PINIT_ONCE, PVOID, PVOID*) {
 
 BR_Config* br_get(void){
     InitOnceExecuteOnce(&g_br_once, initialize_bridge, nullptr, nullptr);
+    /* Diagnostics only: NX_QA_VIS=1 turns on every read-only ESP layer so
+     * a live probe can verify world/skeleton/health paths without driving the
+     * menu. The exit path skips br_config_save() under the same switch. */
+    static int forced = -1;
+    if (forced < 0) {
+        const char* e = getenv("NX_QA_VIS");
+        forced = (e && *e && *e != '0') ? 1 : 0;
+    }
+    if (forced) {
+        BR_Config* c = &g_br_inst;
+        c->master_player = c->master_loot = c->master_world = 1;
+        c->show_box = c->show_skeleton = c->show_name = c->show_health = 1;
+        c->show_armor = c->show_weapon = c->cham_on = 1;
+        c->show_loot = c->show_loot_nodes = c->show_containers = 1;
+        c->show_doors = c->show_dropped_loot = c->show_vehicle_loot = 1;
+        c->show_vehicle_markers = 1;
+    }
     return &g_br_inst;
 }
 
@@ -1473,6 +1490,10 @@ void br_stop_menu(void){
     ReleaseSRWLockExclusive(&g_menu_lifecycle_lock);
 }
 void br_request_toggle(void){
+    /* F1 before the menu thread exists (direct overlay / --no-loader) used to
+     * toggle a flag with no host window, so the key looked dead. Start the
+     * host on first use. */
+    if (!g_hwnd) br_start_menu();
     br_set_menu_visible(!InterlockedCompareExchange(&g_visible, 0, 0));
 }
 

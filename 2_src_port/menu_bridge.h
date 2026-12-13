@@ -89,7 +89,7 @@ extern "C" {
     X(show_vehicle_occupants, 0, 0, 1) \
     /* 0 = text, 1 = icon, 2 = both. Applies to vehicles and ground loot, which
      * are the two categories where an icon carries more than the name alone. */ \
-    X(vehicle_label, 0, 0, 2) \
+    X(vehicle_label, 2, 0, 2) \
     X(vehicle_icons, 1, 0, 1) \
     X(vehicle_shape, 1, 0, 2) \
     X(car_owner, 1, 0, 1) \

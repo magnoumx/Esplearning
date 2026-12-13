@@ -567,7 +567,10 @@ footer .keys{gap:8px}
 .nx-modal textarea:focus{box-shadow:inset 0 0 0 1px var(--accent-fill)}
 .nx-modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
 .nx-modal .actions .btn{height:34px;min-width:84px}
-@media(min-width:840px){.grid:not(.one){grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The in-game panel is ~600 px wide, so the old 840 px breakpoint never
+   applied and every tab was one tall column. 620 px gives the 2x2 block
+   layout at panel size while still stacking on a genuinely narrow window. */
+@media(min-width:620px){.grid:not(.one){grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:440px){
  .body{flex-direction:column}
  #rail{width:100%;min-width:0;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px;gap:2px;box-shadow:inset 0 -1px 0 var(--line)}
@@ -803,7 +806,6 @@ footer .keys{gap:8px}
             <div class="rows">
               <label class="row"><span>Enable overlay<small>Master switch for every ESP layer</small></span><input type="checkbox" data-key="enabled" checked><i class="sw"></i></label>
               <label class="row"><span>Show own character</span><input type="checkbox" data-key="show_self"><i class="sw"></i></label>
-              <label class="row"><span>Streamproof<small>Hide the overlay from screenshots and capture</small></span><input type="checkbox" data-key="streamproof" checked><i class="sw"></i></label>
               <label class="row"><span>Clan members<small>Drawn in the clan colour</small></span><input type="checkbox" data-key="show_clan" checked><i class="sw"></i></label>
               <label class="row"><span>Police coworkers</span><input type="checkbox" data-key="show_police" checked><i class="sw"></i></label>
               <label class="row"><span>Party members<small>Squad mates, separate from clan</small></span><input type="checkbox" data-key="show_party" checked><i class="sw"></i></label>
@@ -1016,6 +1018,19 @@ footer .keys{gap:8px}
             <div class="rows">
               <label class="row"><span>Aim assist<small>Whole subsystem</small></span><input type="checkbox" data-key="master_aim"><i class="sw"></i></label>
             </div>
+          </article>
+          <article class="card">
+            <h2>Target preview</h2>
+            <div class="nx-hud-stage" aria-label="Aim target preview">
+              <span class="nx-hud-badge">THE NEXUS</span>
+              <div class="nx-hud-target">
+                <div class="nx-hud-name">Agent_07</div>
+                <div class="nx-hud-hp"><i style="height:78%"></i></div>
+                <div class="nx-hud-box corners"></div>
+                <div class="nx-hud-meta">Rifle &middot; 42m</div>
+              </div>
+            </div>
+            <p>Target stack: name, health bar, box, weapon and range. Mirrors the overlay palette.</p>
           </article>
           <article class="card">
             <h2>Targeting</h2>
@@ -1259,6 +1274,7 @@ footer .keys{gap:8px}
             </div>
             <label class="row"><span>Background animation<small>Slow ambient green drift behind the panels</small></span><input type="checkbox" id="prefBg" checked><i class="sw"></i></label>
             <label class="row"><span>Panel opacity<small>Density of cards and the main glass surface</small></span><select class="cycle" id="prefOpacity" aria-label="Panel opacity"><option value="100">100%</option><option value="90">90%</option><option value="80">80%</option><option value="70">70%</option><option value="60">60%</option></select></label>
+            <label class="row"><span>Streamproof<small>Hide the overlay from screenshots and capture</small></span><input type="checkbox" data-key="streamproof" checked><i class="sw"></i></label>
             <label class="row"><span>UI scale<small>Scale the whole menu without changing the window</small></span><select class="cycle" id="prefScale" aria-label="UI scale"><option value="85">85%</option><option value="90">90%</option><option value="95">95%</option><option value="100">100%</option></select></label>
             <label class="row"><span>Reduced motion<small>Disable panel and background animation</small></span><input type="checkbox" id="prefMotion"><i class="sw"></i></label>
           </div>

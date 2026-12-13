@@ -12,17 +12,21 @@
 #define ROBRUN_OFFSETS_H
 
 #define RR_OFF_WORLD_ENTITIES       0x38u   /* WorldModel.WorldEntitiesModel */
-#define RR_OFF_WEM_BATTLE_CHARS     0x488u    /* WorldEntitiesModel._battleCharacters */
-#define RR_OFF_WEM_VEHICLES         0x4C0u    /* WorldEntitiesModel._vehicles */
-#define RR_OFF_WEM_LOOTS            0x4A0u    /* WorldEntitiesModel._loots */
-#define RR_OFF_WEM_CONTAINERS       0x490u    /* WorldEntitiesModel._containers */
-#define RR_OFF_WEM_DOORS            0x4B0u    /* WorldEntitiesModel._doors */
-#define RR_OFF_WEM_CARS             0x4C8u    /* WorldEntitiesModel._cars */
-#define RR_OFF_WEM_HELIS            0x4D0u    /* WorldEntitiesModel._helicopters */
-#define RR_OFF_WEM_LOOT_NODES       0x500u    /* WorldEntitiesModel._lootNodes */
-#define RR_OFF_WEM_STORAGE          0x560u   /* WorldEntitiesModel._storages */
-#define RR_OFF_WEM_PLOT_CONTAINERS  0x578u   /* WorldEntitiesModel._plotContainers */
-#define RR_OFF_WEM_SAFE_DOORS       0x5C8u   /* WorldEntitiesModel._safeDoors */
+/* The live world object is the private Dictionary fields at 0x10..0x478.
+ * The 0x480+ entries are ReadOnly.Dictionary wrappers around the same data
+ * and do NOT have a raw Dictionary header, so reading them as a Dictionary
+ * always failed (live log: 0x488 invalid, 0x18 used=30). */
+#define RR_OFF_WEM_BATTLE_CHARS     0x18u    /* WorldEntitiesModel._battleCharacters */
+#define RR_OFF_WEM_VEHICLES         0x58u    /* WorldEntitiesModel._vehicles */
+#define RR_OFF_WEM_LOOTS            0x38u    /* WorldEntitiesModel._loots */
+#define RR_OFF_WEM_CONTAINERS       0x20u    /* WorldEntitiesModel._containers */
+#define RR_OFF_WEM_DOORS            0x48u    /* WorldEntitiesModel._doors */
+#define RR_OFF_WEM_CARS             0x60u    /* WorldEntitiesModel._cars */
+#define RR_OFF_WEM_HELIS            0x68u    /* WorldEntitiesModel._helicopters */
+#define RR_OFF_WEM_LOOT_NODES       0xB0u    /* WorldEntitiesModel._lootNodes */
+#define RR_OFF_WEM_STORAGE          0x128u   /* WorldEntitiesModel._storages */
+#define RR_OFF_WEM_PLOT_CONTAINERS  0x140u   /* WorldEntitiesModel._plotContainers */
+#define RR_OFF_WEM_SAFE_DOORS       0x110u   /* WorldEntitiesModel._safeDoors */
 #define RR_OFF_WORLD_VEHICLES       0x60u   /* WorldModel.Vehicles */
 #define RR_OFF_VWORLD_PARTIES       0x28u   /* VehiclesWorldModel._parties */
 #define RR_OFF_PARTIES_BY_ENTITY    0x18u   /* Parties._partiesByEntity */
@@ -30,6 +34,8 @@
 #define RR_OFF_CHAR_ID              0x38u   /* BattleCharacterModel.Id */
 #define RR_OFF_CHAR_DATA            0x40u   /* BattleCharacterModel.Data */
 #define RR_OFF_CHAR_CONFIG          0x48u   /* BattleCharacterModel.Config */
+#define RR_OFF_CHAR_ROLE            0x210u  /* BattleCharacterModel.Role (IPrimitiveModel<PlayerRoleDescription>) */
+#define RR_OFF_CONFIG_MAXHEALTH     0x28u   /* BattleCharacterConfig.MaxHealth */
 #define RR_OFF_CHAR_TRANSFORM       0x58u   /* BattleCharacterModel.Transform */
 #define RR_OFF_CHAR_REPL_TRANSFORM  0x60u   /* BattleCharacterModel.ReplicatedTransform */
 #define RR_OFF_CHAR_ISDEAD          0xf0u   /* BattleCharacterModel.IsDead */

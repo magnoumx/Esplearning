@@ -57,6 +57,9 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
      * rarity word once the colour already says it.
      */
     const char* name = p->name[0] ? p->name : "Loot";
+    if (!strncmp(name, "Node:", 5)) name += 5;
+    else if (!strncmp(name, "Container:", 10)) name += 10;
+    while (*name == ' ') ++name;
     char cashbuf[24] = "";
     if (cfg->show_buyer_cash && p->is_loot == 38) {
         int cash = game_buyer_cash(game_world_addr(), p->id);
@@ -66,16 +69,19 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
     char val[16] = "";
     if (cfg->show_loot_value && p->loot_value > 0)
         snprintf(val, sizeof val, "  $%d", p->loot_value);
-    if (p->dist >= 1.0f) snprintf(label, sizeof label, "%s%s%s  %.0fm", cashbuf, name, val, p->dist);
-    else snprintf(label, sizeof label, "%s%s%s", cashbuf, name, val);
+    if (p->dist >= 1.0f) snprintf(label, sizeof label, "%s%.32s%s  %.0fm", cashbuf, name, val, p->dist);
+    else snprintf(label, sizeof label, "%s%.32s%s", cashbuf, name, val);
     {
         BR_Config* cfg2 = br_get();
         gpu_font((float)(cfg2->esp_font > 0 ? cfg2->esp_font : 11));
     }
     float lw = r_text_width(label);
+    float th = r_text_height();
     float lx3 = x;
-    float ly = label_place(x, y + (mode == 0 ? 5.0f : 7.0f), lw, 13.0f, &lx3);
-    r_text(lx3, ly, label, style_slot(6), RT_CENTER | RT_OUTLINE);
+    float ly = label_place(x, y + (mode == 0 ? 5.0f : 7.0f), lw + 10.0f, th + 4.0f, &lx3);
+    r_fill(lx3 - 5.0f, ly - 2.0f, lw + 10.0f, th + 4.0f, RARGB(158, 8, 12, 16));
+    r_fill(lx3 - 5.0f, ly - 2.0f, 2.0f, th + 4.0f, color);
+    r_text(lx3, ly, label, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
 }
 
 /* Off-screen arrows. Contacts outside the view get a chevron pinned to a

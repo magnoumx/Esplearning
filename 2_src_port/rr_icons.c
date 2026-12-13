@@ -24,17 +24,22 @@ ICON_KIND icon_vehicle(const char* name) {
     char n[96];
     lower_copy(n, sizeof n, name);
     if (has(n, "heli") || has(n, "chopper") || has(n, "rotor")) return ICON_HELI;
+    if (has(n, "police") || has(n, "cop") || has(n, "sheriff") || has(n, "patrol") ||
+        has(n, "swat")) return ICON_POLICE;
     if (has(n, "boat") || has(n, "dinghy") || has(n, "yacht") || has(n, "ship") ||
         has(n, "ferry")) return ICON_BOAT;
     if (has(n, "bike") || has(n, "motorcycle") || has(n, "scooter") || has(n, "quad"))
         return ICON_BIKE;
     if (has(n, "truck") || has(n, "lorry") || has(n, "semi") || has(n, "hauler") ||
-        has(n, "tanker") || has(n, "van-truck")) return ICON_TRUCK;
+        has(n, "tanker") || has(n, "van-truck") || has(n, "garbage") ||
+        has(n, "dump") || has(n, "flatbed")) return ICON_TRUCK;
     if (has(n, "pickup") || has(n, "ute")) return ICON_PICKUP;
     if (has(n, "armored") || has(n, "armoured") || has(n, "apc") || has(n, "tank") ||
         has(n, "swat") || has(n, "btr")) return ICON_ARMORED;
     if (has(n, "van") || has(n, "suv") || has(n, "wagon") || has(n, "jeep") ||
-        has(n, "bus") || has(n, "minibus")) return ICON_SUV;
+        has(n, "bus") || has(n, "minibus") || has(n, "longhorn") ||
+        has(n, "burrito") || has(n, "rumpo") || has(n, nx_join2("bo","xville")) ||
+        has(n, "ambulance")) return ICON_SUV;
     if (has(n, "sport") || has(n, "coupe") || has(n, "super") || has(n, "race") ||
         has(n, "gtr") || has(n, "gt3")) return ICON_SPORT;
     return ICON_SEDAN;
@@ -99,7 +104,7 @@ ICON_KIND icon_weapon(const char* name) {
 const char* icon_name(ICON_KIND k) {
     static const char* const names[ICON_COUNT] = {
         "generic", "sedan", "suv", "pickup", "truck", "sport", "bike", "heli", "boat",
-        "armored", "weapon", "melee", "armor", "medical", "money", "crate", "keycard",
+        "armored", "police", "weapon", "melee", "armor", "medical", "money", "crate", "keycard",
         "jewel", "ammo", "container", "door", "atm", "garage", "workbench", "growtable",
         "crypto", "alarm", "cam", "body"
     };
@@ -148,6 +153,7 @@ void icon_draw(ICON_KIND k, float cx, float cy, float s, RGBA c, float w) {
 
     switch (k) {
     /* ---- vehicles, top-down ---- */
+    case ICON_POLICE:
     case ICON_SEDAN:
     case ICON_SPORT: {
         int sport = (k == ICON_SPORT);
@@ -161,6 +167,10 @@ void icon_draw(ICON_KIND k, float cx, float cy, float s, RGBA c, float w) {
                           0.26f, -half * 0.56f, -0.24f, -half * 0.56f };
         poly(cabin, 6, cx, cy, s, s * 0.74f, c, w * 0.8f);
         wheels(cx, cy, s, half * s * 0.74f, w, c);
+        if (k == ICON_POLICE) {
+            float lw = s * 0.34f, lh = s * 0.12f;
+            r_fill(cx - lw * 0.5f, cy - lh * 0.5f, lw, lh, c);
+        }
         break;
     }
     case ICON_SUV: {

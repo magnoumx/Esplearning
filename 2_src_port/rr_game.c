@@ -46,21 +46,33 @@ static int rr_read_soft(uint64_t addr, void* out, size_t n);
  * the read thread's CPU.
  */
 static FILE* g_dlog;
+static SRWLOCK g_dlog_lock = SRWLOCK_INIT;
 static void dlog(const char* fmt, ...) {
-    if (!g_dlog) {
-        g_dlog = fopen("discovery.log", "a");
-        if (!g_dlog) return;
+    /* Runtime logging is opt-in (NX_DLOG=1). It used to be unconditional and
+     * the CRT FILE* path faulted; keep it available for live probes without
+     * paying for it in a normal session. */
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char* e = getenv("NX_DLOG");
+        enabled = (e && *e && *e != '0') ? 1 : 0;
     }
-    {
-    FILE* f = g_dlog;
-    fprintf(f, "%lu ", (unsigned long)GetTickCount());
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(f, fmt, ap);
-    va_end(ap);
-    fputc('\n', f);
-    fflush(f);
+    if (!enabled) return;
+    /* Many workers log concurrently. The shared FILE* was corrupted by
+     * simultaneous vfprintf/fflush and faulted inside the CRT errno path
+     * (crash rva 0x823F1), killing the overlay after ~12 s. Serialize it. */
+    AcquireSRWLockExclusive(&g_dlog_lock);
+    if (!g_dlog) g_dlog = fopen("discovery.log", "a");
+    if (g_dlog) {
+        FILE* f = g_dlog;
+        fprintf(f, "%lu ", (unsigned long)GetTickCount());
+        va_list ap;
+        va_start(ap, fmt);
+        vfprintf(f, fmt, ap);
+        va_end(ap);
+        fputc('\n', f);
+        fflush(f);
     }
+    ReleaseSRWLockExclusive(&g_dlog_lock);
 }
 #include "rr_pose_gate.h"
 #include "rr_cham_coherence.h"
@@ -90,14 +102,19 @@ static void dlog(const char* fmt, ...) {
 #define XF_THREADS 8
 #define BATCH_MAX 64
 static void xf_pool_init(void);
+static int game_snapshot_impl(RR_PLAYER* out, int max, RR_CAMERA* cam);
+static int native_joint_belongs(uint64_t native, uint64_t hierarchy, int index);
 #define MAX_HITS 64
 static uint32_t g_saved_pid = 0;
 static uint64_t g_saved_world = 0;
+static uint64_t g_saved_views = 0;
 static uint64_t g_k_world;
+static volatile LONG g_rej_class, g_rej_tr, g_rej_role, g_rej_read, g_rej_fault;
 uint64_t g_world;   /* shared with rr_esp.c */
 static uint64_t g_battle = 0;
 static uint64_t g_battle_model = 0;
 static uint64_t g_views_updater = 0;
+static uint64_t g_game = 0;   /* Unity Game object, for Game._updaters */
 static volatile LONG64 g_time_model;
 static volatile LONG64 g_time_world;
 static volatile LONG g_tick_period;
@@ -183,6 +200,7 @@ typedef struct {
     int      mesh_root;             /* mesh_idx[0] is the movement root, not the head */
     uint64_t sim;                   /* interpolated twin of this object, 0 if none */
     int      armor, crouch, local;
+    int      health, max_health;    /* -1 unknown; from PrivateModel->HealthModel */
     int      inveh, vehicle_id;
     float    dist;
     char     role[20];
@@ -390,6 +408,20 @@ static void set_status(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(g_status, sizeof(g_status), fmt, ap);
     va_end(ap);
+}
+
+int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
+    __try {
+        return game_snapshot_impl(out, max, cam);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        static LONG n;
+        if (InterlockedIncrement(&n) <= 6)
+            dlog("[fault] snapshot code=0x%08lX", GetExceptionCode());
+        InterlockedIncrement(&g_rej_fault);
+        if (cam) memset(cam, 0, sizeof(*cam));
+        return 0;
+    }
 }
 
 void game_status(char* out, size_t n) {
@@ -752,6 +784,7 @@ static void runtime_write_body(FILE* f) {
     fprintf(f, "pid=%u\n", (unsigned)g_rr_pid);
     fprintf(f, "world=0x%llX\n", (unsigned long long)g_world);
     fprintf(f, "cam=0x%llX\n", (unsigned long long)g_cam_obj);
+    fprintf(f, "views=0x%llX\n", (unsigned long long)g_views_updater);
     fprintf(f, "fov_x100=%d\n", (int)(g_fov * 100.0f));
     fprintf(f, "scan_name_lo=0x%llX\n", (unsigned long long)g_name_lo);
     fprintf(f, "scan_name_hi=0x%llX\n", (unsigned long long)g_name_hi);
@@ -813,6 +846,7 @@ static void runtime_load(void) {
         else if (!strcmp(k, "pid")) g_saved_pid = (uint32_t)strtoul(v, NULL, 0);
         else if (!strcmp(k, "world")) g_saved_world = strtoull(v, NULL, 0);
         else if (!strcmp(k, "cam")) g_cam_obj = strtoull(v, NULL, 0);
+        else if (!strcmp(k, "views")) g_saved_views = strtoull(v, NULL, 0);
         else if (!strcmp(k, "fov_x100")) { int _i = atoi(v); g_fov = (float)_i / 100.0f; }
         else if (!strcmp(k, "scan_name_lo")) g_name_lo = strtoull(v, NULL, 0);
         else if (!strcmp(k, "scan_name_hi")) g_name_hi = strtoull(v, NULL, 0);
@@ -828,6 +862,7 @@ static void runtime_load(void) {
     if (!PL(g_k_world) && !PL(g_saved_world)) {
         g_k_world = 0;
         g_saved_world = 0;
+        g_saved_views = 0;
         g_saved_pid = 0;
         g_name_lo = g_name_hi = 0;
         g_inst_lo = g_inst_hi = 0;
@@ -842,6 +877,7 @@ static void runtime_load(void) {
         g_k_char = 0;
         g_k_world = 0;
         g_saved_world = 0;
+        g_saved_views = 0;
         g_cam_obj = 0;
         dlog("[init] cache pid %u -> %u dropped", g_saved_pid, g_rr_pid);
     }
@@ -935,6 +971,16 @@ static int class_named(uint64_t k, const char* want) {
 static int class_name(uint64_t k, char* out, size_t n) {
     if (!PL(k) || !out || n < 2) return 0;
     return u_class_name(k, out, n);
+}
+
+/* Runtime classes are sometimes a per-prefab copy whose leaf name carries a
+ * suffix (BattleEntitiesUpdater_1) or an interface proxy name. Exact matching
+ * rejected those and left views/rig at 0. */
+static int class_name_contains(uint64_t k, const char* fragment) {
+    char nm[128];
+    if (!PL(k) || !fragment || !fragment[0]) return 0;
+    if (!u_class_name(k, nm, sizeof nm)) return 0;
+    return strstr(nm, fragment) != NULL;
 }
 
 static int camera_validate(uint64_t c) {
@@ -1073,6 +1119,99 @@ static uint64_t object_component_class_named(uint64_t object, const char* want) 
     return 0;
 }
 
+/* Same as entry_component(), but for any managed component type. The scene
+ * updaters (BattleEntitiesUpdater / BattleAimTargetUpdater) are MonoBehaviours
+ * in the GOM list; reading them there is bounded and needs no heap-region VAD
+ * walk, which is empty on the mapped-driver transport (status reg=0). */
+static uint64_t gom_component_named(uint64_t object, const char* want) {
+    if (!PL(object) || !want || !want[0]) return 0;
+    uint64_t array = rr_u64(object + 0x20);
+    int count = rr_i32(object + 0x30);
+    if (PL(array) && count > 0 && count <= 256) {
+        for (int i = 0; i < count; ++i) {
+            uint64_t native = rr_u64(array + (uint64_t)i * 0x10 + 8);
+            if (!PL(native)) continue;
+            uint64_t handle = rr_u64(native + 0x18) & ~7ULL;
+            uint64_t managed = PL(handle) ? rr_u64(handle) : 0;
+            if (PL(managed) && class_name_contains(u_klass(managed), want)) return managed;
+            managed = rr_u64(native + 0x28);
+            if (PL(managed) && class_name_contains(u_klass(managed), want)) return managed;
+        }
+    }
+    for (uint32_t off = 0x10; off <= 0x80; off += 8) {
+        uint64_t v = rr_u64(object + off);
+        if (!PL(v) || !class_name_contains(u_klass(v), want)) continue;
+        return v;
+    }
+    return 0;
+}
+
+/* Walk the GameObjectManager lists once. Bounded by the same limits as
+ * entry_roots_gom(); the lists are small on this build. */
+static int gom_collect_components(const char* want, uint64_t* out, int cap) {
+    const uint64_t gom = g_gom;
+    int n = 0;
+    if (!PL(gom) || !want || !out || cap <= 0) return 0;
+    const unsigned lists[] = { 0x18, 0x28, 0x08, 0x20, 0x30 };
+    for (unsigned l = 0; l < sizeof(lists) / sizeof(lists[0]) && n < cap; ++l) {
+        uint64_t node = rr_u64(gom + lists[l]);
+        const uint64_t end = rr_u64(gom + lists[l] - 8);
+        for (int k = 0; PL(node) && node != end && k < 256 && n < cap; ++k) {
+            uint64_t object = rr_u64(node + 0x10);
+            if (PL(object)) {
+                uint64_t array = rr_u64(object + 0x20);
+                int count = rr_i32(object + 0x30);
+                if (PL(array) && count > 0 && count <= 256) {
+                    for (int i = 0; i < count && n < cap; ++i) {
+                        uint64_t native = rr_u64(array + (uint64_t)i * 0x10 + 8);
+                        if (!PL(native)) continue;
+                        uint64_t handle = rr_u64(native + 0x18) & ~7ULL;
+                        uint64_t managed = PL(handle) ? rr_u64(handle) : 0;
+                        if (!PL(managed)) managed = rr_u64(native + 0x28);
+                        if (PL(managed) && class_name_contains(u_klass(managed), want)) {
+                            int dup = 0;
+                            for (int j = 0; j < n; ++j) if (out[j] == managed) { dup = 1; break; }
+                            if (!dup) out[n++] = managed;
+                        }
+                    }
+                }
+                for (uint32_t off = 0x10; off <= 0x80 && n < cap; off += 8) {
+                    uint64_t v = rr_u64(object + off);
+                    if (!PL(v) || !class_name_contains(u_klass(v), want)) continue;
+                    int dup = 0;
+                    for (int j = 0; j < n; ++j) if (out[j] == v) { dup = 1; break; }
+                    if (!dup) out[n++] = v;
+                }
+            }
+            uint64_t next = rr_u64(node + 8);
+            if (!PL(next) || next == node) break;
+            node = next;
+        }
+    }
+    return n;
+}
+
+static uint64_t gom_find_component(const char* want) {
+    const uint64_t gom = g_gom;
+    if (!PL(gom) || !want || !want[0]) return 0;
+    const unsigned lists[] = { 0x18, 0x28, 0x08, 0x20, 0x30 };
+    for (unsigned l = 0; l < sizeof(lists) / sizeof(lists[0]); ++l) {
+        uint64_t node = rr_u64(gom + lists[l]);
+        const uint64_t end = rr_u64(gom + lists[l] - 8);
+        for (int n = 0; PL(node) && node != end && n < 256; ++n) {
+            uint64_t object = rr_u64(node + 0x10);
+            if (PL(object)) {
+                uint64_t found = gom_component_named(object, want);
+                if (PL(found)) return found;
+            }
+            uint64_t next = rr_u64(node + 8);
+            if (!PL(next) || next == node) break;
+            node = next;
+        }
+    }
+    return 0;
+}
+
 static int entry_roots_gom(ENTRY_ROOTS* roots) {
     uint64_t module = 0; uint32_t size = 0;
     memset(roots, 0, sizeof(*roots));
@@ -1114,6 +1253,7 @@ static int entry_roots_gom(ENTRY_ROOTS* roots) {
                 if (u_is(g2, "Game")) game = g2;
             }
             if (!u_is(game, "Game")) { node = rr_u64(node + 8); if (!node) break; continue; }
+            g_game = game;
             uint64_t model = rr_u64(game + RR_OFF_GAME_MODEL);
             if (!u_is(model, "GameModel")) { node = rr_u64(node + 8); if (!node) break; continue; }
             uint64_t battle_model = rr_u64(model + RR_OFF_GAME_BATTLE);
@@ -1126,7 +1266,12 @@ static int entry_roots_gom(ENTRY_ROOTS* roots) {
              * off BattleEntitiesModel, and a zero g_battle disabled both
              * (live rig-probe: views=0, mapped=0, skeleton fell back). */
             uint64_t battle = rr_u64(battle_model + RR_OFF_BATTLE_ENTITIES);
-            if (!u_is(battle, "BattleEntitiesModel")) battle = 0;
+            if (!class_name_contains(u_klass(battle), "BattleEntitiesModel")) {
+                /* The slot holds an interface implementation whose leaf name
+                 * may be a proxy; accept it when its own world link matches. */
+                uint64_t linked = PL(battle) ? rr_u64(battle + RR_OFF_BATTLE_WORLD) : 0;
+                if (!PL(linked) || (PL(world) && linked != world)) battle = 0;
+            }
             {
                 char ng[48] = {0}, nm[48] = {0}, nb[48] = {0}, nw[48] = {0};
                 if (PL(game)) u_class_name(rr_u64(game), ng, sizeof ng);
@@ -2046,17 +2191,42 @@ static void publish_cache(const ENT_CACHE* src, int n) {
     if (n) { g_anchor = g_cache[0].obj; g_ever_roster = 1; }
 }
 
-static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
+/* PrimitiveModel<T>/PrimitiveData<T>: the payload is at +0x18; some wrappers
+ * store the PrimitiveData object at +0x10, so follow one hop. */
+static int prim_int_value(uint64_t obj, int* out) {
+    int v = 0;
+    if (!PL(obj) || !out) return 0;
+    if (rr_read(obj + 0x18, &v, sizeof v) && v >= -1 && v <= 100000) { *out = v; return 1; }
+    uint64_t data = rr_u64(obj + 0x10);
+    if (PL(data) && rr_read(data + 0x18, &v, sizeof v) && v >= -1 && v <= 100000) { *out = v; return 1; }
+    return 0;
+}
+
+static int prim_string_value(uint64_t obj, char* out, size_t n) {
+    if (!PL(obj) || !out || n < 2) return 0;
+    uint64_t s = rr_u64(obj + 0x18);
+    if (PL(s) && u_string(s, out, n) > 0) return 1;
+    uint64_t data = rr_u64(obj + 0x10);
+    s = PL(data) ? rr_u64(data + 0x18) : 0;
+    if (PL(s) && u_string(s, out, n) > 0) return 1;
+    /* Generic value stored as a reference: one more dereference. */
+    s = PL(s) ? rr_u64(s + 0x18) : 0;
+    return PL(s) && u_string(s, out, n) > 0;
+}
+
+static void fill_entry_impl(ENT_CACHE* c, uint64_t p, unsigned gen) {
     memset(c, 0, sizeof(*c));
     c->obj = p;
     c->gen = gen;
     c->armor = -1;
     c->crouch = -1;
+    c->health = -1;
+    c->max_health = 0;
     c->vehicle_id = -1;
     c->local = PL(rr_u64(p + RR_OFF_CHAR_PBM));
 
     uint8_t head[0x60];
-    if (!rr_read(p, head, sizeof(head))) { c->obj = 0; return; }
+    if (!rr_read(p, head, sizeof(head))) { c->obj = 0; InterlockedIncrement(&g_rej_read); return; }
     /* Recheck the class pointer before using a cached object. Freed objects
      * can retain readable bytes until the allocator reuses their storage.
      */
@@ -2070,7 +2240,7 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
         if (!PL(klass)) { c->obj = 0; return; }
         if (klass != g_k_char) {
             if (class_named(klass, "BattleCharacterModel")) g_k_char = klass;
-            else { c->obj = 0; return; }
+            else { c->obj = 0; InterlockedIncrement(&g_rej_class); return; }
         }
     }
     memcpy(&c->id, head + RR_OFF_CHAR_ID, 4);
@@ -2112,7 +2282,7 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
             c->tr = 0;
         }
     }
-    if (!PL(c->tr) && !c->hidden_in_object) { c->obj = 0; return; }
+    if (!PL(c->tr) && !c->hidden_in_object) { c->obj = 0; InterlockedIncrement(&g_rej_tr); return; }
 
     uint64_t data = rr_u64(p + RR_OFF_CHAR_DATA);
     if (PL(data)) {
@@ -2127,7 +2297,11 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
             /* Require a replicated role to reject templates and unspawned objects
              * that would otherwise appear as stationary markers.
              */
-            if (!c->role[0]) { c->obj = 0; return; }
+            /* A missing role string is not proof that the character does not
+             * exist: the description chain is per-build and moved. Keep the
+             * entry with an empty role so the roster still covers everyone,
+             * and count it so a broken chain is visible in the status line. */
+            if (!c->role[0]) InterlockedIncrement(&g_rej_role);
             /* The item in hands is replicated for remote characters. */
             ref = rr_u64(common + RR_OFF_COMMON_ITEM_IN_HANDS);
             desc = PL(ref) ? rr_u64(ref + RR_OFF_REF_VALUE) : 0;
@@ -2137,26 +2311,50 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
         if (PL(pub)) {
             uint64_t bd = rr_u64(pub + RR_OFF_PUBLIC_ARMOR);
             if (PL(bd)) { uint8_t b = 0; if (rr_read(bd + RR_OFF_PRIM_VALUE, &b, 1)) c->armor = b; }
+            /* Remote characters carry the display name in PublicData.Nickname
+             * (IPrimitiveData<string>); the model's NicknameModel is often null
+             * for NPC/template rows. */
+            if (!c->name[0]) prim_string_value(rr_u64(pub + 0x50), c->name, sizeof(c->name));
         }
     }
-    /* Role: the shared description chain yields one constant string on this
-     * build, so read the replicated enum on the character (0x210) and map it. */
+    /* Role: BattleCharacterModel.Role (0x210) is an IPrimitiveModel wrapper;
+     * its enum value lives at +0x18, not at the wrapper address itself. */
     {
         static const char* const roles[] = { "CIVILIAN","POLICE","ROBBER","SWAT","ARMY","MEDIC","MECHANIC","GANGSTER" };
-        uint8_t rv = 0xFF;
-        if (rr_read(p + 0x210u, &rv, 1) && rv < (uint8_t)(sizeof roles / sizeof roles[0]))
+        uint64_t rm = rr_u64(p + RR_OFF_CHAR_ROLE);
+        int rv = -1;
+        if (!prim_int_value(rm, &rv) || rv < 0 || rv > 7) {
+            uint64_t desc = rr_u64(rm + 0x18);
+            int idx = PL(desc) ? rr_i32(desc + 0x18) : -1;
+            rv = (idx >= 0 && idx <= 7) ? idx : -1;
+        }
+        if (rv >= 0 && rv < (int)(sizeof roles / sizeof roles[0]))
             snprintf(c->role, sizeof c->role, "%s", roles[rv]);
     }
     /* Nickname: NicknameModel (0x1C0) wraps a managed string at +0x10/+0x18/+0x20. */
-    {
+    if (!c->name[0]) {
         uint64_t nk = rr_u64(p + 0x1C0u);
-        for (unsigned off = 0x10; PL(nk) && off <= 0x20 && !c->name[0]; off += 8) {
-            uint64_t str = rr_u64(nk + off);
-            if (PL(str) && u_string(str, c->name, sizeof c->name) > 0) {
-                int ok = 1;
-                for (char* q = c->name; *q; ++q) if ((unsigned char)*q < 0x20 || (unsigned char)*q > 0x7E) { ok = 0; break; }
-                if (!ok || !c->name[0]) c->name[0] = 0;
-            }
+        if (prim_string_value(nk, c->name, sizeof c->name)) {
+            for (char* q = c->name; *q; ++q)
+                if ((unsigned char)*q < 0x20 || (unsigned char)*q > 0x7E) { c->name[0] = 0; break; }
+        }
+    }
+    /* Health is replicated as BattleCharacterModel.Data 0x40 ->
+     * BattleCharacterData.PrivateData 0x28 -> BattleCharacterPrivateData.Health
+     * 0x38 (IPrimitiveData<int>, value at +0x10). The model-level "HealthModel
+     * 0x1B0" in older notes is EnterLeaveVehicleRequestModel on this build and
+     * made every bar read a wrapper pointer. Maximum: Config 0x48 ->
+     * BattleCharacterConfig.MaxHealth 0x28. */
+    {
+        uint64_t data = rr_u64(p + RR_OFF_CHAR_DATA);
+        uint64_t pdata = PL(data) ? rr_u64(data + RR_OFF_DATA_PRIVATE) : 0;
+        uint64_t hprim = PL(pdata) ? rr_u64(pdata + RR_OFF_PRIVATE_HEALTH) : 0;
+        int hv = -1;
+        if (prim_int_value(hprim, &hv) && hv >= 0 && hv <= 100000) c->health = hv;
+        if (c->max_health <= 0) {
+            uint64_t cfg = rr_u64(p + RR_OFF_CHAR_CONFIG);
+            int mx = PL(cfg) ? rr_i32(cfg + RR_OFF_CONFIG_MAXHEALTH) : 0;
+            if (mx > 0 && mx < 100000) c->max_health = mx;
         }
     }
     uint64_t wm = rr_u64(p + RR_OFF_CHAR_WEAPON);
@@ -2187,6 +2385,26 @@ static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
     if (PL(cr)) {
         uint64_t bd = rr_u64(cr + RR_OFF_CROUCH_BOOL);
         if (PL(bd)) { uint8_t b = 0; if (rr_read(bd + RR_OFF_PRIM_VALUE, &b, 1)) c->crouch = b; }
+    }
+}
+
+/* SEH guard: one bad object must not take the whole overlay down. Every
+ * snapshot is built from live process memory, so a single unreadable field must
+ * degrade that entry instead of faulting the reader thread. */
+static void fill_entry(ENT_CACHE* c, uint64_t p, unsigned gen) {
+    __try {
+        fill_entry_impl(c, p, gen);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        uint64_t obj = c ? c->obj : 0;
+        if (c) memset(c, 0, sizeof(*c));
+        InterlockedIncrement(&g_rej_fault);
+        {
+            static LONG n;
+            if (InterlockedIncrement(&n) <= 8)
+                dlog("[fault] fill_entry obj=0x%llX code=0x%08lX",
+                     (unsigned long long)obj, GetExceptionCode());
+        }
     }
 }
 
@@ -2727,7 +2945,10 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
     { static LONG o; if (InterlockedIncrement(&o) <= 4)
         dlog("instscan kc=0x%llX w=0x%llX", (unsigned long long)g_k_char,
              (unsigned long long)g_world); }
-    if (!g_k_char) return 0;
+    /* A fresh overlay can start with no class seed while the runtime file
+     * still holds a valid world. fill_entry adopts the class from the first
+     * roster object, so the world path must run before this gate. */
+    if (!g_k_char && !PL(g_world)) return 0;
     if (PL(g_world)) {
         /* Refresh the server -> simulated pairs before rebuilding the roster,
          * so entries pick up the interpolated transform and skeleton. */
@@ -2758,11 +2979,15 @@ static int instance_scan(uint64_t lo, uint64_t hi) {
          * failing. */
         if (rejects <= 10) {
             if (!g_k_world) g_world = 0;
+            /* Keep the last good roster published. Clearing it here made the
+             * whole ESP layer blank for every transient read failure (scene
+             * load, GC move, one bad frame) and the layer only came back on
+             * the next successful pass - the visible flicker. The anchor drop
+             * below still clears everything once the world is really dead. */
             if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
-            g_ncache = 0;
-            g_nvehicles = 0;
+            int keep = g_ncache;
             if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
-            return 0;
+            return keep;
         }
         /* Ten consecutive rejections: the anchor is a freed object, not a
          * scene load. Drop it (kept as the re-sweep hint - replacements
@@ -3068,12 +3293,22 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             }
         }
 
+        /* The world dictionary is authoritative and cheap. Refresh it on its
+         * own cadence so a player who joins after the initial scan appears
+         * without restarting the overlay; the region fallback below is only a
+         * legacy path and used to publish an old roster. */
+        static DWORD last_roster_refresh;
+        int roster_fresh = 0;
+        if (PL(g_world) && now - last_roster_refresh >= 100) {
+            last_roster_refresh = now;
+            if (cache_from_world() >= 0) roster_fresh = 1;
+        }
         if (full) {
             last_full = now;
             find_heap_regions();                 /* VAD walk + all regions */
             instance_scan(0, 0);
             if (g_ncache == 0) last_empty_full = GetTickCount();
-        } else if (g_ninst_regions > 0) {
+        } else if (g_ninst_regions > 0 && !roster_fresh) {
             /* Fast path: only the regions that held instances last time. */
             g_scan_idx = 0;
             int total = 0;
@@ -3093,7 +3328,7 @@ static DWORD WINAPI scan_worker(LPVOID p) {
                 n++;
             }
             publish_cache(g_stage, n);
-        } else {
+        } else if (!roster_fresh) {
             if (PL(g_world)) instance_scan(0, 0);
         }
         now = GetTickCount();
@@ -3179,23 +3414,40 @@ static DWORD WINAPI scan_worker(LPVOID p) {
             if (camera_state == 1) runtime_save();
         }
         char msg[320];
-        snprintf(msg, sizeof(msg),
-                 "characters=%d cam=%s ex=%ld markers=%d loot=%d/%d veh=%d "
-                 "wm=%d/%d/%d/%d fr=%u/%u/%u/%u pose=%d/%d/%d/%d "
-                 "wmiss=%ld isc=%d cur=%d [%s]",
-                 g_ncache, camera_state == 1 ? "model" : "local",
-                 (long)InterlockedCompareExchange(&g_ex_count, 0, 0),
-                 g_nworld_markers, g_nloot[0], g_nloot[1], g_ncache,
-                 g_wm_dicts, g_wm_entries, g_wm_kinds, g_wm_pos,
-                 rr_frame_timing(0), rr_frame_timing(1), rr_frame_timing(2),
-                 rr_frame_timing(3),
-                 /* fresh / reused / rig changes / oldest reuse, milliseconds */
-                 rr_pose_stat(0), rr_pose_stat(1), rr_pose_stat(2), rr_pose_stat(3),
-                 (long)InterlockedCompareExchange((volatile LONG*)&g_world_misses, 0, 0),
-                 (int)InterlockedCompareExchange(&g_inst_scan_count, 0, 0),
-                 (int)(g_nregions > 0 ? (DWORD)InterlockedCompareExchange(&g_region_cursor, 0, 0) % (DWORD)g_nregions : -1),
-                 g_dbg);
-        set_status("%s", msg);
+        /* The format below names five rejection counters. They were missing
+         * from the argument list after a status-line rewrite, so %s consumed an
+         * integer and vsnprintf called strnlen on g_ncache. That is the
+         * C0000005 at rva 0x148A71 (strnlen <- scan_worker). Keep the format
+         * and the arguments in one block; the SEH guard is the last line of
+         * defence for a future drift. */
+        __try {
+            snprintf(msg, sizeof(msg),
+                     "characters=%d rej=%ld/%ld/%ld/%ld f=%ld cam=%s ex=%ld markers=%d loot=%d/%d veh=%d "
+                     "wm=%d/%d/%d/%d fr=%u/%u/%u/%u pose=%d/%d/%d/%d "
+                     "battle=%llX views=%llX sim=%d wmiss=%ld isc=%d cur=%d [%s]",
+                     g_ncache,
+                     (long)InterlockedCompareExchange(&g_rej_class, 0, 0),
+                     (long)InterlockedCompareExchange(&g_rej_tr, 0, 0),
+                     (long)InterlockedCompareExchange(&g_rej_role, 0, 0),
+                     (long)InterlockedCompareExchange(&g_rej_read, 0, 0),
+                     (long)InterlockedCompareExchange(&g_rej_fault, 0, 0),
+                     camera_state == 1 ? "model" : "local",
+                     (long)InterlockedCompareExchange(&g_ex_count, 0, 0),
+                     g_nworld_markers, g_nloot[0], g_nloot[1], g_nvehicles,
+                     g_wm_dicts, g_wm_entries, g_wm_kinds, g_wm_pos,
+                     rr_frame_timing(0), rr_frame_timing(1), rr_frame_timing(2),
+                     rr_frame_timing(3),
+                     /* fresh / reused / rig changes / oldest reuse, milliseconds */
+                     rr_pose_stat(0), rr_pose_stat(1), rr_pose_stat(2), rr_pose_stat(3),
+                     (unsigned long long)g_battle, (unsigned long long)g_views_updater, g_nsim_pair,
+                     (long)InterlockedCompareExchange((volatile LONG*)&g_world_misses, 0, 0),
+                     (int)InterlockedCompareExchange(&g_inst_scan_count, 0, 0),
+                     (int)(g_nregions > 0 ? (DWORD)InterlockedCompareExchange(&g_region_cursor, 0, 0) % (DWORD)g_nregions : -1),
+                     g_dbg);
+            set_status("%s", msg);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            set_status("status-format-fault");
+        }
     }
     return 0;
 }
@@ -3883,10 +4135,17 @@ static uint64_t find_world_instance(void) {
 static uint64_t g_k_battle = 0;
 
 static int views_updater_valid(uint64_t updater, uint64_t battle) {
-    if (!PL(updater) || !PL(battle) || rr_u64(updater + RR_OFF_VIEWS_BATTLE) != battle ||
-        !class_named(rr_u64(updater), "BattleEntitiesUpdater")) return 0;
+    /* Shape-first: the class name is a per-scene runtime copy and can be
+     * unreadable while the object is live. The slot links and the character
+     * view dictionary are enough to identify the updater. */
+    if (!PL(updater) || !PL(battle) || rr_u64(updater + RR_OFF_VIEWS_BATTLE) != battle) return 0;
     uint64_t model=rr_u64(updater+RR_OFF_VIEWS_MODEL);
-    if (!PL(model) || !class_named(rr_u64(model), "BattleModel") || rr_u64(model+RR_OFF_BATTLE_ENTITIES)!=battle) return 0;
+    if (!PL(model)) return 0;
+    uint64_t model_battle = rr_u64(model + RR_OFF_BATTLE_ENTITIES);
+    if (PL(model_battle) && model_battle != battle) return 0;
+    uint64_t dict = rr_u64(updater + RR_OFF_VIEWS_CHARACTERS);
+    int n = 0, stride = 0; uint64_t entries = 0;
+    if (!u_dict(dict, &n, &entries, &stride) || stride != 0x18 || n < 0 || n > 4096) return 0;
     return 1;
 }
 
@@ -3970,13 +4229,172 @@ static uint64_t scene_search(const BATTLE_SCAN* scan, uint64_t needle, int updat
     return 0;
 }
 static uint64_t find_battle_for_world(const BATTLE_SCAN* scan) { return scene_search(scan,scan->world,0); }
+/* Scan a bounded window around the battle model for a managed instance.
+ * The updater is allocated next to the battle heap; this avoids the 1.2 TB
+ * VAD walk that made find_heap_regions unusable on a fresh attach. */
+static uint64_t find_instance_near(uint64_t klass, uint64_t center, uint64_t span) {
+    if (!PL(klass) || !PL(center)) return 0;
+    uint64_t lo = center > span ? center - span : 0x10000;
+    uint64_t hi = center + span;
+    static uint8_t buf[0x10000];
+    for (uint64_t a = lo; a < hi; a += sizeof(buf)) {
+        size_t n = (size_t)((hi - a) < sizeof(buf) ? (hi - a) : sizeof(buf));
+        if (!rr_read(a, buf, n)) continue;
+        for (size_t i = 0; i + 8 <= n; i += 8) {
+            uint64_t v = 0; memcpy(&v, buf + i, 8);
+            if (v != klass) continue;
+            uint64_t obj = a + i;
+            uint64_t ref = rr_u64(obj + 0x18);
+            if (PL(ref) && class_named(rr_u64(ref), "BattleEntitiesModel"))
+                return obj;
+        }
+    }
+    return 0;
+}
+
+/* Class-agnostic fallback: scan a bounded window for a pointer to the battle
+ * entities model at the updater's +0x18 slot and validate the rest of the
+ * shape. Works when resolve_class("BattleEntitiesUpdater") returns 0 and the
+ * heap-region list is empty (status reg=0). */
+static uint64_t find_views_by_battle(uint64_t battle, uint64_t center) {
+    if (!PL(battle) || !PL(center)) return 0;
+    const uint64_t span = 0x4000000ULL;
+    uint64_t lo = center > span ? center - span : 0x10000;
+    uint64_t hi = center + span;
+    static uint8_t buf[0x10000];
+    for (uint64_t a = lo; a < hi; a += sizeof(buf)) {
+        size_t n = (size_t)((hi - a) < sizeof(buf) ? (hi - a) : sizeof(buf));
+        if (!rr_read(a, buf, n)) continue;
+        for (size_t i = 0; i + 8 <= n; i += 8) {
+            uint64_t v = 0; memcpy(&v, buf + i, 8);
+            if (v != battle) continue;
+            uint64_t hit = a + i;
+            if (hit < RR_OFF_VIEWS_BATTLE) continue;
+            uint64_t obj = hit - RR_OFF_VIEWS_BATTLE;
+            uint64_t model = rr_u64(obj + RR_OFF_VIEWS_MODEL);
+            if (!PL(model)) continue;
+            uint64_t mb = rr_u64(model + RR_OFF_BATTLE_ENTITIES);
+            if (PL(mb) && mb != battle) continue;
+            uint64_t dict = rr_u64(obj + RR_OFF_VIEWS_CHARACTERS);
+            int n2 = 0, stride = 0; uint64_t entries = 0;
+            if (!u_dict(dict, &n2, &entries, &stride) || stride != 0x18 || n2 < 0 || n2 > 4096) continue;
+            return obj;
+        }
+    }
+    return 0;
+}
+
+static uint64_t g_upd_seen[256];
+static int g_upd_seen_n;
+
+static int upd_seen_once(uint64_t p) {
+    for (int i = 0; i < g_upd_seen_n; ++i) if (g_upd_seen[i] == p) return 0;
+    if (g_upd_seen_n < (int)(sizeof g_upd_seen / sizeof g_upd_seen[0])) g_upd_seen[g_upd_seen_n++] = p;
+    return 1;
+}
+
+static uint64_t scan_updater_graph(uint64_t up, uint64_t battle, int depth) {
+    if (!PL(up) || depth > 3 || !upd_seen_once(up)) return 0;
+    if (rr_u64(up + RR_OFF_VIEWS_BATTLE) == battle && views_updater_valid(up, battle))
+        return up;
+    for (unsigned off = 0x10; off <= 0x200; off += 8) {
+        uint64_t cand = rr_u64(up + off);
+        if (!PL(cand)) continue;
+        if (views_updater_valid(cand, battle)) return cand;
+        uint64_t items = 0;
+        int n = u_list(cand, &items);
+        if (n > 0 && n < 128) {
+            for (int i = 0; i < n; ++i) {
+                uint64_t item = rr_u64(items + (uint64_t)i * 8);
+                uint64_t r = scan_updater_graph(item, battle, depth + 1);
+                if (r) return r;
+            }
+        } else {
+            uint64_t r = scan_updater_graph(cand, battle, depth + 1);
+            if (r) return r;
+        }
+    }
+    return 0;
+}
+
 static uint64_t find_views_updater(const BATTLE_SCAN* scan, uint64_t battle) {
+    /* Direct graph: Game._updaters (List<IUpdater>) contains the BattleUpdater,
+     * whose +0x90 slot is the BattleEntitiesUpdater. Walk only that list and
+     * test each updater's pointer fields against the validated shape. */
+    if (PL(g_game)) {
+        uint64_t list = rr_u64(g_game + 0x20), items = 0;
+        int n = u_list(list, &items);
+        g_upd_seen_n = 0;
+        static LONG u_log;
+        if (InterlockedIncrement(&u_log) <= 4)
+            dlog("[upd] game=%llx list=%llx n=%d", (unsigned long long)g_game,
+                 (unsigned long long)list, n);
+        for (int i = 0; i < n && i < 64; ++i) {
+            uint64_t up = rr_u64(items + (uint64_t)i * 8);
+            if (!PL(up)) continue;
+            {
+                uint64_t deep = scan_updater_graph(up, battle, 0);
+                if (deep) return deep;
+            }
+            for (unsigned off = 0x10; off <= 0x200; off += 8) {
+                uint64_t cand = rr_u64(up + off);
+                if (!PL(cand)) continue;
+                if (rr_u64(cand + RR_OFF_VIEWS_BATTLE) == battle) {
+                    static LONG c_log;
+                    if (InterlockedIncrement(&c_log) <= 8) {
+                        uint64_t cm = rr_u64(cand + RR_OFF_VIEWS_MODEL);
+                        uint64_t cd = rr_u64(cand + RR_OFF_VIEWS_CHARACTERS);
+                        int cn = 0, cs = 0; uint64_t ce = 0;
+                        int ok = u_dict(cd, &cn, &ce, &cs);
+                        dlog("[upd] cand=%llx up=%llx off=%X model=%llx mb=%llx dict=%llx n=%d st=%X ok=%d",
+                             (unsigned long long)cand, (unsigned long long)up, off,
+                             (unsigned long long)cm,
+                             (unsigned long long)(PL(cm) ? rr_u64(cm + RR_OFF_BATTLE_ENTITIES) : 0),
+                             (unsigned long long)cd, cn, cs, ok);
+                    }
+                }
+                if (views_updater_valid(cand, battle)) return cand;
+                for (unsigned off2 = 0x10; off2 <= 0x100; off2 += 8) {
+                    uint64_t cand2 = rr_u64(cand + off2);
+                    if (PL(cand2) && views_updater_valid(cand2, battle)) return cand2;
+                }
+            }
+        }
+    }
+    /* Bounded GOM walk first: it works without a heap-region list (reg=0 on
+     * the mapped transport) and reaches the component by class, not by a raw
+     * pointer scan. */
+    {
+        uint64_t gom_views = gom_find_component("BattleEntitiesUpdater");
+        if (PL(gom_views) && views_updater_valid(gom_views, battle)) return gom_views;
+    }
     const uint64_t model = g_battle_model;
     if (u_is(model, "BattleModel") && rr_u64(model + RR_OFF_BATTLE_ENTITIES) == battle) {
         const uint64_t views = scene_search(scan, model, 3);
         if (views) return views;
     }
-    return scene_search(scan, battle, 1);
+    {
+        uint64_t views = scene_search(scan, battle, 1);
+        if (views) return views;
+    }
+    {
+        static DWORD last_sweep;
+        DWORD now = GetTickCount();
+        uint64_t views = 0;
+        if (!last_sweep || now - last_sweep >= 30000) {
+            last_sweep = now;
+            views = find_views_by_battle(battle, battle);
+            if (!views && PL(g_battle_model)) views = find_views_by_battle(battle, g_battle_model);
+        }
+        if (views) return views;
+    }
+    static volatile LONG tried;
+    if (InterlockedCompareExchange(&tried, 1, 0) == 0) {
+        uint64_t klass = resolve_class("BattleEntitiesUpdater");
+        uint64_t inst = find_instance_near(klass, battle, 0x4000000ULL);
+        if (inst && views_updater_valid(inst, battle)) return inst;
+    }
+    return 0;
 }
 
 static DWORD battle_scan_body(BATTLE_SCAN* scan);
@@ -3993,6 +4411,9 @@ static DWORD battle_scan_body(BATTLE_SCAN* scan) {
         battle = find_battle_for_world(scan);
     if (battle && scan->world == g_world) {
         InterlockedExchange64((volatile LONG64*)&g_battle, (LONG64)battle);
+        if (!views_updater_valid(g_views_updater, battle) &&
+            PL(g_saved_views) && views_updater_valid(g_saved_views, battle))
+            InterlockedExchange64((volatile LONG64*)&g_views_updater, (LONG64)g_saved_views);
         uint64_t updater = g_views_updater;
         if (!views_updater_valid(updater, battle)) updater = find_views_updater(scan, battle);
         if (updater && scan->world == g_world && battle == g_battle) {
@@ -4005,6 +4426,11 @@ static DWORD battle_scan_body(BATTLE_SCAN* scan) {
             if (g_views_ready_event) SetEvent(g_views_ready_event);
         }
         uint64_t aim = updater && !PL(g_aim_updater) ? scene_search(scan, battle, 2) : 0;
+        if (!PL(aim)) {
+            uint64_t gom_aim = gom_find_component("BattleAimTargetUpdater");
+            if (PL(gom_aim) && rr_u64(gom_aim + RR_OFF_AIM_BATTLE) == battle)
+                aim = gom_aim;
+        }
         if (aim && scan->world == g_world && battle == g_battle)
             InterlockedExchange64((volatile LONG64*)&g_aim_updater, (LONG64)aim);
     }
@@ -4033,11 +4459,12 @@ static void cache_roster_identity(ENT_CACHE* stage, int count) {
         uint64_t idref = PL(data) ? rr_u64(data + 0x20) : 0;
         int32_t id = -1;
         if (!PL(idref) || !rr_read(idref + 0x18, &id, sizeof(id)) || id != key) continue;
-        uint64_t ref = rr_u64(data + 0x30); /* BattleCharacterSlotData.Nickname */
-        uint64_t str = PL(ref) ? rr_u64(ref + RR_OFF_REF_VALUE) : 0;
-        if (PL(str)) u_string(str, stage[j].name, sizeof(stage[j].name));
-        ref = rr_u64(data + 0x38); /* BattleCharacterSlotData.ClanTag */
-        str = PL(ref) ? rr_u64(ref + RR_OFF_REF_VALUE) : 0;
+        /* BattleCharacterSlotModel.Nickname is a direct string at +0x20;
+         * BattleCharacterSlotData.ClanTag is IPrimitiveData<string> at +0x30. */
+        uint64_t nick = rr_u64(slot + 0x20);
+        if (PL(nick)) u_string(nick, stage[j].name, sizeof(stage[j].name));
+        uint64_t ref = PL(data) ? rr_u64(data + 0x30) : 0;
+        uint64_t str = PL(ref) ? rr_u64(ref + RR_OFF_PRIM_VALUE) : 0;
         if (PL(str)) u_string(str, stage[j].clan_tag, sizeof(stage[j].clan_tag));
     }
 }
@@ -4075,6 +4502,91 @@ static void rig_dump_qwords(FILE* f, const char* tag, uint64_t base, unsigned by
         memcpy(&v, buf + i, 8);
         fprintf(f, "  %s+0x%02X = 0x%llX\n", tag, i, (unsigned long long)v);
     }
+}
+
+
+/* World-marker probe: dump the raw shape of a few entries per world
+ * dictionary so the position carrier is measured, not guessed. */
+int game_wm_probe(FILE* f) {
+    static const unsigned offs[] = {
+        RR_OFF_WEM_BATTLE_CHARS,
+        RR_OFF_WEM_CONTAINERS, RR_OFF_WEM_DOORS, RR_OFF_WEM_DROPPED_LOOT,
+        RR_OFF_WEM_LOOT_NODES, RR_OFF_WEM_STORAGES, RR_OFF_WEM_PLOT_CONTAINERS,
+        RR_OFF_WEM_CARS, RR_OFF_WEM_VEHICLES, RR_OFF_WEM_HELIS,
+        RR_OFF_WEM_CARGOS, RR_OFF_WEM_MONEY_WB
+    };
+    static const char* names[] = {
+        "BattleCharacters","Containers","Doors","DroppedLoot","LootNodes","Storages","PlotContainers",
+        "Cars","Vehicles","Helis","Cargos","MoneyWB"
+    };
+    if (!f) return 0;
+    HANDLE worker = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)(void*)game_init, NULL, 0, NULL);
+    for (int i = 0; i < 90; ++i) {
+        if (PL(g_world)) break;
+        if (worker && WaitForSingleObject(worker, 150) == WAIT_OBJECT_0) break;
+    }
+    if (worker) CloseHandle(worker);
+    fprintf(f, "wmprobe world=0x%llX k_world=0x%llX cam=0x%llX\n",
+            (unsigned long long)g_world, (unsigned long long)g_k_world,
+            (unsigned long long)g_cam_obj);
+    if (!PL(g_world)) { fprintf(f, "wmprobe: no world\n"); return 0; }
+
+    for (size_t s = 0; s < sizeof(offs)/sizeof(offs[0]); ++s) {
+        uint64_t dict = rr_u64(g_world + offs[s]), entries = 0;
+        int n = 0, stride = 0;
+        if (!u_dict(dict, &n, &entries, &stride)) {
+            fprintf(f, "\n[%s] off=0x%X dict=0x%llX (no dict)\n",
+                    names[s], offs[s], (unsigned long long)dict);
+            continue;
+        }
+        fprintf(f, "\n[%s] off=0x%X dict=0x%llX n=%d stride=0x%X\n",
+                names[s], offs[s], (unsigned long long)dict, n, stride);
+        int shown = 0;
+        for (int i = 0; i < n && shown < 3; ++i) {
+            uint8_t row[0x20]; uint64_t obj = 0;
+            if (!rr_read(entries + (uint64_t)i * (uint64_t)stride, row, sizeof row)) break;
+            memcpy(&obj, row + 0x10, 8);
+            if (!PL(obj)) continue;
+            ++shown;
+            char cn[96] = "?";
+            uint64_t k = u_klass(obj);
+            if (PL(k)) class_name(k, cn, sizeof cn);
+            fprintf(f, "  obj=0x%llX class='%s'\n", (unsigned long long)obj, cn);
+            /* floats where a position usually sits */
+            static const unsigned voffs[] = { 0x18,0x20,0x24,0x28,0x2C,0x30,0x34,0x38,0x40,0x48,0x50,0x58,0x60,0x68,0x70,0x78,0x80,0x88,0x90,0xC0,0xD0 };
+            for (size_t v = 0; v < sizeof(voffs)/sizeof(voffs[0]); ++v) {
+                float t[3] = {0,0,0};
+                if (!rr_read(obj + voffs[v], t, sizeof t)) continue;
+                int fin = isfinite(t[0]) && isfinite(t[1]) && isfinite(t[2]);
+                int inb = fin && fabsf(t[0]) < 20000.0f && fabsf(t[1]) < 20000.0f && fabsf(t[2]) < 20000.0f;
+                int nonz = fin && (fabsf(t[0]) + fabsf(t[1]) + fabsf(t[2])) > 0.01f;
+                if (inb && nonz)
+                    fprintf(f, "    vec@0x%X = %.2f %.2f %.2f\n", voffs[v], t[0], t[1], t[2]);
+            }
+            /* pointer fields with their pointee class, and the pointee's first floats */
+            for (unsigned o = 0x10; o <= 0xF0; o += 8) {
+                uint64_t p = rr_u64(obj + o);
+                if (!PL(p)) continue;
+                char pc[96] = "?";
+                uint64_t pk = u_klass(p);
+                if (PL(pk)) class_name(pk, pc, sizeof pc);
+                if (!strcmp(pc, "?")) continue;
+                fprintf(f, "    ptr@0x%X -> 0x%llX '%s'\n",
+                        o, (unsigned long long)p, pc);
+                /* only chase carriers that can hold a world position */
+                if (!strstr(pc, "Transform") && !strstr(pc, "Position")) continue;
+                for (unsigned q = 0x08; q <= 0x60; q += 4) {
+                    float t[3] = {0,0,0};
+                    if (!rr_read(p + q, t, sizeof t)) continue;
+                    if (!isfinite(t[0]) || !isfinite(t[1]) || !isfinite(t[2])) continue;
+                    if (fabsf(t[0]) > 20000.0f || fabsf(t[1]) > 20000.0f || fabsf(t[2]) > 20000.0f) continue;
+                    if ((fabsf(t[0]) + fabsf(t[1]) + fabsf(t[2])) < 0.01f) continue;
+                    fprintf(f, "       +%02X = %.2f %.2f %.2f\n", q, t[0], t[1], t[2]);
+                }
+            }
+        }
+    }
+    return 1;
 }
 
 int game_rig_probe(FILE* f) {
@@ -4249,7 +4761,66 @@ static void cache_mesh_views(ENT_CACHE* stage, int count) {
     if (previous_count>0) memcpy(previous,g_cache,(size_t)previous_count*sizeof(previous[0]));
     if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
     uint64_t updater = g_views_updater, battle = g_battle;
-    if (!views_updater_valid(updater, battle) || rr_u64(battle + RR_OFF_BATTLE_WORLD) != g_world) goto retain;
+    if (!views_updater_valid(updater, battle) || rr_u64(battle + RR_OFF_BATTLE_WORLD) != g_world) {
+        uint64_t views[64];
+        int vn = gom_collect_components("BattleCharacterEntityView", views, 64);
+        if (vn > 0) {
+            for (int j = 0; j < count; ++j) {
+                if (!PL(stage[j].tr)) continue;
+                RR_V3 pp;
+                if (!read_transform3(stage[j].tr, &pp)) continue;
+                for (int v = 0; v < vn; ++v) {
+                    uint64_t mv = rr_u64(views[v] + 0x20);
+                    uint64_t comp = PL(mv) ? rr_u64(mv + 0x20) : 0;
+                    uint64_t native = PL(comp) ? rr_u64(comp + 0x10) : 0;
+                    RR_V3 vp;
+                    if (!PL(native) || !rr_read(native + 0x38, &vp, sizeof vp)) continue;
+                    float dx = vp.x - pp.x, dy = vp.y - pp.y, dz = vp.z - pp.z;
+                    if (dx * dx + dy * dy + dz * dz > 9.0f) continue;
+                    ENT_CACHE tmp = stage[j];
+                    if (!mesh_from_root_transform(&tmp, views[v])) continue;
+                    cache_cham_rig(&tmp, &stage[j]);
+                    if (tmp.cham_ready) {
+                        stage[j].mesh_h = tmp.mesh_h;
+                        memcpy(stage[j].mesh_idx, tmp.mesh_idx, sizeof(stage[j].mesh_idx));
+                        memcpy(stage[j].mesh_native, tmp.mesh_native, sizeof(stage[j].mesh_native));
+                        memcpy(stage[j].cham_idx, tmp.cham_idx, sizeof(stage[j].cham_idx));
+                        memcpy(stage[j].cham_native, tmp.cham_native, sizeof(stage[j].cham_native));
+                        stage[j].mesh_first = tmp.mesh_first;
+                        stage[j].mesh_span = tmp.mesh_span;
+                        stage[j].cham_ready = 1;
+                    }
+                    break;
+                }
+            }
+        }
+        /* Last native fallback: on this build TransformModel keeps the
+         * native Transform at +0x30, so (tr+0x20)+0x10 resolves it. */
+        int trmapped = 0;
+        for (int j = 0; j < count; ++j) {
+            if (!PL(stage[j].tr)) continue;
+            ENT_CACHE tmp = stage[j];
+            if (!mesh_from_native_transform(&tmp, stage[j].tr + 0x20)) continue;
+            cache_cham_rig(&tmp, &stage[j]);
+            if (!tmp.cham_ready) continue;
+            stage[j].mesh_h = tmp.mesh_h;
+            memcpy(stage[j].mesh_idx, tmp.mesh_idx, sizeof(stage[j].mesh_idx));
+            memcpy(stage[j].mesh_native, tmp.mesh_native, sizeof(stage[j].mesh_native));
+            memcpy(stage[j].cham_idx, tmp.cham_idx, sizeof(stage[j].cham_idx));
+            memcpy(stage[j].cham_native, tmp.cham_native, sizeof(stage[j].cham_native));
+            stage[j].mesh_first = tmp.mesh_first;
+            stage[j].mesh_span = tmp.mesh_span;
+            stage[j].cham_ready = 1;
+            ++trmapped;
+        }
+        if (trmapped) {
+            if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
+            memcpy(g_cache, stage, (size_t)count * sizeof(stage[0]));
+            g_ncache = count;
+            if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
+        }
+        goto retain;
+    }
     uint64_t dict = rr_u64(updater + RR_OFF_VIEWS_CHARACTERS), entries = 0;
     int n = 0, stride = 0;
     if (!u_dict(dict, &n, &entries, &stride) || n > 4096 || stride != 0x18) goto retain;
@@ -4471,7 +5042,7 @@ static int cache_from_battle(void) {
  * container layout, so this is the same reader used as the fallback. */
 static int cache_from_entities(void) { return cache_from_world(); }
 
-static int cache_from_world(void) {
+static int cache_from_world_impl(void) {
     if (!PL(g_world) || !g_k_world) { InterlockedExchange(&g_diag_wf, 1); return -1; }
     { static LONG c; if (InterlockedIncrement(&c) <= 40)
         dlog("cache_world enter w=0x%llX", (unsigned long long)g_world); }
@@ -4542,6 +5113,20 @@ static int cache_from_world(void) {
     cache_mesh_views(g_stage, count);
     publish_cache(g_stage, count);
     return count;
+}
+
+static int cache_from_world(void) {
+    __try {
+        return cache_from_world_impl();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        static LONG n;
+        if (InterlockedIncrement(&n) <= 6)
+            dlog("[fault] roster code=0x%08lX world=0x%llX",
+                 GetExceptionCode(), (unsigned long long)g_world);
+        InterlockedIncrement(&g_rej_fault);
+        return -2;
+    }
 }
 
 /* Read world collections independently. Each position is validated against its
@@ -4637,87 +5222,222 @@ static const WORLD_KIND* world_kind_of(uint64_t obj) {
     return NULL;
 }
 
-/* World position of a prop. Container and door models carry a position model;
- * everything else carries a transform. Rather than one offset constant per
- * prefab family, the object's own pointer fields are probed and the first that
- * names a known carrier wins.
- */
-/* Position carrier lookup.
+/* ---- world position resolver --------------------------------------------
  *
- * The class names carry a namespace ("Models.Models.PositionModel") and the
- * variants the game generates per prefab, so the test is a substring match on
- * the resolved name rather than an exact one. Exact matching classified every
- * entity and then found a position for none of them.
+ * Measured live with --wmprobe on this build:
+ *   ContainerModel / LootModel / DoorModel : <ptr> -> PositionModel /
+ *       InteractPositionModel, world X at +0x10
+ *   VehicleModel (0x28), CarModel (0xC0), HelicopterModel (0x70):
+ *       VehicleTransformModel, world position at +0x38 (TRS matrix)
+ *   MoneyWorkbenchModel : raw Vector3 at +0x20
+ * Answers are memoised per class so a frame costs one class read per object.
  */
+typedef struct { char cls[48]; unsigned ptr_off, pos_off, direct_off; } POSTAB;
+static POSTAB g_postab[96];
+static volatile LONG g_postab_n;
+
+static int vec3_sane(const RR_V3* v) {
+    if (!isfinite(v->x) || !isfinite(v->y) || !isfinite(v->z)) return 0;
+    if (fabsf(v->x) > 20000.0f || fabsf(v->y) > 20000.0f || fabsf(v->z) > 20000.0f) return 0;
+    if (v->y < -500.0f || v->y > 4000.0f) return 0;
+    return (fabsf(v->x) + fabsf(v->y) + fabsf(v->z)) > 0.05f;
+}
+static int read_vec3(uint64_t a, RR_V3* out) {
+    RR_V3 v;
+    if (!rr_read(a, &v, sizeof v)) return 0;
+    if (!vec3_sane(&v)) return 0;
+    *out = v;
+    return 1;
+}
+
+/* TransformModel stores X/Y/Z in separate float fields (0x10/0x18/0x20),
+ * not as one contiguous Vector3. Reading 12 bytes from 0x10 returned X, pad,
+ * Y and failed the sanity check for almost every world entity. */
+static int read_transform3(uint64_t p, RR_V3* out) {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!rr_read(p + 0x10, &x, sizeof x) ||
+        !rr_read(p + 0x18, &y, sizeof y) ||
+        !rr_read(p + 0x20, &z, sizeof z)) return 0;
+    RR_V3 v = { x, y, z };
+    if (!vec3_sane(&v)) return 0;
+    *out = v;
+    return 1;
+}
+static const POSTAB* postab_find(const char* cls) {
+    LONG n = InterlockedCompareExchange(&g_postab_n, 0, 0);
+    for (LONG i = 0; i < n && i < (LONG)(sizeof g_postab / sizeof g_postab[0]); ++i)
+        if (!strcmp(g_postab[i].cls, cls)) return &g_postab[i];
+    return NULL;
+}
+static void postab_add(const char* cls, unsigned ptr_off, unsigned pos_off, unsigned direct_off) {
+    LONG i = InterlockedIncrement(&g_postab_n) - 1;
+    if (i < 0 || i >= (LONG)(sizeof g_postab / sizeof g_postab[0])) return;
+    _snprintf_s(g_postab[i].cls, sizeof g_postab[i].cls, _TRUNCATE, "%s", cls);
+    g_postab[i].ptr_off = ptr_off;
+    g_postab[i].pos_off = pos_off;
+    g_postab[i].direct_off = direct_off;
+}
+
 static int prop_position(uint64_t obj, RR_V3* out) {
-    static const struct { const char* klass; unsigned offset; } carriers[] = {
-        { "InteractPositionModel", RR_OFF_INTERACT_POS_X },
-        { "PositionModel",         RR_OFF_POS_X          },
-        { "TransformModel",        RR_OFF_TRANSFORM_X    },
-    };
-    uint64_t head[12];
-    if (!rr_read(obj + 0x10, head, sizeof head)) return 0;
-    for (size_t c = 0; c < sizeof(carriers) / sizeof(carriers[0]); ++c) {
-        for (size_t i = 0; i < sizeof(head) / sizeof(head[0]); ++i) {
-            if (!PL(head[i])) continue;
-            uint64_t k = u_klass(head[i]);
-            char cn[96] = "";
-            if (!PL(k) || !class_name(k, cn, sizeof cn)) continue;
-            if (!strstr(cn, carriers[c].klass)) continue;
-            RR_V3 v;
-            if (!rr_read(head[i] + carriers[c].offset, &v, sizeof v)) continue;
-            if (!isfinite(v.x) || !isfinite(v.y) || !isfinite(v.z)) continue;
-            if (fabsf(v.x) > 500000 || fabsf(v.y) > 500000 || fabsf(v.z) > 500000) continue;
-            *out = v;
-            return 1;
+    char cn[64] = "";
+    uint64_t k = u_klass(obj);
+    if (!PL(k) || !class_name(k, cn, sizeof cn) || !cn[0]) return 0;
+
+    const POSTAB* t = postab_find(cn);
+    if (t) {
+        if (t->direct_off) return read_vec3(obj + t->direct_off, out);
+        if (!t->ptr_off) return 0;
+        uint64_t p = rr_u64(obj + t->ptr_off);
+        if (!PL(p)) return 0;
+        {
+            char pcn[64] = "";
+            uint64_t pk = u_klass(p);
+            if (PL(pk) && class_name(pk, pcn, sizeof pcn) && strstr(pcn, "TransformModel"))
+                return read_transform3(p, out);
+        }
+        return read_vec3(p + t->pos_off, out);
+    }
+
+    if (strstr(cn, "Vehicle") || strstr(cn, "CarModel") || strstr(cn, "Helicopter")) {
+        static const unsigned po[] = { 0x28, 0xC0, 0x70 };
+        for (size_t i = 0; i < sizeof po / sizeof po[0]; ++i) {
+            uint64_t p = rr_u64(obj + po[i]);
+            if (!PL(p)) continue;
+            if (read_transform3(p, out)) { postab_add(cn, po[i], 0x10, 0); return 1; }
+            if (read_vec3(p + 0x38, out)) { postab_add(cn, po[i], 0x38, 0); return 1; }
+            if (read_vec3(p + 0x10, out)) { postab_add(cn, po[i], 0x10, 0); return 1; }
         }
     }
+    /* Measured from the current dump:
+     *   LootNodeModel +0x10 -> LocationLootNodeDescription, Position +0x38
+     *   ContainerModel +0x28 -> PositionModel (+0x10), or Description +0x18
+     *       -> LocationContainerDescription, Position +0x30
+     *   DoorModel +0x38 -> InteractPositionModel (+0x10)
+     *   LootModel +0x20 -> TransformModel (X/Y/Z at +0x10/18/20)
+     * These are the bulk of the world markers; resolving them explicitly
+     * avoids the generic child scan rejecting the row. */
+    if (strstr(cn, "LootNode")) {
+        uint64_t desc = rr_u64(obj + 0x10);
+        if (PL(desc) && read_vec3(desc + 0x38, out)) { postab_add(cn, 0x10, 0x38, 0); return 1; }
+    }
+    if (strstr(cn, "Container")) {
+        uint64_t pm = rr_u64(obj + 0x28);
+        if (PL(pm) && read_vec3(pm + 0x10, out)) { postab_add(cn, 0x28, 0x10, 0); return 1; }
+        uint64_t desc = rr_u64(obj + 0x18);
+        if (PL(desc) && read_vec3(desc + 0x30, out)) { postab_add(cn, 0x18, 0x30, 0); return 1; }
+    }
+    if (strstr(cn, "Door")) {
+        uint64_t pm = rr_u64(obj + 0x38);
+        if (PL(pm) && read_vec3(pm + 0x10, out)) { postab_add(cn, 0x38, 0x10, 0); return 1; }
+    }
+    if (strstr(cn, "Loot") && !strstr(cn, "VehicleLoot")) {
+        uint64_t tr = rr_u64(obj + 0x20);
+        if (PL(tr) && read_transform3(tr, out)) { postab_add(cn, 0x20, 0x10, 0); return 1; }
+        uint64_t pm = rr_u64(obj + 0x28);
+        if (PL(pm) && read_vec3(pm + 0x10, out)) { postab_add(cn, 0x28, 0x10, 0); return 1; }
+    }
+    if (strstr(cn, "Workbench")) {
+        if (read_vec3(obj + 0x20, out)) { postab_add(cn, 0, 0, 0x20); return 1; }
+        if (read_vec3(obj + 0x28, out)) { postab_add(cn, 0, 0, 0x28); return 1; }
+    }
+    for (unsigned o = 0x10; o <= 0x48; o += 8) {
+        uint64_t p = rr_u64(obj + o);
+        if (!PL(p)) continue;
+        if (read_vec3(p + 0x10, out)) { postab_add(cn, o, 0x10, 0); return 1; }
+    }
+    for (unsigned o = 0x50; o <= 0x100; o += 8) {
+        uint64_t p = rr_u64(obj + o);
+        if (!PL(p)) continue;
+        char pcn[64] = "";
+        uint64_t pk = u_klass(p);
+        if (!PL(pk) || !class_name(pk, pcn, sizeof pcn)) continue;
+        if (!strstr(pcn, "Transform") && !strstr(pcn, "Position")) continue;
+        if (strstr(pcn, "TransformModel") && read_transform3(p, out)) {
+            postab_add(cn, o, 0x10, 0); return 1;
+        }
+        if (read_vec3(p + 0x38, out)) { postab_add(cn, o, 0x38, 0); return 1; }
+        if (read_vec3(p + 0x10, out)) { postab_add(cn, o, 0x10, 0); return 1; }
+    }
     return 0;
+}
+
+/* ---- world dictionary discovery ----------------------------------------
+ *
+ * The documented per-build offsets shifted again (doors/loot nodes/storages
+ * read "no dict" at their slots), so the world object's own slots are walked
+ * once per world and every real dictionary whose first entries resolve to a
+ * known world class is kept. Self-healing after a game update.
+ */
+typedef struct { unsigned off; int kind; const char* label; } WEM_SLOT;
+static WEM_SLOT g_wem[64];
+static int g_wem_n;
+static uint64_t g_wem_world;
+
+static void wem_discover(uint64_t world) {
+    if (world == g_wem_world && g_wem_n > 0) return;
+    g_wem_world = world;
+    g_wem_n = 0;
+    /* Only the documented private dictionary slots. The old 0x10..0x980
+     * sweep dereferenced unrelated world fields and crashed the overlay
+     * inside wem_discover before the reader could publish. */
+    static const unsigned kWorldDictOff[] = {
+        0x18, 0x20, 0x38, 0x40, 0x48, 0x58, 0x60, 0x68, 0xB0, 0xC8,
+        0xE0, 0x110, 0x128, 0x140, 0x158, 0x210, 0x218, 0x268, 0x290,
+        0x2B0, 0x2B8, 0x2D8, 0x2F0
+    };
+    for (unsigned wi = 0; wi < sizeof(kWorldDictOff) / sizeof(kWorldDictOff[0]); ++wi) {
+        unsigned off = kWorldDictOff[wi];
+        uint64_t d = rr_u64(world + off);
+        if (!PL(d)) continue;
+        int n = 0, st = 0; uint64_t e = 0;
+        if (!u_dict(d, &n, &e, &st) || st != 0x18 || n <= 0) continue;
+        /* Do not require the first 1..4 rows to classify: some dictionaries
+         * start with an empty/recycled entry, and _battleCharacters is a
+         * player dictionary that no world kind matches. A dictionary with at
+         * least one readable object is walked; cache_world_markers classifies
+         * every row individually. */
+        int objects = 0;
+        for (int i = 0; i < n && i < 8 && !objects; ++i) {
+            uint8_t row[0x18]; uint64_t obj = 0;
+            if (!rr_read(e + (uint64_t)i * 0x18, row, sizeof row)) break;
+            memcpy(&obj, row + 0x10, 8);
+            if (PL(obj)) objects = 1;
+        }
+        if (!objects) continue;
+        if (g_wem_n >= (int)(sizeof g_wem / sizeof g_wem[0])) break;
+        g_wem[g_wem_n].off = off;
+        g_wem[g_wem_n].kind = 0;
+        g_wem[g_wem_n].label = "?";
+        ++g_wem_n;
+    }
+    dlog("[wem] world=%llx dicts=%d", (unsigned long long)world, g_wem_n);
+    for (int i = 0; i < g_wem_n; ++i)
+        dlog("[wem] off=0x%X kind=%d '%s'", g_wem[i].off, g_wem[i].kind, g_wem[i].label);
 }
 
 /* Every world dictionary whose entries can carry a marker. The type check now
  * happens after the read, so one table covers containers, machines and every
  * other static prop without a per-kind offset constant.
  */
-static void cache_world_markers(void) {
+static void cache_world_markers_impl(void) {
     /* Every dictionary that can hold a world prop. Offsets come from the
      * current dump of WorldEntitiesModel; adding a category here is all a new
      * marker type needs, the classification below is name based.
      */
-    static const unsigned dict_offs[] = {
-        RR_OFF_WEM_CONTAINERS,      RR_OFF_WEM_DOORS,
-        RR_OFF_WEM_DROPPED_LOOT,    RR_OFF_WEM_VEHICLE_LOOT,
-        RR_OFF_WEM_LOOT_NODES,      RR_OFF_WEM_STORAGES,
-        RR_OFF_WEM_PLOT_CONTAINERS, RR_OFF_WEM_SAFE_DOORS,
-        RR_OFF_WEM_LOCATION_DOORS,  RR_OFF_WEM_BUILDER_DOORS,
-        RR_OFF_WEM_CRYPTO_WB,       RR_OFF_WEM_CARGO_OPEN_WB,
-        RR_OFF_WEM_MONEY_WB,        RR_OFF_WEM_FIRST_AID,
-        RR_OFF_WEM_COP_EQUIP,       RR_OFF_WEM_COP_REWARD,
-        RR_OFF_WEM_CASH_NODES,      RR_OFF_WEM_PLOT_LOOTS,
-        RR_OFF_WEM_CARGOS
-    };
     LOOT_CACHE staged[RR_MAX_WORLD_MARKERS];
     float distance2[RR_MAX_WORLD_MARKERS]; RR_V3 origin = {0, 0, 0};
     int total = 0; uint64_t world = g_world;
-    if (!PL(world) || rr_u64(world) != g_k_world) return;
+    if (!PL(world)) return;
+    wem_discover(world);
+    if (g_wem_n <= 0) return;
     uint64_t camera = g_cam_obj;
     int have_origin = camera_validate(camera) && rr_read(camera + RR_OFF_CAM_POS, &origin, sizeof origin) &&
         isfinite(origin.x) && isfinite(origin.y) && isfinite(origin.z);
     BR_Config* cfg = br_get();
-    for (size_t s = 0; s < sizeof(dict_offs) / sizeof(dict_offs[0]); ++s) {
-        uint64_t dict = rr_u64(world + dict_offs[s]), entries = 0;
+    for (int s = 0; s < g_wem_n; ++s) {
+        uint64_t dict = rr_u64(world + g_wem[s].off), entries = 0;
         int n = 0, stride = 0;
         int ok_dict = u_dict(dict, &n, &entries, &stride) && n >= 0 && n <= 4096 && stride == 0x18;
-        {
-            static int logged;
-            if (logged < 40) {
-                char line[96];
-                snprintf(line, sizeof line, "wm[%zu] off=0x%X dict=%p ok=%d n=%d stride=0x%X",
-                         s, dict_offs[s], (void*)(uintptr_t)dict, ok_dict, n, stride);
-                dlog("%s", line);
-                ++logged;
-            }
-        }
         if (!ok_dict) continue;
         g_wm_dicts++;
         g_wm_entries += n;
@@ -4733,7 +5453,7 @@ static void cache_world_markers(void) {
                     char cn[96] = "?";
                     uint64_t kl = u_klass(obj);
                     if (PL(kl)) class_name(kl, cn, sizeof cn);
-                    dlog("entry off=0x%X obj=%p class='%s'", dict_offs[s], (void*)(uintptr_t)obj, cn);
+                    dlog("entry off=0x%X obj=%p class='%s'", g_wem[s].off, (void*)(uintptr_t)obj, cn);
                     ++shown;
                 }
             }
@@ -4749,7 +5469,7 @@ static void cache_world_markers(void) {
              * a dense loot field used to consume the whole budget and starve
              * every other category, which read as "world ESP does not work".
              */
-            int per_dict = RR_MAX_WORLD_MARKERS / (int)(sizeof(dict_offs) / sizeof(dict_offs[0]));
+            int per_dict = RR_MAX_WORLD_MARKERS / (g_wem_n > 0 ? g_wem_n : 1);
             if (per_dict < 8) per_dict = 8;
             int at = rr_world_marker_reserve(distance2, category_start, &total,
                                              per_dict, score, have_origin);
@@ -4796,11 +5516,22 @@ static void cache_world_markers(void) {
             else if (m->value == -3) snprintf(m->name, sizeof m->name, "Alarm: hacked");
         }
     }
-    if (world != g_world || rr_u64(world) != g_k_world) return;
+    if (world != g_world) return;
     if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
     memcpy(g_world_markers, staged, sizeof(staged[0]) * (size_t)total);
     g_nworld_markers = total; g_markers_world = world; g_markers_stamp = GetTickCount();
     if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
+}
+
+static void cache_world_markers(void) {
+    __try {
+        cache_world_markers_impl();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        static LONG n;
+        if (InterlockedIncrement(&n) <= 6)
+            dlog("[fault] world markers code=0x%08lX", GetExceptionCode());
+    }
 }
 
 /* World membership defines hiding-object coverage. Cosmetic type delegates
@@ -4860,10 +5591,14 @@ static void cache_loot(int kind) {
     LOOT_CACHE staged[RR_MAX_LOOT];
     int total=0;
     uint64_t dict=rr_u64(world+(kind==1?RR_OFF_WEM_LOOTS:RR_OFF_WEM_LOOT_NODES)), entries=0;
-    int used=0,n=0,stride=0;
+    int n=0,stride=0;
     memset(st,0,sizeof st);
-    if (!rr_ok() || (dict && (!PL(dict) || !rr_read(dict+U_DICT_COUNT,&used,4) || used<0 || used>4096))) return;
-    if (used && (!u_dict(dict,&n,&entries,&stride) || n!=used || stride!=0x18)) return;
+    /* u_dict is the single source for the header. rr_ok() is a process-wide
+     * last-read flag, so another worker could clear it between our read and
+     * the check and drop every vehicle/loot dictionary (live: veh=0 with 25
+     * cars in the world). The count can also change between two reads. */
+    if (!PL(dict) || !u_dict(dict,&n,&entries,&stride) || stride!=0x18 ||
+        n<0 || n>4096) return;
     for (int i=0;i<n && total<RR_MAX_LOOT;++i) {
         uint8_t entry[0x18]; int32_t key; uint64_t obj;
         if (!rr_read(entries+(uint64_t)i*0x18,entry,sizeof(entry))) break;
@@ -5222,7 +5957,10 @@ static void cache_vehicle_views(VEH_CACHE* vehicles, int count) {
 static void vehicle_owner_role(uint64_t object, int kind, char* role, size_t capacity) {
     if (!capacity) return;
     role[0] = 0;
-    uint64_t model = rr_u64(object + (kind ? RR_OFF_HELI_OWNER_ROLE : RR_OFF_CAR_OWNER_ROLE));
+    const unsigned role_off = kind == 0 ? RR_OFF_CAR_OWNER_ROLE
+                             : kind == 1 ? RR_OFF_HELI_OWNER_ROLE
+                                         : RR_OFF_VEHICLE_OWNER_ROLE;
+    uint64_t model = rr_u64(object + role_off);
     if (!u_is(model, "PrimitiveModel`1")) return;
     uint64_t data = rr_u64(model + 0x10);
     if (!u_is(data, "ReferenceData`1")) return;
@@ -5233,29 +5971,51 @@ static void vehicle_owner_role(uint64_t object, int kind, char* role, size_t cap
 
 static void cache_vehicles(void) {
     uint64_t world = g_world, klass = 0;
-    if (!PL(world) || !rr_read(world, &klass, 8) || klass != g_k_world) return;
+    if (!PL(world) || !rr_read(world, &klass, 8) || klass != g_k_world) {
+        static LONG once;
+        if (InterlockedIncrement(&once) <= 4)
+            dlog("[veh] reject world=%llx klass=%llx gk=%llx",
+                 (unsigned long long)world, (unsigned long long)klass,
+                 (unsigned long long)g_k_world);
+        return;
+    }
     int count = 0;
-    for (int kind = 0; kind < 2; ++kind) {
+    /* 0 = CarModel (_cars), 1 = HelicopterModel (_helicopters),
+     * 2 = VehicleModel (_vehicles: vans/trucks). Every kind publishes the
+     * same marker row so the renderer can draw all of them. */
+    for (int kind = 0; kind < 3; ++kind) {
         int begin = count, failed = 0;
-        uint64_t dict = rr_u64(world + (kind ? RR_OFF_WEM_HELICOPTERS : RR_OFF_WEM_CARS));
-        int used = 0;
-        if (!rr_ok() || (dict && (!PL(dict) || !rr_read(dict + U_DICT_COUNT, &used, 4) || used < 0 || used > 4096))) failed = 1;
+        uint64_t dict = rr_u64(world + (kind == 0 ? RR_OFF_WEM_CARS
+                                           : kind == 1 ? RR_OFF_WEM_HELICOPTERS
+                                                       : RR_OFF_WEM_VEHICLES));
+        const char* want_class = kind == 0 ? "CarModel"
+                               : kind == 1 ? "HelicopterModel" : "VehicleModel";
+        const unsigned id_off = kind == 1 ? RR_OFF_HELI_ID : RR_OFF_CAR_ID;
+        const unsigned tr_off = kind == 0 ? RR_OFF_CAR_TRANSFORM
+                              : kind == 1 ? RR_OFF_HELI_TRANSFORM
+                                          : RR_OFF_VEHICLE_TRANSFORM;
+        const unsigned seats_off = kind == 0 ? RR_OFF_CAR_SEATS
+                                 : kind == 1 ? RR_OFF_HELI_SEATS
+                                             : RR_OFF_VEHICLE_SEATS;
+        const unsigned engine_off = kind == 0 ? RR_OFF_CAR_ENGINE : RR_OFF_VEHICLE_ENGINE;
+        const unsigned owner_off = kind == 0 ? RR_OFF_CAR_CHAR_OWNER : RR_OFF_VEHICLE_CHAR_OWNER;
         int n = 0, stride = 0; uint64_t entries = 0;
-        /* Tolerate a concurrent dict mutation: the game spawns and
-         * despawns vehicles between the count read and the entry parse,
-         * and the old `n != used` rejection dropped the WHOLE vehicle kind
-         * for that pass ("not all cars are in ESP"). u_dict's own bounds
-         * checks are the safety net; trust its entry count. */
-        if (!failed && used && (!u_dict(dict, &n, &entries, &stride) || stride != 0x18)) failed = 1;
+        if (!PL(dict) || !u_dict(dict, &n, &entries, &stride) || stride != 0x18 ||
+            n < 0 || n > 4096) failed = 1;
+        dlog("[veh] kind=%d dict=%llx n=%d stride=%x failed=%d", kind,
+             (unsigned long long)dict, n, stride, failed);
+        /* Tolerate a concurrent dict mutation: the game spawns and despawns
+         * vehicles between reads. u_dict's own bounds checks are the safety
+         * net; trust its entry count instead of comparing a second read. */
         for (int i = 0; !failed && i < n && count < RR_MAX_VEHICLES; ++i) {
             uint8_t entry[0x18], head[(RR_OFF_CAR_ID > RR_OFF_HELI_ID ? RR_OFF_CAR_ID : RR_OFF_HELI_ID) + 4];
             int32_t key, id; uint64_t obj, k;
             if (!rr_read(entries + (uint64_t)i * 0x18, entry, sizeof(entry))) { failed = 1; break; }
             memcpy(&key, entry + 8, 4); memcpy(&obj, entry + 0x10, 8);
             if (!PL(obj) || !rr_read(obj, head, sizeof(head))) continue;
-            memcpy(&k, head, 8); memcpy(&id, head + (kind ? RR_OFF_HELI_ID : RR_OFF_CAR_ID), 4);
-            if (id != key || !class_named(k, kind ? "HelicopterModel" : "CarModel")) continue;
-            uint64_t tr = rr_u64(obj + (kind ? RR_OFF_HELI_TRANSFORM : RR_OFF_CAR_TRANSFORM));
+            memcpy(&k, head, 8); memcpy(&id, head + id_off, 4);
+            if (id != key || !class_named(k, want_class)) continue;
+            uint64_t tr = rr_u64(obj + tr_off);
             if (!PL(tr)) continue;
             VEH_CACHE* v = &g_vehicles_stage[count];
             memset(v, 0, sizeof(*v));
@@ -5265,8 +6025,7 @@ static void cache_vehicles(void) {
              * CarModel and VehicleModel keep it at the same relative spot.
              */
             {
-                uint64_t owner = rr_u64(obj + (kind ? RR_OFF_VEHICLE_CHAR_OWNER
-                                                    : RR_OFF_CAR_CHAR_OWNER));
+                uint64_t owner = rr_u64(obj + owner_off);
                 if (PL(owner)) {
                     uint64_t nick = rr_u64(owner + 0x10);   /* OwnerNickname prim */
                     char nick_buf[48] = {0};
@@ -5274,7 +6033,7 @@ static void cache_vehicles(void) {
                         snprintf(v->role, sizeof v->role, "%s", nick_buf);
                 }
                 /* Engine on/off lives on the engine model, one bool. */
-                uint64_t eng = rr_u64(obj + (kind ? RR_OFF_VEHICLE_ENGINE : RR_OFF_CAR_ENGINE));
+                uint64_t eng = rr_u64(obj + engine_off);
                 if (PL(eng)) v->occupants = (rr_u64(eng + 0x10) ? 1 : 0);  /* running */
             }
             int want_seats = br_get()->show_vehicle_markers && br_get()->show_vehicle_occupants;
@@ -5282,13 +6041,18 @@ static void cache_vehicles(void) {
             want_seats |= br_get()->show_vehicles;
 #endif
             if (want_seats) {
-                uint64_t seats=rr_u64(obj+(kind?RR_OFF_HELI_SEATS:RR_OFF_CAR_SEATS));
+                uint64_t seats=rr_u64(obj+seats_off);
                 v->occupants_known=vehicle_seat_count(seats,&v->occupants);
             }
-            uint64_t desc = rr_u64(obj + (kind ? RR_OFF_HELI_DESC : RR_OFF_CAR_DESC));
-            uint64_t name = PL(desc) ? rr_u64(desc + 0x10) : 0;
-            if (PL(name)) u_string(name, v->name, sizeof(v->name));
-            if (!v->name[0]) snprintf(v->name, sizeof(v->name), "%s", kind ? "HELICOPTER" : "CAR");
+            if (kind == 2) {
+                snprintf(v->name, sizeof(v->name), "%s", "VAN");
+            } else {
+                uint64_t desc = rr_u64(obj + (kind ? RR_OFF_HELI_DESC : RR_OFF_CAR_DESC));
+                uint64_t name = PL(desc) ? rr_u64(desc + 0x10) : 0;
+                if (PL(name)) u_string(name, v->name, sizeof(v->name));
+                if (!v->name[0])
+                    snprintf(v->name, sizeof(v->name), "%s", kind ? "HELI" : "CAR");
+            }
             ++count;
         }
         if (failed) {
@@ -5303,6 +6067,32 @@ static void cache_vehicles(void) {
             if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
         }
     }
+    /* _cars and _vehicles describe the same spawned entities on this build.
+     * Publishing both produced two cards ("CAR 14m" and "VAN 14m") on one
+     * car. Merge rows with the same id, or with world positions within 1 m;
+     * the CarModel row (kind 0) wins when both describe the same entity. */
+    for (int i = 0; i < count; ++i) {
+        for (int j = i + 1; j < count; ) {
+            int dup = (g_vehicles_stage[i].obj == g_vehicles_stage[j].obj) ||
+                      (g_vehicles_stage[i].id == g_vehicles_stage[j].id);
+            if (!dup && PL(g_vehicles_stage[i].tr) && PL(g_vehicles_stage[j].tr)) {
+                RR_V3 a, b;
+                if (rr_read(g_vehicles_stage[i].tr + 0x38, &a, sizeof a) &&
+                    rr_read(g_vehicles_stage[j].tr + 0x38, &b, sizeof b) &&
+                    isfinite(a.x) && isfinite(a.y) && isfinite(a.z) &&
+                    isfinite(b.x) && isfinite(b.y) && isfinite(b.z)) {
+                    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+                    if (dx * dx + dy * dy + dz * dz < 9.0f) dup = 1;
+                }
+            }
+            if (!dup) { ++j; continue; }
+            if (g_vehicles_stage[j].kind < g_vehicles_stage[i].kind)
+                g_vehicles_stage[i] = g_vehicles_stage[j];
+            for (int k = j; k + 1 < count; ++k) g_vehicles_stage[k] = g_vehicles_stage[k + 1];
+            --count;
+        }
+    }
+    dlog("[veh] count=%d world=%llx", count, (unsigned long long)world);
     if (world != g_world) return;
     for (int i = 0; i < count; ++i) g_vehicles_stage[i].render_depth = 0;
     cache_vehicle_views(g_vehicles_stage,count);
@@ -7314,6 +8104,7 @@ static int sa_any(void) {
 
 static DWORD WINAPI silent_worker(LPVOID p) {
     (void)p;
+    __try {
     LARGE_INTEGER freq;
     QueryPerformanceFrequency(&freq);
     const LONGLONG slot = freq.QuadPart / RR_SA_POLL_HZ;
@@ -7330,6 +8121,10 @@ static DWORD WINAPI silent_worker(LPVOID p) {
             Sleep(0);   /* yields the rest of the slot, never spins hot */
         }
     }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        InterlockedExchange(&g_sa_thread, 0);
+    }
+    return 0;
 }
 
 static void silent_start(void) {
@@ -7988,7 +8783,7 @@ int game_pose_diag_init(uint64_t world_hint) {
     }
     return 1;
 }
-int game_init(void) {
+static int game_init_impl(void) {
     uint32_t size = 0;
     game_phase_set(GAME_PHASE_INIT_MODULE);
     if (!rr_module("GameAssembly.dll", &g_module, &size)) {
@@ -8022,12 +8817,11 @@ int game_init(void) {
      * build, minutes when a 1.4 TB reservation is probed). The anchor chain
      * reads the manager and the roster directly and needs no heap list, so the
      * enumeration is deferred until the world class is actually missing. */
-    if (!PL(g_k_world) &&
-        (!PL(g_module) ||
-         !class_token_any(rr_u64(g_module + RR_SF_WORLDENTITIESMODEL))))
-        find_heap_regions();
-    else
-        dlog("[init] heap regions deferred (world class known)");
+    /* The GOM anchor and the roster dictionary need no region list. Walking
+     * the 1.2 TB VAD here blocked every fresh attach for minutes and produced
+     * the "No game" pill after a game restart. The worker builds regions only
+     * when the view/fallback path asks for them. */
+    dlog("[init] heap regions deferred");
     /* Class pointers live inside the target process: when the pid changes
      * they are stale by definition. Drop them here - and only here - so a
      * reattach to the same process keeps them (game_reattach_reset no longer
@@ -8103,6 +8897,11 @@ int game_init(void) {
     }
     if (g_k_world && !class_named(g_k_world, "WorldEntitiesModel")) g_k_world = 0;
     if (!g_k_world) g_k_world = resolve_world_class();
+    /* The view dictionary is process-local but stable for one game session.
+     * Reuse a cached updater only after the full class/battle validation. */
+    if (!PL(g_views_updater) && PL(g_saved_views) && PL(g_battle) &&
+        views_updater_valid(g_saved_views, g_battle))
+        g_views_updater = g_saved_views;
 
     /* A heap-wide sweep stalls the title for tens of seconds, which reads as a
      * freeze right after injection. With a live world the roster is cheap, so
@@ -8396,7 +9195,16 @@ static int party_has(int32_t id) {
     return 0;
 }
 
-static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
+/* Never hand an untrusted game string to CRT %s: a missing terminator made
+ * snprintf walk past the row and fault inside the CRT errno/output path. */
+static void copy_bounded(char* dst, size_t n, const char* src) {
+    if (!dst || !n) return;
+    if (!src) { dst[0] = 0; return; }
+    size_t i = 0;
+    while (i + 1 < n && src[i]) { dst[i] = src[i]; ++i; }
+    dst[i] = 0;
+}
+static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     if (!out || max <= 0) return 0;
     BR_Config* cfg = br_get();
 
@@ -8438,25 +9246,35 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     want_vehicles |= cfg->show_vehicles;
 #endif
     int nv = want_vehicles && g_vehicle_world == vehicle_world ? g_nvehicles : 0;
+    if (nv > RR_MAX_VEHICLES) nv = RR_MAX_VEHICLES;   /* stale count overflowed vsnap */
     if (nv > 0) memcpy(vsnap, g_vehicles, sizeof(VEH_CACHE) * (size_t)nv);
     uint64_t loot_world = g_world;
     DWORD now = GetTickCount();
     int hide_fresh=g_hide_world==g_world&&now-g_hide_stamp<1500;
     int nhide = hide_fresh ? g_nhide_objects : 0;
+    if (nhide > RR_MAX_HIDE_OBJECTS) nhide = RR_MAX_HIDE_OBJECTS;
     if (nhide > 0) memcpy(hide_snap, g_hide_objects, sizeof(hide_snap[0]) * (size_t)nhide);
     int hide_slots_known=hide_fresh&&g_hide_snapshot.slots_known;
     int nhide_slots=hide_slots_known?g_hide_snapshot.nslots:0;
+    if (nhide_slots > RR_MAX_PLAYERS) nhide_slots = RR_MAX_PLAYERS;
     if(nhide_slots>0)memcpy(hide_slots,g_hide_snapshot.slots,sizeof(hide_slots[0])*(size_t)nhide_slots);
     const int loot_enabled[] = { cfg->show_loot, cfg->show_loot_nodes };
     for (int slot = 0; slot < 2; ++slot) {
         if (!loot_enabled[slot] || g_loot_world[slot] != loot_world || now - g_loot_stamp[slot] >= 5000) continue;
         int count = g_nloot[slot];
-        memcpy(lsnap + nl, g_loot[slot], sizeof(LOOT_CACHE) * (size_t)count);
+        const int lcap = (int)(sizeof lsnap / sizeof lsnap[0]);
+        if (count > RR_MAX_LOOT) count = RR_MAX_LOOT;
+        if (count > lcap - nl) count = lcap - nl;
+        if (count > 0) memcpy(lsnap + nl, g_loot[slot], sizeof(LOOT_CACHE) * (size_t)count);
         nl += count;
     }
     if (g_markers_world == loot_world && now - g_markers_stamp < 5000) {
-        memcpy(lsnap + nl, g_world_markers, sizeof(LOOT_CACHE) * (size_t)g_nworld_markers);
-        nl += g_nworld_markers;
+        const int lcap = (int)(sizeof lsnap / sizeof lsnap[0]);
+        int mc = g_nworld_markers;
+        if (mc > RR_MAX_WORLD_MARKERS) mc = RR_MAX_WORLD_MARKERS;
+        if (mc > lcap - nl) mc = lcap - nl;
+        if (mc > 0) memcpy(lsnap + nl, g_world_markers, sizeof(LOOT_CACHE) * (size_t)mc);
+        nl += mc;
     }
     if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
 
@@ -8533,39 +9351,22 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->vel = track_velocity(snap[i].obj, sampled_pos, tnow);
         p->vel_at = tnow;
         if (snap[i].cham_ready) p->cham_rig = snap[i].cham_native[0];
-        p->health = -1;
-#ifndef RR_INTERNAL
-        if (cfg->show_health) {
-            uint64_t data = rr_u64(snap[i].obj + RR_OFF_CHAR_DATA);
-            uint64_t private_data = PL(data) ? rr_u64(data + RR_OFF_DATA_PRIVATE) : 0;
-            if (u_is(private_data, "BattleCharacterPrivateData")) {
-                uint64_t health = rr_u64(private_data + RR_OFF_PRIVATE_HEALTH); int32_t value = -1;
-                if (u_is(health, "IntData") && rr_read(health + RR_OFF_PRIM_VALUE, &value, sizeof value) &&
-                    value >= 0 && value <= 10000) {
-                    p->health = value;
-                    /* HealthModel lives on BattleCharacterModel itself (+0x1B0),
-                     * not on PrivateModel. Only use its maximum if the model
-                     * owns this exact IntData. */
-                    uint64_t health_model = rr_u64(snap[i].obj + 0x1B0u);
-                    int32_t maximum = 0;
-                    if (u_is(health_model, "HealthModel") &&
-                        rr_u64(health_model + RR_OFF_HEALTH_VALUE) == health &&
-                        rr_read(health_model + RR_OFF_HEALTH_MAX, &maximum, sizeof maximum) &&
-                        maximum > 0 && maximum <= 10000) p->max_health = maximum;
-                }
-            }
-        }
-#endif
-        /* Value-only fallback: the name-gated path above needs both class
-         * names to resolve. When a patch renames or splits those strings the
-         * bar went empty even though the value was there. Read the boxed
-         * primitive directly (int at +0x10, then +0x18, then float) and keep
-         * only plausible ranges. */
-        if (p->health < 0) {
-            uint64_t data = rr_u64(snap[i].obj + RR_OFF_CHAR_DATA);
+        p->health = (snap[i].health >= 0) ? snap[i].health : -1;
+        if (snap[i].max_health > 0) p->max_health = snap[i].max_health;
+        /* Health fallback: Data 0x40 -> PrivateData 0x28 -> Health 0x38.
+         * The simulated model carries the private data for the drawn pose when
+         * the server row is public-only. Read the primitive payload directly
+         * (value at +0x10, then +0x18, then float) so a renamed/gated wrapper
+         * class cannot blank the bar. */
+        if (p->health < 0 && cfg->show_health) {
+            uint64_t source = PL(snap[i].sim) ? snap[i].sim : snap[i].obj;
+            uint64_t data = rr_u64(source + RR_OFF_CHAR_DATA);
             uint64_t pd = PL(data) ? rr_u64(data + RR_OFF_DATA_PRIVATE) : 0;
             uint64_t h = PL(pd) ? rr_u64(pd + RR_OFF_PRIVATE_HEALTH) : 0;
-            if (PL(h)) {
+            int hv = -1;
+            if (prim_int_value(h, &hv) && hv >= 0 && hv <= 100000) {
+                p->health = hv;
+            } else if (PL(h)) {
                 int32_t iv = -1;
                 float fv = 0.0f;
                 if (rr_read(h + 0x10, &iv, sizeof iv) && iv >= 0 && iv <= 100000) {
@@ -8577,6 +9378,11 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
                 } else if (rr_read(h + 0x18, &fv, sizeof fv) && fv == fv && fv >= 0.0f && fv <= 100000.0f) {
                     p->health = (int)(fv + 0.5f);
                 }
+            }
+            if (p->max_health <= 0) {
+                uint64_t cfg_model = rr_u64(source + RR_OFF_CHAR_CONFIG);
+                int mx = PL(cfg_model) ? rr_i32(cfg_model + RR_OFF_CONFIG_MAXHEALTH) : 0;
+                if (mx > 0 && mx <= 100000) p->max_health = mx;
             }
         }
         p->armor = snap[i].armor;
@@ -8593,10 +9399,74 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         }
         p->inveh = snap[i].inveh;
         p->vehicle_id = snap[i].vehicle_id;
-        snprintf(p->veh, sizeof(p->veh), "%s", snap[i].veh);
-        snprintf(p->role, sizeof(p->role), "%s", snap[i].role);
-        snprintf(p->weapon, sizeof(p->weapon), "%s", snap[i].weapon);
-        snprintf(p->name, sizeof(p->name), "%s", snap[i].name);
+        copy_bounded(p->veh, sizeof(p->veh), snap[i].veh);
+        copy_bounded(p->role, sizeof(p->role), snap[i].role);
+        copy_bounded(p->weapon, sizeof(p->weapon), snap[i].weapon);
+        copy_bounded(p->name, sizeof(p->name), snap[i].name);
+        {
+            static LONG ident_logged;
+            if (!p->local && InterlockedIncrement(&ident_logged) <= 6) {
+                uint64_t data = rr_u64(snap[i].obj + RR_OFF_CHAR_DATA);
+                uint64_t common = PL(data) ? rr_u64(data + 0x20) : 0;
+                uint64_t pd = PL(data) ? rr_u64(data + RR_OFF_DATA_PRIVATE) : 0;
+                uint64_t pub = PL(data) ? rr_u64(data + RR_OFF_DATA_PUBLIC) : 0;
+                uint64_t hp = PL(pd) ? rr_u64(pd + RR_OFF_PRIVATE_HEALTH) : 0;
+                uint64_t priv_model = rr_u64(snap[i].obj + RR_OFF_CHAR_PRIVATE);
+                uint64_t sim = snap[i].sim;
+                uint64_t sdata = PL(sim) ? rr_u64(sim + RR_OFF_CHAR_DATA) : 0;
+                uint64_t spd = PL(sdata) ? rr_u64(sdata + RR_OFF_DATA_PRIVATE) : 0;
+                uint64_t shp = PL(spd) ? rr_u64(spd + RR_OFF_PRIVATE_HEALTH) : 0;
+                int raw = PL(hp) ? rr_i32(hp + 0x10) : -1;
+                int sraw = PL(shp) ? rr_i32(shp + 0x10) : -1;
+                dlog("[ident] id=%d name='%s' role='%s' wep='%s' hp=%d max=%d armor=%d "
+                     "data=0x%llX common=0x%llX pd=0x%llX pub=0x%llX hp=0x%llX raw=%d "
+                     "privM=0x%llX sim=0x%llX sdata=0x%llX spd=0x%llX shp=0x%llX sraw=%d",
+                     (int)p->id, p->name, p->role, p->weapon,
+                     p->health, p->max_health, p->armor,
+                     (unsigned long long)data, (unsigned long long)common,
+                     (unsigned long long)pd, (unsigned long long)pub,
+                     (unsigned long long)hp, raw, (unsigned long long)priv_model,
+                     (unsigned long long)sim, (unsigned long long)sdata,
+                     (unsigned long long)spd, (unsigned long long)shp, sraw);
+            }
+            static LONG sim_logged;
+            if (!p->local && snap[i].sim && InterlockedIncrement(&sim_logged) <= 6) {
+                uint64_t sim = snap[i].sim;
+                uint64_t sdata = rr_u64(sim + RR_OFF_CHAR_DATA);
+                uint64_t spd = PL(sdata) ? rr_u64(sdata + RR_OFF_DATA_PRIVATE) : 0;
+                uint64_t spub = PL(sdata) ? rr_u64(sdata + RR_OFF_DATA_PUBLIC) : 0;
+                uint64_t shp = PL(spd) ? rr_u64(spd + RR_OFF_PRIVATE_HEALTH) : 0;
+                uint64_t sarm = PL(spub) ? rr_u64(spub + RR_OFF_PUBLIC_ARMOR) : 0;
+                uint64_t sskel = rr_u64(sim + RR_OFF_CHAR_SKELETON);
+                uint64_t spriv = rr_u64(sim + RR_OFF_CHAR_PRIVATE);
+                int sraw = PL(shp) ? rr_i32(shp + 0x10) : -1;
+                int sarmv = -1;
+                if (PL(sarm)) { uint8_t b = 0; if (rr_read(sarm + RR_OFF_PRIM_VALUE, &b, 1)) sarmv = b; }
+                float tb[RR_MAX_BONES][3];
+                int bn = PL(sskel) ? build_bones(sskel, 0.0f, 0.0f, 0.0f, 0.0f, tb) : 0;
+                uint64_t scfg = PL(sskel) ? rr_u64(sskel + 0x10) : 0;
+                uint64_t sarr = PL(sskel) ? rr_u64(sskel + 0x18) : 0;
+                int scnt = PL(scfg) ? rr_i32(scfg + 0x10) : -1;
+                int sstride = PL(scfg) ? rr_i32(scfg + 0x14) : -1;
+                int sloff = PL(scfg) ? rr_i32(scfg + 0x18) : -1;
+                int slen = PL(scfg) ? rr_i32(scfg + 0x20) : -1;
+                int salen = PL(sarr) ? rr_i32(sarr + 0x18) : -1;
+                char skc[64] = "?";
+                if (PL(sskel)) u_class_name(u_klass(sskel), skc, sizeof skc);
+                uint64_t sq10 = PL(sskel) ? rr_u64(sskel + 0x10) : 0;
+                uint64_t sq18 = PL(sskel) ? rr_u64(sskel + 0x18) : 0;
+                dlog("[simident] id=%d name='%s' sim=0x%llX sdata=0x%llX spd=0x%llX spub=0x%llX "
+                     "shp=0x%llX sraw=%d sarm=%d sskel=0x%llX spriv=0x%llX nb=%d "
+                     "scfg=0x%llX cnt=%d stride=%d loff=%d len=%d alen=%d "
+                     "skc='%s' q10=0x%llX q18=0x%llX",
+                     (int)p->id, p->name, (unsigned long long)sim,
+                     (unsigned long long)sdata, (unsigned long long)spd,
+                     (unsigned long long)spub, (unsigned long long)shp, sraw, sarmv,
+                     (unsigned long long)sskel, (unsigned long long)spriv, bn,
+                     (unsigned long long)scfg, scnt, sstride, sloff, slen, salen,
+                     skc, (unsigned long long)sq10, (unsigned long long)sq18);
+            }
+        }
         p->pos.x = f[0]; p->pos.y = f[1]; p->pos.z = f[2];
         p->rot_yaw = f[4];
         p->head = p->pos;
@@ -8720,8 +9590,8 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->vehicle_speed = vehicle->speed;
         p->vehicle_cham_valid = cham_ok;
         if (cham_ok) memcpy(p->vehicle_pose, poses[i].matrix, sizeof(p->vehicle_pose));
-        snprintf(p->name, sizeof(p->name), "%s", vehicle->name);
-        snprintf(p->role, sizeof(p->role), "%s", vehicle->role);
+        copy_bounded(p->name, sizeof(p->name), vehicle->name);
+        copy_bounded(p->role, sizeof(p->role), vehicle->role);
     }
 
 #ifdef RR_PORT_DIAGNOSTICS
@@ -8743,7 +9613,7 @@ static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->loot_value = loot->value;
         p->id = loot->id;
         p->pos = p->head = loot->pos;
-        snprintf(p->name, sizeof(p->name), "%s", loot->name);
+        copy_bounded(p->name, sizeof(p->name), loot->name);
     }
     /* Sample the camera after entity reads so turning the view does not wait
      * behind the whole player/skeleton update. */
@@ -9134,7 +10004,31 @@ static int frame_clock_changed(const FRAME_CLOCK* a, const FRAME_CLOCK* b) {
            a->server != b->server || a->simulated != b->simulated || a->player != b->player;
 }
 
-int game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam) {
+int game_init(void) {
+    __try {
+        return game_init_impl();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        static LONG n;
+        if (InterlockedIncrement(&n) <= 6)
+            dlog("[fault] game_init code=0x%08lX", GetExceptionCode());
+        InterlockedIncrement(&g_rej_fault);
+        return 0;
+    }
+}
+
+/* One bad cached row must not kill the overlay. snapshot_read_impl walks
+ * hundreds of stale managed objects after a scene swap; an SEH boundary keeps
+ * the reader alive and lets the next generation republish clean rows. */
+static int snapshot_read(RR_PLAYER* out, int max, RR_CAMERA* cam) {
+    __try {
+        return snapshot_read_impl(out, max, cam);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        dlog("[snap] guarded fault");
+        return 0;
+    }
+}
+static int game_snapshot_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
     static FRAME_CLOCK previous;
     FRAME_CLOCK before, after;
     const BR_Config* cfg = br_get();
