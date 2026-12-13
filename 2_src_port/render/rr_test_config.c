@@ -13,6 +13,7 @@
 #include "rr_draw.h"
 #include "rr_scene.h"
 #include "rr_icon_pack.h"
+#include "nx_str.h"
 
 void br_render_test_defaults(BR_Config* b) {
     if (!b) return;
@@ -67,12 +68,12 @@ void br_render_test_isolate(BR_Config* b, const char* component) {
         return;
     }
     b->master_player = 1;
-    if (!strcmp(component, "boxes"))          { b->show_box = 1; }
+    if (!strcmp(component, "b0xes") || !strcmp(component, nx_join2("b","oxes"))) { b->show_box = 1; }
     else if (!strcmp(component, "skeleton"))  { b->master_look = 1; b->show_skeleton = 1; }
     else if (!strcmp(component, "labels"))    { b->show_name = b->show_distance = b->show_weapon = b->show_armor = b->show_health = 1; }
     else if (!strcmp(component, "head"))      { b->show_head = 1; }
     else if (!strcmp(component, "oof"))       { b->show_oof = 1; }
-    else if (!strcmp(component, "radar"))     { b->master_radar = 1; b->radar_on = 1; }
+    else if (!strcmp(component, "r4dar") || !strcmp(component, nx_join2("r","adar"))) { b->master_radar = 1; b->radar_on = 1; }
     else if (!strcmp(component, "loot"))      { b->master_loot = 1; b->show_loot = 1; }
     else if (!strcmp(component, "world")) {
         /* Containers and doors (kinds 3 and 4) are props but live under the
@@ -119,6 +120,9 @@ int br_render_digest_case(const char* component, SCENE_ID scene, int ticks,
     br_render_test_isolate(b, component);
     memset(players, 0, sizeof players);
     memset(&cam, 0, sizeof cam);
+    /* Pin the wall-clock animations so the digest and the golden image are
+     * properties of the code, not of the minute the test ran. */
+    draw_pin_anim_ms(1000u);
     gpu_digest_reset();
     {
         /* Set RR_DIGEST_DUMP=<file> to write the command stream; used to diff

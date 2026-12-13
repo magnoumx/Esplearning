@@ -59,6 +59,7 @@ int  rr_query_region(uint64_t addr, RR_REGION* out);
  * Return 1 on success and store the target address in *out.
  */
 int  rr_drv_alloc_remote(uint32_t pid, size_t size, uint32_t protect, uint64_t* out);
+int  rr_drv_create_thread(uint32_t pid, uint64_t start, uint64_t arg);
 
 /* Read a thread's user-mode context (read-only in the driver).
  * Returns 0 on success and fills *out, else the driver status. */
@@ -111,7 +112,8 @@ int rr_scan(uint64_t start, uint64_t size, const uint8_t* pat, const char* mask,
 /* Diagnostics. */
 long rr_stat_calls(void);        /* IOCTLs since the last reset              */
 long rr_stat_bytes(void);
-void rr_stat_reset(void);
+long rr_stat_inflight(void);      /* threads currently inside an IOCTL       */
+long rr_stat_slow(void);          /* IOCTLs that took over a second          */
 
 #ifdef __cplusplus
 }

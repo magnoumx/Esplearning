@@ -1,4 +1,4 @@
-/* wm_drv.c - NxPort kernel transport.
+/* wm_drv.c - Qn7Svc kernel transport.
  *
  * One private device serving requests against a target process: memory
  * read/write, PEB and image base, region query, batched reads, remote
@@ -19,6 +19,13 @@
  *   interpreted fields; a successful call alone does not prove compatibility.
  */
 #include <ntddk.h>
+/* Per-build image entropy. Every compile changes these bytes, so an
+ * exact image hash or a fixed string scan does not survive a rebuild. */
+volatile const char g_wm_build_tag[] = "NXP-" __DATE__ " " __TIME__;
+/* Force at least one relocation entry so manual mappers that validate
+ * the .reloc section don't reject the image. Without this, x64 RIP-relative
+ * code produces 0 relocations and some mappers treat that as an error. */
+volatile void* g_wm_reloc_anchor = (void*)&g_wm_reloc_anchor;
 
 /* KAPC_STATE for KeStackAttachProcess. ntddk.h does not carry it and ntifs.h
  * redefines PEPROCESS as _KPROCESS*, which collides with the _EPROCESS* this
@@ -372,7 +379,8 @@ static ULONG WmComputeKey(VOID) {
  *    bugcheck 0x50, outside every driver frame;
  *  - a manually mapped image is not in PsLoadedModuleList, so its SEH handlers
  *    are not found and a fault inside it escalates to 0x1E instead of running
- *    the local __except.
+ *    the local __except (I-028; see the safe-probe block below - RtlAddFunctionTable
+ *    is not exported by ntoskrnl, so the handlers cannot be registered either).
  * So the copy is split per page and every page is validated first. A page that
  * fails the check is reported as a partial copy and left zero-filled, which is
  * what the scanner expects from an unreadable address.
@@ -397,11 +405,12 @@ MmCopyMemory(
  * MmCopyVirtualMemory bugchecks 0x50 from MiSystemFault, MmIsAddressValid has a
  * race, and MmProbeAndLockPages raises, all of which need a table-based unwind.
  * A manually mapped image is not in PsLoadedModuleList, so RtlLookupFunctionEntry
- * never finds its frames and any raised exception becomes 0x1E.
+ * never finds its frames and any raised exception becomes 0x1E (I-028).
  *
  * MmCopyMemory takes the fault itself and returns STATUS_PARTIAL_COPY, so no
  * exception ever reaches our frames. One page at a time keeps a bad page from
- * costing the whole request.
+ * costing the whole request. WmSafeRead/WmSafeWrite below reuse the same
+ * property for pointer-sized probes of memory the driver does not own.
  */
 static NTSTATUS WmCopyInProcess(PEPROCESS process, ULONG_PTR address,
     PVOID buffer, SIZE_T size, BOOLEAN toTarget) {
@@ -488,6 +497,59 @@ static NTSTATUS WmWriteRemote(ULONG pid, ULONG_PTR address,
     status = WmWriteAttached(process, address, kernelBuffer, size);
     ObDereferenceObject(process);
     return status;
+}
+
+/* ---------------------------------------------------------------- safe probe
+ *
+ * I-028 root cause: this image is manually mapped, so it is not in
+ * PsLoadedModuleList and x64 exception dispatch (RtlLookupFunctionEntry)
+ * cannot find our unwind data - every __try/__except in this file is
+ * unreachable and any in-frame fault escalates to 0x1E/0x7E/0x50.
+ * RtlAddFunctionTable would fix that, but it is not exported by ntoskrnl
+ * (verified against the live export table and km/ntoskrnl.lib), so the
+ * handlers cannot be registered from a mapped image either.
+ *
+ * The remaining mitigation is the one this file already relies on for the
+ * data path: MmCopyMemory takes the fault itself and returns an error
+ * status instead of raising (see WmCopyInProcess). Every raw dereference
+ * of memory this driver does not own goes through these two helpers, so a
+ * stale or freed pointer is reported as a failed probe instead of a
+ * bugcheck. The __try blocks are kept: they cost nothing and become
+ * effective the day the image is loaded with unwind data.
+ */
+static BOOLEAN WmSafeRead(PVOID address, PVOID buffer, SIZE_T size) {
+    MM_COPY_ADDRESS source;
+    SIZE_T moved = 0;
+
+    if (!address || !buffer || !size)
+        return FALSE;
+    source.VirtualAddress = address;
+    return NT_SUCCESS(MmCopyMemory(buffer, source, size,
+        MM_COPY_MEMORY_VIRTUAL, &moved)) && moved == size;
+}
+
+/* Write into memory the driver does not own (EPROCESS list entries). The
+ * page is probed with a safe read first; a page that fails the probe is
+ * not written. A protection change between probe and write can still
+ * fault - that residual window is the price of a mapped image without
+ * unwind data; it is far narrower than the unconditional writes it
+ * replaces. */
+static BOOLEAN WmSafeWrite(PVOID address, PVOID buffer, SIZE_T size) {
+    UCHAR probe[16];
+    SIZE_T part;
+
+    if (!address || !buffer || !size || size > sizeof(probe))
+        return FALSE;
+
+    for (part = 0; part < size; part += sizeof(probe)) {
+        SIZE_T chunk = size - part;
+        if (chunk > sizeof(probe))
+            chunk = sizeof(probe);
+        if (!WmSafeRead((PUCHAR)address + part, probe, chunk))
+            return FALSE;
+    }
+    RtlCopyMemory(address, buffer, size);
+    return TRUE;
 }
 
 /* Allocate `size` bytes inside `pid` with `protect`, through a kernel handle.
@@ -596,34 +658,46 @@ static BOOLEAN WmIsProcessList(PLIST_ENTRY entry, LONG pidDelta) {
 
     /* Cheap rejection first: a real list node is linked to itself by its
      * neighbours. This keeps the expensive walk below off garbage candidates. */
-    __try {
-        if (!entry->Flink || !entry->Blink)
+    /* All reads go through the fault-free probe: candidate entries are
+     * garbage until proven otherwise and the __except pattern cannot fire
+     * in a mapped image (I-028). */
+    {
+        LIST_ENTRY head;
+        LIST_ENTRY flinkBlink;
+        LIST_ENTRY blinkFlink;
+
+        if (!WmSafeRead(entry, &head, sizeof(head)))
             return FALSE;
-        if (entry->Flink->Blink != entry || entry->Blink->Flink != entry)
+        if (!head.Flink || !head.Blink)
             return FALSE;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        return FALSE;
+        if (!WmSafeRead(&head.Flink->Blink, &flinkBlink.Blink,
+                        sizeof(flinkBlink.Blink)) ||
+            flinkBlink.Blink != entry)
+            return FALSE;
+        if (!WmSafeRead(&head.Blink->Flink, &blinkFlink.Flink,
+                        sizeof(blinkFlink.Flink)) ||
+            blinkFlink.Flink != entry)
+            return FALSE;
     }
 
     for (ULONG i = 0; i < 8192; i++) {
-        __try {
-            ULONG_PTR pid;
+        LIST_ENTRY nodeCopy;
+        ULONG_PTR pid;
 
-            node = node->Flink;
-            if (!node || node == entry)
-                return FALSE;
-
-            pid = *(ULONG_PTR*)((PUCHAR)node + pidDelta);
-            if (pid == 4)              /* System */
-                return TRUE;
-
-            if (!node->Flink)
-                return FALSE;
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (!WmSafeRead(node, &nodeCopy, sizeof(nodeCopy)))
             return FALSE;
-        }
+        node = nodeCopy.Flink;
+        if (!node || node == entry)
+            return FALSE;
+
+        if (!WmSafeRead((PUCHAR)node + pidDelta, &pid, sizeof(pid)))
+            return FALSE;
+        if (pid == 4)              /* System */
+            return TRUE;
+
+        if (!WmSafeRead(&node->Flink, &nodeCopy.Flink, sizeof(nodeCopy.Flink)) ||
+            !nodeCopy.Flink)
+            return FALSE;
     }
     return FALSE;
 }
@@ -641,12 +715,10 @@ static ULONG_PTR WmLinkOffset(PEPROCESS process) {
     for (pidOffset = 0x80; pidOffset < 0xA40; pidOffset += sizeof(ULONG_PTR)) {
         ULONG_PTR value;
 
-        __try {
-            value = *(ULONG_PTR*)(base + pidOffset);
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER) {
+        /* The scan walks candidate offsets inside EPROCESS; the probe keeps
+         * a bad offset from faulting (I-028). */
+        if (!WmSafeRead(base + pidOffset, &value, sizeof(value)))
             return 0;
-        }
         if (value != pid)
             continue;
 
@@ -735,11 +807,14 @@ static NTSTATUS WmSetVeil(ULONG pid, BOOLEAN hide) {
     slot = WmVeilSlot(pid);
     if (slot) {
         BOOLEAN stillDetached = FALSE;
-        __try {
-            stillDetached = (slot->entry != NULL && slot->entry->Flink == slot->entry);
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER) {
-            stillDetached = FALSE;
+        LIST_ENTRY detached;
+        /* The EPROCESS behind slot->entry may be freed (I-028/I-037); the
+         * __except cannot fire in a mapped image, so read through the
+         * fault-free probe instead of dereferencing. */
+        if (slot->entry != NULL &&
+            WmSafeRead(slot->entry, &detached, sizeof(detached)) &&
+            detached.Flink == slot->entry) {
+            stillDetached = TRUE;
         }
         if (stillDetached) {
             ObDereferenceObject(process);
@@ -777,26 +852,58 @@ static NTSTATUS WmSetVeil(ULONG pid, BOOLEAN hide) {
         ObDereferenceObject(process);
         return STATUS_INVALID_PARAMETER;
     }
-    if (entry->Flink == entry) {
-        ObDereferenceObject(process);
-        return STATUS_SUCCESS;
+    {
+        LIST_ENTRY current;
+        /* entry lives inside the target EPROCESS (referenced via `process`),
+         * but its neighbours are other EPROCESS objects we do not hold a
+         * reference to; read through the probe (I-028). */
+        if (!WmSafeRead(entry, &current, sizeof(current)) ||
+            current.Flink == entry) {
+            ObDereferenceObject(process);
+            return STATUS_SUCCESS;
+        }
     }
 
     __try {
-        /* Refuse to unlink an entry whose neighbours do not agree it is linked;
-         * that state means the list is already inconsistent. */
-        if (entry->Flink->Blink != entry || entry->Blink->Flink != entry) {
+        /* Refuse to unlink an entry whose neighbours do not agree it is
+         * linked; that state means the list is already inconsistent. The
+         * neighbour EPROCESS objects are not referenced by us, so all
+         * reads/writes go through the fault-free probe (I-028). */
+        LIST_ENTRY current;
+        LIST_ENTRY flinkBlink;
+        LIST_ENTRY blinkFlink;
+        LIST_ENTRY detached;
+        LIST_ENTRY neighbour;
+
+        if (!WmSafeRead(entry, &current, sizeof(current)) ||
+            !WmSafeRead(&current.Flink->Blink, &flinkBlink.Blink,
+                        sizeof(flinkBlink.Blink)) ||
+            !WmSafeRead(&current.Blink->Flink, &blinkFlink.Flink,
+                        sizeof(blinkFlink.Flink)) ||
+            flinkBlink.Blink != entry || blinkFlink.Flink != entry) {
             status = STATUS_UNSUCCESSFUL;
         } else {
-            slot->flink = entry->Flink;
-            slot->blink = entry->Blink;
-            entry->Flink->Blink = entry->Blink;
-            entry->Blink->Flink = entry->Flink;
-            entry->Flink = entry;
-            entry->Blink = entry;
-            slot->entry = entry;
-            slot->pid = pid;
-            slot->used = TRUE;
+            slot->flink = current.Flink;
+            slot->blink = current.Blink;
+            /* Link the neighbours to each other, then self-link the entry.
+             * neighbour.Flink is what the blink neighbour's Flink must become
+             * (current.Flink); neighbour.Blink is what the flink neighbour's
+             * Blink must become (current.Blink). */
+            neighbour.Flink = current.Blink;
+            neighbour.Blink = current.Flink;
+            detached.Flink = entry;
+            detached.Blink = entry;
+            if (!WmSafeWrite(&current.Flink->Blink, &neighbour.Blink,
+                             sizeof(neighbour.Blink)) ||
+                !WmSafeWrite(&current.Blink->Flink, &neighbour.Flink,
+                             sizeof(neighbour.Flink)) ||
+                !WmSafeWrite(entry, &detached, sizeof(detached))) {
+                status = STATUS_UNSUCCESSFUL;
+            } else {
+                slot->entry = entry;
+                slot->pid = pid;
+                slot->used = TRUE;
+            }
         }
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -809,12 +916,12 @@ static NTSTATUS WmSetVeil(ULONG pid, BOOLEAN hide) {
 
 // ---------------------------------------------------------------- dispatch
 
-/* Registry switch: SYSTEM\NxPort\Veil = 1 enables the process-list unlink,
+/* Registry switch: SYSTEM\Qn7Svc\Veil = 1 enables the process-list unlink,
  * 0 (the default) makes veil requests no-ops. PatchGuard cross-checks
  * PsActiveProcessHead against KiProcessListHead and PspCidTable on this build,
  * so unlinking bugchecks 0x109; the launcher uses name masquerading instead.
  * Set the value to 1 only on builds without those checks. */
-/* Registry switch: SYSTEM\NxPort\Symlink = 0 keeps the DOS alias out of the
+/* Registry switch: SYSTEM\Qn7Svc\Symlink = 0 keeps the DOS alias out of the
  * object namespace. The client probes \Device\<name>0..7 first either way, so
  * a missing alias only removes a name a scanner can enumerate.
  */
@@ -826,7 +933,7 @@ static BOOLEAN WmSymlinkAllowed(VOID) {
     ULONG length = 0;
     UCHAR buffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)] = { 0 };
 
-    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
     RtlInitUnicodeString(&valueName, L"Symlink");
     InitializeObjectAttributes(&attributes, &keyPath,
         OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
@@ -850,7 +957,7 @@ static BOOLEAN WmVeilAllowed(VOID) {
     ULONG length = 0;
     UCHAR buffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)] = { 0 };
 
-    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
     RtlInitUnicodeString(&valueName, L"Veil");
     InitializeObjectAttributes(&attributes, &keyPath,
         OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
@@ -876,7 +983,7 @@ static NTSTATUS WmCreateClose(PDEVICE_OBJECT deviceObject, PIRP irp) {
 
 static VOID WmKeeper(PVOID context) {
     PDEVICE_OBJECT device = (PDEVICE_OBJECT)context;
-    static const WCHAR kLink[] = L"\\??\\NxPort";
+    static const WCHAR kLink[] = L"\\??\\Qn7Svc";
 
     LARGE_INTEGER interval;
     interval.QuadPart = -15000 * 10000LL; // 15s relative (100ns units, negative)
@@ -916,7 +1023,7 @@ static VOID WmKeeper(PVOID context) {
                     NTSTATUS qstatus = ObQueryNameString(device, nameInfo, 0x100, &retLen);
                     BOOLEAN linkOk = FALSE;
                     if (NT_SUCCESS(qstatus) && nameInfo->Name.Buffer && nameInfo->Name.Length > 0) {
-                        // The link exists if a query of "\??\NxPort" resolves
+                        // The link exists if a query of "\??\Qn7Svc" resolves
                         // back to our device name. Opening the symlink read-only
                         // is the cheapest authoritative check.
                         OBJECT_ATTRIBUTES oa;
@@ -946,7 +1053,7 @@ static VOID WmKeeper(PVOID context) {
                                 linkOk = (tus.Length >= nameInfo->Name.Length) &&
                                          (wcsncmp(tus.Buffer, nameInfo->Name.Buffer,
                                                   nameInfo->Name.Length / sizeof(WCHAR)) == 0 ||
-                                          wcsstr(target, L"NxPort") != NULL);
+                                          wcsstr(target, L"Qn7Svc") != NULL);
                             }
                             ZwClose(lnk);
                         }
@@ -1212,7 +1319,7 @@ static NTSTATUS WmDispatch(PDEVICE_OBJECT deviceObject, PIRP irp) {
                 // mapped image remain resident. Existing handles and direct
                 // NT-device opens are not revoked by deleting this link.
                 UNICODE_STRING dosName;
-                RtlInitUnicodeString(&dosName, L"\\??\\NxPort");
+                RtlInitUnicodeString(&dosName, L"\\??\\Qn7Svc");
                 InterlockedExchange(&g_linkOff, 1);
                 IoDeleteSymbolicLink(&dosName);
                 g_created = FALSE;
@@ -1250,7 +1357,7 @@ static NTSTATUS WmInit(PDRIVER_OBJECT driverObject, PUNICODE_STRING registryPath
     for (ULONG many = 0; many < 8 && status == STATUS_OBJECT_NAME_COLLISION; many++) {
         ULONG attempt = (first + many) % 8;
         WCHAR nameBuf[48] = { 0 };
-        const WCHAR base[] = L"\\Device\\NxPort";
+        const WCHAR base[] = L"\\Device\\Qn7Svc";
         USHORT len = (USHORT)(sizeof(base) / sizeof(WCHAR) - 1);
         USHORT pos = len;
         ULONG val = attempt;
@@ -1300,7 +1407,7 @@ static VOID WmTrace(ULONG step, NTSTATUS st) {
     UNICODE_STRING keyPath, valueName;
     OBJECT_ATTRIBUTES attributes;
     HANDLE keyHandle = NULL;
-    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
     InitializeObjectAttributes(&attributes, &keyPath,
         OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
     if (NT_SUCCESS(ZwCreateKey(&keyHandle, KEY_SET_VALUE, &attributes, 0,
@@ -1328,10 +1435,10 @@ static VOID WmStartup(PVOID context) {
     // Probe sequential suffixes until a free name is found.
     NTSTATUS status = STATUS_OBJECT_NAME_COLLISION;
     for (ULONG attempt = 0; attempt < 64 && status == STATUS_OBJECT_NAME_COLLISION; attempt++) {
-        // manual: "\Driver\NxPort" + decimal suffix (no swprintf in kernel)
+        // manual: "\Driver\Qn7Svc" + decimal suffix (no swprintf in kernel)
         WCHAR nameBuf[48] = { 0 };
         UNICODE_STRING driverName;
-        const WCHAR base[] = L"\\Driver\\NxPort";
+        const WCHAR base[] = L"\\Driver\\Qn7Svc";
         USHORT len = (USHORT)(sizeof(base) / sizeof(WCHAR) - 1);
         USHORT pos = len;
         ULONG val = attempt;
@@ -1352,7 +1459,7 @@ static VOID WmStartup(PVOID context) {
         UNICODE_STRING keyPath, valName;
         OBJECT_ATTRIBUTES attributes;
         HANDLE keyHandle = NULL;
-        RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\NxPort");
+        RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\SYSTEM\\Qn7Svc");
         InitializeObjectAttributes(&attributes, &keyPath,
             OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
         if (NT_SUCCESS(ZwCreateKey(&keyHandle, KEY_SET_VALUE, &attributes, 0,

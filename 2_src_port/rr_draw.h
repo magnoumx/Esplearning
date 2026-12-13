@@ -13,6 +13,10 @@ extern "C" {
 /* Selftest hook: draw without a licence cookie so the render digest can run in
  * the shipped binary. Shipping code never calls this. */
 void draw_set_license_bypass(int on);
+/* Digest determinism: pin the wall-clock animations (branding wave, licence
+ * heartbeat) so render digests and golden images are run-stable. Shipping
+ * code never calls this; GetTickCount drives the motion in production. */
+void draw_pin_anim_ms(unsigned ms);
 
 /* Plot panel data, filled by the reader (rr_esp.c) and drawn by the overlay. */
 const struct RR_PLOT_INFO* rr_plot_current(void);

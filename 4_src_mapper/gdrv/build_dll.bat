@@ -1,0 +1,7 @@
+@echo off
+for %%P in ("C:\Program Files\Microsoft Visual Studio\18\Community" "C:\Program Files\Microsoft Visual Studio\2022\Community") do if exist "%%~P\VC\Auxiliary\Build\vcvars64.bat" call "%%~P\VC\Auxiliary\Build\vcvars64.bat" >nul
+cl /nologo /O2 /GS- /Zl /std:c++20 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /c ^
+  dll_main.cpp load.cpp pe.cpp sys.cpp hde64.c
+link /nologo /DLL /NODEFAULTLIB /OUT:gdrv-mapper.dll /EXPORT:NxMapDriver /EXPORT:NxUnmapDriver ^
+  dll_main.obj load.obj pe.obj sys.obj hde64.obj ^
+  ntdllp_7.lib kernel32.lib advapi32.lib psapi.lib

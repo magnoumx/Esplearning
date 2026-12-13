@@ -16,6 +16,11 @@ for %%P in (
     "C:\Program Files\Microsoft Visual Studio\18\Professional"
     "C:\Program Files\Microsoft Visual Studio\2022\Community"
     "C:\Program Files\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files\Microsoft Visual Studio\2022\BuildTools"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Community"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Enterprise"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 ) do if not defined VS if exist "%%~P\VC\Auxiliary\Build\vcvars64.bat" set "VS=%%~P"
 if not defined VS (
     echo [ERROR] vcvars64.bat not found - edit the VS detection above.
@@ -48,7 +53,10 @@ if not exist "..\2_src_port\icons" ( echo [ERROR] icon pack missing - run tools\
 tar -a -c -f payload\icons.zip -C "..\2_src_port\icons" . || goto fail
 pack_payload.exe payload\icons.zip           payload\icons.enc   || goto fail
 
-set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc"
+REM NEXUS_ALLOW_UNSIGNED=1: the deployed auth backend does not sign replies yet
+REM (I-030 transition). Accepted replies print a warning, never silent. Flip
+REM to 0 once the Worker P-256 key is pinned (owner decision pending).
+set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc /DNEXUS_ALLOW_UNSIGNED=1"
 set "LIBS=shell32.lib user32.lib advapi32.lib winhttp.lib"
 
 echo [3/4] compile

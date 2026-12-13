@@ -20,6 +20,7 @@ extern "C" {
  * Each entry is a field, default, minimum and maximum. */
 #define BR_SETTINGS(X) \
     X(enabled, 1, 0, 1) \
+    X(streamproof, 1, 0, 1) \
     X(show_box, 1, 0, 1) \
     X(show_skeleton, 0, 0, 1) \
     X(show_name, 1, 0, 1) \
@@ -262,6 +263,7 @@ int br_config_get(const struct BR_Config* b, const char* key);
  */
 int         br_config_count(void);
 const char* br_config_key(int index);
+const char* br_config_key_for_offset(size_t offset);
 int         br_config_range(const char* key, int* lo, int* hi);
 void br_menu_post(const char* msg);
 int br_start_menu(void);

@@ -366,6 +366,39 @@ static void step_eos(void) {
     logf_("[ok] EOS/Epic and game app data: %d file(s) removed", files);
 }
 
+/* Our own loader, driver service, logs and staging folders. This is the part
+ * that links one banned account to the next run of the same build. */
+static void step_nexus(void) {
+    wchar_t local[MAX_PATH * 2], roaming[MAX_PATH * 2];
+    known_folder(L"local", local, _countof(local));
+    known_folder(L"roaming", roaming, _countof(roaming));
+    int files = 0;
+    wchar_t p[MAX_PATH * 2];
+
+    if (local[0]) {
+        join(p, _countof(p), local, L"Nexus");
+        clear_dir(p, 0, &files);
+    }
+    if (roaming[0]) {
+        join(p, _countof(p), roaming, L"Nexus");
+        clear_dir(p, 0, &files);
+    }
+    clear_dir(L"C:\\Nexus", 0, &files);
+
+    static const wchar_t* const svcs[] = {
+        L"NxPort", L"RTCore64", L"VendorRR", L"NexusDriver", L"RobRunDriver"
+    };
+    for (size_t i = 0; i < _countof(svcs); ++i) {
+        wchar_t cmd[MAX_PATH * 2];
+        _snwprintf_s(cmd, _countof(cmd), _TRUNCATE, L"sc stop %s", svcs[i]);
+        run_wait(cmd, 5000);
+        _snwprintf_s(cmd, _countof(cmd), _TRUNCATE, L"sc delete %s", svcs[i]);
+        if (run_wait(cmd, 5000)) logf_("[ok] nexus service removed: %ls", svcs[i]);
+    }
+    run_wait(L"reg delete \"HKLM\\SYSTEM\\NxPort\" /f", 5000);
+    logf_("[ok] nexus traces: %d file(s) removed", files);
+}
+
 /* Suggested Steam userdata locations, newest profile only is enough but all are
  * listed so the user can confirm the path.
  */
@@ -583,7 +616,7 @@ void rr_clean_run(const char* mask, char* out, size_t cap) {
         step_shutdown();
         logf_("[..] steps: all");
         step_temp(); step_masq(); step_prefetch(); step_steam();
-        step_eac(); step_eos(); step_network(NULL, 0);
+        step_eac(); step_eos(); step_nexus(); step_network(NULL, 0);
         step_eac_install();
         logf_("== done ==");
         logf_("[i] sign in with a new Steam account after the reboot");
@@ -598,6 +631,7 @@ void rr_clean_run(const char* mask, char* out, size_t cap) {
     if (strstr(mask, "steam") || strstr(mask, "all"))    { logf_("[..] steam"); step_steam(); }
     if (strstr(mask, "eac") || strstr(mask, "all"))      { logf_("[..] eac"); step_eac(); }
     if (strstr(mask, "eos") || strstr(mask, "all"))      { logf_("[..] eos"); step_eos(); }
+    if (strstr(mask, "nexus") || strstr(mask, "all"))  { logf_("[..] nexus"); step_nexus(); }
     if (strstr(mask, "net") || strstr(mask, "all"))      { logf_("[..] net"); step_network(NULL, 0); }
     if (strstr(mask, "report"))                          report_steam_roots();
 

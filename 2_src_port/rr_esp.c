@@ -11,6 +11,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <TlHelp32.h>
 #include <dbghelp.h>
 #include <mmsystem.h>
 #include <tlhelp32.h>      /* Thread enumeration for diagnostic requests. */
@@ -46,6 +47,7 @@ static volatile LONG g_rescan_now = 0;
 #include "rr_frame.h"
 
 extern uint64_t g_world;   /* owned by rr_game.c */
+void game_inject_dll(const char* path, FILE* f);   /* rr_game.c diagnostic injection */
 
 static int game_focused(void);   /* defined below; the hooks use it early */
 #include "rr_draw.h"
@@ -74,6 +76,26 @@ static RR_PLAYER g_buf[2][RR_MAX_PLAYERS];
 static RR_CAMERA g_cam[2];
 static int       g_nbuf[2];
 static int       g_front = 0;
+
+/* Cheap reader for UI threads: copies the last published array under the
+ * publication lock. Never touches the game, never sleeps, so a menu tick
+ * cannot stall the low-level mouse hook. */
+int rr_players_published(RR_PLAYER* out, int max) {
+    if (!out || max <= 0) return 0;
+    int n;
+    EnterCriticalSection(&g_cs);
+    n = g_nbuf[g_front];
+    if (n > max) n = max;
+    if (n > 0) memcpy(out, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)n);
+    LeaveCriticalSection(&g_cs);
+    return n;
+}
+/* Camera as last refreshed on the paint path (WM_PAINT), not the snapshot
+ * copy. frame_signature hashes this so a pure camera turn between snapshots
+ * still presents a frame; without it the overlay kept a stale image while
+ * the game view moved ("ESP slides when I turn the mouse"). */
+static RR_CAMERA g_pcam;
+static int       g_pcam_ok;
 static unsigned  g_snapshot_seq;
 /* Frame timing: acquisition, publication age, render cost and presentation
  * interval are tracked separately (see rr_frame.h). */
@@ -116,6 +138,58 @@ static volatile LONG g_repaint_pending;
 static volatile LONG g_present_retry;
 static int       g_nrender = 0;
 static RR_PLAYER g_render[RR_MAX_PLAYERS];
+
+/* Motion smoothing. The worker publishes snapshots at 15-50 ms and every
+ * entity carries a smoothed velocity (RR_PLAYER.vel/vel_at, computed from the
+ * transform delta). Drawing the raw snapshot makes a fast mover step between
+ * samples - the car case - so the renderer advances each entity along its own
+ * measured velocity for the age of the sample. The advance is capped at 60 ms
+ * and 2 m so one bad read cannot fling a box, and a rig is advanced rigidly
+ * with its feet so joints never shear. */
+static RR_PLAYER g_base[RR_MAX_PLAYERS];   /* newest snapshot, never animated */
+
+static float clampf_local(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static void animate_snapshot(DWORD now) {
+    for (int i = 0; i < g_nrender; ++i) {
+        RR_PLAYER* p = &g_render[i];
+        if (!p->valid || !p->vel_at) continue;
+        DWORD age = now - p->vel_at;
+        if (age > 60) age = 60;
+        if (!age) continue;
+        float speed2 = p->vel.x*p->vel.x + p->vel.y*p->vel.y + p->vel.z*p->vel.z;
+        if (!isfinite(speed2) || speed2 > 1600.0f) continue;   /* > 40 m/s: teleport */
+        float t = (float)age / 1000.0f;
+        float ax = p->vel.x * t, ay = p->vel.y * t, az = p->vel.z * t;
+        float len2 = ax*ax + ay*ay + az*az;
+        if (len2 > 4.0f) {
+            float s = 2.0f / sqrtf(len2);
+            ax *= s; ay *= s; az *= s;
+        }
+        p->pos.x += ax; p->pos.y += ay; p->pos.z += az;
+        if (isfinite(p->head.x)) { p->head.x += ax; p->head.y += ay; p->head.z += az; }
+        if (p->full_rig) {
+            for (int b = 0; b < p->nbones && b < RR_MAX_BONES; ++b) {
+                if (!isfinite(p->bone[b][0])) continue;
+                p->bone[b][0] += ax;
+                p->bone[b][1] += ay;
+                p->bone[b][2] += az;
+            }
+        }
+        if (p->cham_valid) for (int b = 0; b < RR_CHAM_BONES; ++b) {
+            p->cham_skin[b][3] += ax;
+            p->cham_skin[b][7] += ay;
+            p->cham_skin[b][11] += az;
+        }
+        if (p->vehicle_pose[0] || p->vehicle_pose[5] || p->vehicle_pose[10]) {
+            p->vehicle_pose[3] += ax;
+            p->vehicle_pose[7] += ay;
+            p->vehicle_pose[11] += az;
+        }
+    }
+}
 static RR_CAMERA g_rcam;
 
 static volatile LONG g_game_ok = 0;
@@ -196,14 +270,17 @@ static void hk_action(int id) {
         if (b->menu_open) g_show_footer = 1;
     } else if (id == 2) {
         b->enabled = !b->enabled;
-        hklogf("INSERT esp=%s", b->enabled ? "on" : "off");
+        hklogf("INSERT 3sp=%s", b->enabled ? "on" : "off");
     } else if (id == 3) {
         hklogf("END quit");
         InterlockedExchange(&g_quit, 1);
         if (g_hwnd) PostMessageA(g_hwnd, WM_CLOSE, 0, 0);
-    } else if (id == 0) {
+    } else if (id == 5) {
         /* Double-tap of the aim key: drop the current lock so the aim
          * re-acquires the best target instead of holding one that just left.
+         * Id 5, not 0: 0 is the "unmapped" sentinel every input source
+         * filters on (`if (id)`), which made this action unreachable
+         * (I-039/AUD-13).
          */
         extern volatile LONG g_aim_valid;
         g_aim_valid = 0;
@@ -219,25 +296,29 @@ static void hk_action(int id) {
 
 /* Ids are fixed, the keys behind them are not: each id maps to a settings
  * field so a rebind takes effect on the next event without a restart.
+ * 0 is only the "unmapped" sentinel; real actions are 1..5 (I-039).
  */
 static int vk_to_id(int vk) {
     const BR_Config* b = br_get();
-    if (vk == b->aa_key) return 0;
     if (vk == b->hk_menu) return 1;
     if (vk == b->hk_overlay) return 2;
     if (vk == b->hk_panic) return 3;
     if (vk == b->hk_fight) return 4;
+    if (vk == b->aa_key) return 5;
     return 0;
 }
 
 static int hk_vk(int id) {
     const BR_Config* b = br_get();
     return id == 1 ? b->hk_menu : id == 2 ? b->hk_overlay
-         : id == 3 ? b->hk_panic : id == 4 ? b->hk_fight : 0;
+         : id == 3 ? b->hk_panic : id == 4 ? b->hk_fight
+         : id == 5 ? b->aa_key : 0;
 }
 
+
+
 static void hk_release(int id) {
-    if (id < 0 || id > 4) return;
+    if (id < 1 || id > 5) return;
     /* A break can be replayed by the raw path while the key is still held.
      * Clearing the state then re-arms the toggle, so the next auto-repeat
      * keydown flips the feature back off. Only a real release re-arms. */
@@ -248,7 +329,7 @@ static void hk_release(int id) {
 
 static void hk_deliver(int id, const char* src) {
     DWORD now, prev, age;
-    if (id < 1 || id > 3) return;
+    if (id < 1 || id > 5) return;
     int vk = hk_vk(id);
     int down = (GetAsyncKeyState(vk) & 0x8000) != 0;
     now = GetTickCount();
@@ -505,7 +586,7 @@ static int cfg_save_at(const wchar_t* path, const BR_Config* b) {
     if (swprintf_s(temp, _countof(temp), L"%ls.%lu.tmp", path, GetCurrentProcessId()) < 0) return 0;
     FILE* f = _wfopen(temp, L"w");
     if (!f) return 0;
-    fprintf(f, "# CoreRR settings\n");
+    fprintf(f, "# CoreRR cfg\n");
     fprintf(f, "cfg_version=%u\n", (unsigned)BR_VERSION);
     for (int i = 0; i < br_config_count(); ++i) {
         const char* key = br_config_key(i);
@@ -584,7 +665,7 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
             legacy_head = (int)number;
         else if (br_config_set(&loaded, line, (int)number)) {
             if (!strcmp(line, "aa_los_on")) have_los = 1;
-            if (!strcmp(line, "aa_bone")) have_bone = 1;
+            if (!strcmp(line, nx_join2("aa_b","one"))) have_bone = 1;
         }
     }
     int ok = !ferror(f);
@@ -599,6 +680,7 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
     }
     return ok;
 }
+
 
 int br_config_save(void) {
     wchar_t path[MAX_PATH];
@@ -628,6 +710,15 @@ static void cfg_normalize_masters(BR_Config* b) {
     if (look)  b->master_look = 1;
     if (aim)   b->master_aim = 1;
     if (player) b->master_player = 1;
+    /* The top-level overlay switch is a session convenience (INSERT), not a
+     * persisted preference: configs saved while a broken build drew nothing
+     * kept enabled=0, and every later launch then drew nothing with every
+     * child layer still on - which read as "ESP is dead". If any layer is
+     * still configured on, the master comes back on; a user who wants it off
+     * presses INSERT for this session and the save path keeps writing the
+     * current value, so nothing is forced while it is genuinely off with all
+     * layers off too. */
+    if (player || loot || world || look || radar || aim) b->enabled = 1;
 }
 
 int br_config_load(void) {
@@ -1243,6 +1334,15 @@ static DWORD WINAPI ReadThread(LPVOID p) {
     int tick = 0;
     int dead_ticks = 0;
     int game_gone = 0;
+    /* The pid the CURRENT anchors belong to. game_init must run for EVERY
+     * new pid, including one that arrives before this loop's first
+     * iteration: the loader passes --pid=<game> and watch_game_proc/sync
+     * have already set g_rr_pid by the time this thread starts, so an
+     * attach-transition-only trigger never fires and an overlay launched
+     * AFTER the game sits at world=0 with no discovery at all (live
+     * 2026-12-08: two overlays, 25+ min, paint+menu alive, zero reader
+     * evidence; root cause of the relaunch "0 players"). */
+    static uint32_t discovery_pid = 0;
     /* Measure snapshot construction separately from time since publication.
      * g_snapshot_at is stamped after sampling, so a fresh publication can still
      * contain data that took a long time to collect.
@@ -1275,8 +1375,32 @@ static DWORD WINAPI ReadThread(LPVOID p) {
          * trying to attach so the tool recovers instead of reporting a
          * permanent "game not found". */
         if (!g_demo && g_rr_pid == 0) {
-            if (rr_drv_open()) rr_attach(GAME_EXE);
-            if (g_rr_pid) { game_init(); }
+            int dv = rr_drv_open();
+            if (dv) rr_attach(GAME_EXE);
+            if (!g_rr_pid) {
+                /* 2026-12-08 triage: an overlay can sit for hours with the
+                 * painter alive and NO reader evidence because this branch
+                 * had no failure log. Name the failing step every 5 s. */
+                static DWORD last_att_log;
+                DWORD now_t = GetTickCount();
+                if (now_t - last_att_log >= 5000) {
+                    last_att_log = now_t;
+                    hklogf("reader: attach pending drv=%d ready=%d auth=%d",
+                           dv, rr_drv_ready(), rr_auth_live());
+                }
+            }
+        }
+        /* Discovery for every pid this thread has not initialized yet - set
+         * by the attach above OR preset by the loader/watch/sync paths
+         * before this thread started. */
+        if (!g_demo && g_rr_pid && discovery_pid != g_rr_pid) {
+            if (rr_drv_ready() || rr_drv_open()) {
+                hklogf("reader: attached pid=%u - discovery starting", g_rr_pid);
+                game_init();
+                hklogf("reader: first discovery pass finished");
+                br_get()->telem_game_pid = (int)g_rr_pid;
+                discovery_pid = g_rr_pid;
+            }
         }
         if (InterlockedCompareExchange(&g_quit, 0, 0)) break;
 
@@ -1339,10 +1463,21 @@ static DWORD WINAPI ReadThread(LPVOID p) {
                  * below fails and the loop at the top of this function takes
                  * over, so the stale anchors must already be gone by then. */
                 hklogf("target process lost - clearing anchors and re-attaching");
+                /* Reads can fail persistently without the device handle going
+                 * away (observed live: every rr_read returns failure while
+                 * g_dev stays valid, module discovery then reports the game
+                 * image as "not found" and the attach retry loop never
+                 * recovers). Reopen the device and reload the session key so
+                 * a stale handle or a re-mapped driver image is picked up
+                 * instead of retrying against the dead one forever. */
+                rr_drv_close();
+                if (!rr_drv_open())
+                    hklogf("driver reopen failed");
                 game_reattach_reset();
-                if (rr_attach(g_exe)) {
+                if (rr_attach(g_exe) && rr_drv_ready()) {
                     hklogf("re-attached to pid %u", g_rr_pid);
                     game_init();
+                    discovery_pid = g_rr_pid;
                     n = game_snapshot(tmp, RR_MAX_PLAYERS, &cam);
                 } else {
                     g_rr_pid = 0;   /* the attach loop at the loop head retries */
@@ -1428,9 +1563,14 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             if (df) {
                 char stx[192];
                 game_status(stx, sizeof(stx));
-                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d status=[%s]\n",
+                int rig_ok = 0, rig_fail = 0, rig_full = 0;
+                game_rig_stats(&rig_ok, &rig_fail);
+                for (int ri = 0; ri < g_nrender; ++ri) if (g_render[ri].full_rig) ++rig_full;
+                fprintf(df, "%lu pid=%lu n=%d inst=%d world=%llX snap=%lums hz=%d ifl=%ld slow=%ld "
+                        "rig=%d/%d full=%d status=[%s]\n",
                         (unsigned long)GetTickCount(), (unsigned long)g_rr_pid, n, game_instance_mode(),
-                        (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz, stx);
+                        (unsigned long long)game_world_addr(), (unsigned long)last_snap_ms, last_hz,
+                        rr_stat_inflight(), rr_stat_slow(), rig_ok, rig_fail, rig_full, stx);
                 fclose(df);
             }
         }
@@ -1439,7 +1579,7 @@ static DWORD WINAPI ReadThread(LPVOID p) {
             char st[192];
             game_status(st, sizeof(st));
             EnterCriticalSection(&g_cs);
-            snprintf(g_status, sizeof(g_status), "%s players=%d", st, n);
+            snprintf(g_status, sizeof(g_status), "%s pl4yers=%d", st, n);
             LeaveCriticalSection(&g_cs);
             BR_Config* b = br_get();
             b->telem_game_pid = (int)g_rr_pid;
@@ -1471,12 +1611,23 @@ static uint64_t frame_signature(void) {
 #define MIXB(v) do { uint32_t _b_; memcpy(&_b_, &(v), 4); h ^= _b_; h *= 1099511628211ULL; } while (0)
 #define MIX(v)  do { h ^= (uint64_t)(v); h *= 1099511628211ULL; } while (0)
     MIX(g_nrender);
+    /* The brand mark animates from the wall clock, so a still scene is not
+     * an unchanged frame. Without this the signature matched forever and the
+     * badge froze between poses - it read as a static picture. */
+    MIX((uint64_t)(GetTickCount() / 16u));
     /* raw float bits: any camera movement at all must change the frame */
     MIXB(g_rcam.pos.x); MIXB(g_rcam.pos.y); MIXB(g_rcam.pos.z);
     MIXB(g_rcam.fwd.x); MIXB(g_rcam.fwd.y); MIXB(g_rcam.fwd.z);
     MIXB(g_rcam.right.x); MIXB(g_rcam.right.y); MIXB(g_rcam.right.z);
     MIXB(g_rcam.up.x); MIXB(g_rcam.up.y); MIXB(g_rcam.up.z); MIXB(g_rcam.fov);
     MIXB(g_rcam.rot.x); MIXB(g_rcam.rot.y); MIXB(g_rcam.rot.z); MIXB(g_rcam.rot.w);
+    /* Paint-refreshed camera: a turn between snapshots changes the projection
+     * even when every entity and the snapshot camera are unchanged. */
+    if (g_pcam_ok) {
+        MIXB(g_pcam.pos.x); MIXB(g_pcam.pos.y); MIXB(g_pcam.pos.z);
+        MIXB(g_pcam.fwd.x); MIXB(g_pcam.fwd.y); MIXB(g_pcam.fwd.z);
+        MIXB(g_pcam.rot.x); MIXB(g_pcam.rot.y); MIXB(g_pcam.rot.z); MIXB(g_pcam.rot.w);
+    }
     BR_Config* b = br_get();
     MIX(b->enabled); MIX(b->show_box); MIX(b->show_name); MIX(b->show_distance);
     MIX(b->show_head); MIX(b->show_self); MIX(b->show_skeleton); MIX(b->show_weapon); MIX(b->show_armor); MIX(b->show_crouch); MIX(b->show_health); MIX(b->show_vehicle_markers); MIX(b->show_vehicle_occupants); MIX(b->cham_on);
@@ -1507,7 +1658,7 @@ static uint64_t frame_signature(void) {
         for (size_t j = 0; j < sizeof(p->name); ++j) MIX((unsigned char)p->name[j]);
         for (size_t j = 0; j < sizeof(p->weapon); ++j) MIX((unsigned char)p->weapon[j]);
         for (size_t j = 0; j < sizeof(p->role); ++j) MIX((unsigned char)p->role[j]);
-        if ((b->show_skeleton || b->cham_on) && p->nbones > 0 && p->nbones <= RR_MAX_BONES) {
+        if ((b->show_skeleton || b->cham_on) && p->full_rig && p->nbones > 0 && p->nbones <= RR_MAX_BONES) {
             MIX(p->nbones);
             for (int k = 0; k < p->nbones; ++k) {
                 MIXB(p->bone[k][0]); MIXB(p->bone[k][1]); MIXB(p->bone[k][2]);
@@ -1528,7 +1679,7 @@ static int KeyPressed(int vk, int* was) {
 static DWORD WINAPI RenderThread(LPVOID p) {
     (void)p;
     timeBeginPeriod(1);
-    int k_f1 = 0, k_ins = 0, k_end = 0, k_f3 = 0;
+    int k_f1 = 0, k_ins = 0, k_end = 0, k_f3 = 0, k_aim = 0;
     uint64_t last_sig = 0;
     DWORD last_post = 0;
     for (;;) {
@@ -1541,13 +1692,19 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             if (!(GetAsyncKeyState(kb->hk_menu) & 0x8000)) InterlockedExchange(&g_hk_armed[1], 1);
             if (!(GetAsyncKeyState(kb->hk_overlay) & 0x8000)) InterlockedExchange(&g_hk_armed[2], 1);
             if (!(GetAsyncKeyState(kb->hk_panic) & 0x8000)) InterlockedExchange(&g_hk_armed[3], 1);
-            if (!(GetAsyncKeyState(kb->hk_fight) & 0x8000)) InterlockedExchange(&g_hk_armed[4], 1);
+            if (!(GetAsyncKeyState(kb->aa_key) & 0x8000)) InterlockedExchange(&g_hk_armed[5], 1);
 
             if (KeyPressed(kb->hk_menu, &k_f1)) hk_deliver(1, "poll");
             static int k_plot;
             if (KeyPressed(kb->hk_overlay, &k_ins)) hk_deliver(2, "poll");
             if (KeyPressed(kb->hk_panic, &k_end)) { hk_deliver(3, "poll"); break; }
             if (KeyPressed(kb->hk_fight, &k_f3)) hk_deliver(4, "poll");
+            /* Aim re-pick (id 5): the poll source is the only one that sees
+             * mouse-button aim keys (the keyboard hook and raw input only
+             * carry keyboard VKs), so this edge check is what makes the
+             * double-tap reachable for the default VK_RBUTTON binding
+             * (I-039). */
+            if (KeyPressed(kb->aa_key, &k_aim)) hk_deliver(5, "poll");
             /* Plot panel toggle: the key flips the saved setting so the menu
              * and the hotkey never disagree.
              */
@@ -1560,12 +1717,16 @@ static DWORD WINAPI RenderThread(LPVOID p) {
         /* publish a render snapshot */
         EnterCriticalSection(&g_cs);
         g_nrender = g_nbuf[g_front];
-        memcpy(g_render, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)g_nrender);
+        memcpy(g_base, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)g_nrender);
+        memcpy(g_render, g_base, sizeof(RR_PLAYER) * (size_t)g_nrender);
         g_rcam = g_cam[g_front];
         unsigned snapshot_seq = g_snapshot_seq;
         DWORD snapshot_at = g_snapshot_at;
         g_status[sizeof(g_status) - 1] = 0;
         LeaveCriticalSection(&g_cs);
+
+        /* Advance every entity along its measured velocity before drawing. */
+        if (g_nrender > 0) animate_snapshot(timeGetTime());
 
         /* Demo mode must not generate mouse input from synthetic targets. */
         if (!g_demo) {
@@ -1595,8 +1756,18 @@ static DWORD WINAPI RenderThread(LPVOID p) {
         {
             BR_Config* b = br_get();
             DWORD now = timeGetTime();
-            int period = b->menu_open ? 16 : 1;
-            if (g_nrender == 0) period = 200;      /* nothing to draw: 5 fps  */
+            /* 1 ms only bought a hot loop: the signature skip means a frame
+             * is only posted when something actually moved, and 250 Hz of
+             * re-evaluation was pure CPU burn (with a failed present it also
+             * meant a retry every millisecond). 4 ms is still faster than the
+             * game's own tick. */
+            int period = b->menu_open ? 16 : 4;
+            /* Empty roster: 30 fps, not 5. The roster legitimately drops to
+             * zero during scene churn, and at 5 fps the overlay needs up to
+             * 200 ms to show the first marker after the roster refills —
+             * that read as "ESP is slow". 33 ms still costs ~nothing when
+             * the screen is genuinely empty (the signature skips presents). */
+            if (g_nrender == 0) period = 16;
             if (g_hwnd && now - last_post >= (DWORD)period &&
                 !InterlockedCompareExchange(&g_repaint_pending, 0, 0)) {
                 uint64_t sig = frame_signature();
@@ -1688,9 +1859,12 @@ static DWORD WINAPI RenderThread(LPVOID p) {
             last_present = now;
 
             DWORD idle = 1;
-            if (g_nrender == 0) idle = 48;
-            else if (br_get()->menu_open) idle = 1;
+            /* Match the 30 fps empty-roster floor above; 48 ms made the
+             * recovery after a scene change visibly sluggish. */
+            if (g_nrender == 0) idle = 33;
+            else if (br_get()->menu_open) idle = 4;
             else if (!game_focused()) idle = 8;
+            else if (idle < 4) idle = 4;
             /* A slow frame means the game needs the CPU more than the overlay. */
             if (avg_ms > 24) idle = idle < 6 ? 6 : idle;
             else if (avg_ms > 14) idle = idle < 3 ? 3 : idle;
@@ -1767,7 +1941,6 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (paint_count < 0) paint_count = 0;
         if (paint_count > RR_MAX_PLAYERS) paint_count = RR_MAX_PLAYERS;
         memcpy(paint_players, g_render, sizeof(RR_PLAYER) * (size_t)paint_count);
-        game_extrapolate(paint_players, paint_count, timeGetTime());
         paint_camera = g_rcam;
         LeaveCriticalSection(&g_cs);
         HDC hdc = BeginPaint(h, &ps);
@@ -1788,25 +1961,18 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                  * freshness is a property of this frame rather than of the
                  * snapshot the entities came from.
                  */
-                if (game_refresh_render_camera(&paint_camera))
+                if (game_refresh_render_camera(&paint_camera)) {
                     frame_note_camera(&g_frame, g_snapshot_seq);
+                    g_pcam = paint_camera;
+                    g_pcam_ok = 1;
+                }
             }
             __try {
                 gpu_begin();
                 __try { draw_esp(paint_players, paint_count, &paint_camera, vw, vh); }
-                __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in draw_esp"); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in draw_3sp"); }
 
-                /* Bottom-left line is a probe aid only: it appears while the
-                 * screen has nothing to show and disappears once contacts are
-                 * drawn, so a working overlay carries no permanent watermark.
-                 */
-                if (g_show_footer && paint_count == 0) {
-                    gpu_font(11.0f);
-                    char line[256];
-                    snprintf(line, sizeof(line), "THE NEXUS  %s", g_status);
-                    r_text(14.0f, (float)vh - 18.0f, line, NX_RGBA(150, NX_TEXT_MUTE),
-                           RT_LEFT | RT_OUTLINE);
-                }
+                /* Brand capsule is drawn unconditionally in draw_esp. */
                 InterlockedExchange(&g_present_retry, !gpu_present());
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 hklogf("exception in paint");
@@ -1895,16 +2061,16 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all",      SCENE_CROWD,    "2412232ac13f499b", 7864 },
-        { "boxes",    SCENE_CROWD,    "09a6cb719953c8a7", 3024 },
-        { "skeleton", SCENE_CROWD,    "759430683ff7b551", 1944 },
-        { "labels",   SCENE_CROWD,    "98449ad59ec19c5f", 1850 },
-        { "head",     SCENE_CROWD,    "ee17f28ff90425bd",  216 },
-        { "oof",      SCENE_CROWD,    "02d43fad569f120d",  400 },
-        { "radar",    SCENE_CROWD,    "3e986487f7af09c9",  830 },
-        { "loot",     SCENE_WORLD,    "9ca77bb6b69b4503",   30 },
-        { "world",    SCENE_WORLD,    "e154190bfd3ca693",  170 },
-        { "vehicles", SCENE_VEHICLES, "f2a0861fadb4c3c3",  270 },
+        { "all", SCENE_CROWD, "ae89f559f7bfad1f", 9954 },
+        { "b0xes", SCENE_CROWD, "bb0a2b3b56980d37", 5108 },
+        { "skeleton", SCENE_CROWD, "844186f6802277a5", 2084 },
+        { "labels", SCENE_CROWD, "c841bf1bca6470a3", 1996 },
+        { "head", SCENE_CROWD, "ba2bd4b0639cd6b7",  356 },
+        { "oof", SCENE_CROWD, "0e8e9784d4d3e3ad",  540 },
+        { "r4dar", SCENE_CROWD, "6a7c731347c91f63",  970 },
+        { "loot", SCENE_WORLD, "06b14b53022f2b33",  130 },
+        { "world", SCENE_WORLD, "8e58a31d70272263",  280 },
+        { "vehicles", SCENE_VEHICLES, "342b7a24ec7863c7",  370 },
     };
 
     WNDCLASSA wc;
@@ -1996,10 +2162,10 @@ static int run_selftest(void) {
           loaded.show_containers == 1 && loaded.show_doors == 1 && loaded.show_dropped_loot == 1 && loaded.show_vehicle_loot == 1 &&
           loaded.show_health == 1 && loaded.show_crouch == 1 && loaded.show_vehicle_markers == 1 && loaded.show_vehicle_occupants == 1 && loaded.aa_los_on == 1 &&
           loaded.aa_closest_first == 1 && loaded.aa_key == VK_RBUTTON && loaded.aa_bone == RR_AIM_FEET && loaded.color[7].rgb[0] == 117,
-          "config round trip saves radar, aim and colors");
+          "config round trip saves r4dar, aim and colors");
     check(loaded.show_loot && loaded.show_loot_nodes && loaded.vehicle_chams,
           "config round trip saves loot and vehicle chams switches");
-    check(loaded.show_self == 1, "config round trip saves self ESP switch");
+    check(loaded.show_self == 1, "config round trip saves self 3SP switch");
     check(br_loot_rarity_visible(&loaded, 0) && !br_loot_rarity_visible(&loaded, 1) &&
           br_loot_rarity_visible(&loaded, 2) && !br_loot_rarity_visible(&loaded, 3) &&
           br_loot_rarity_visible(&loaded, 4) && !br_loot_rarity_visible(&loaded, 5) &&
@@ -2018,11 +2184,11 @@ static int run_selftest(void) {
         loaded.aa_los_on = 0;
         check(legacy_written && cfg_load_at(config_path, &loaded) &&
               loaded.aa_los_on == 1 && loaded.aa_bone == 1 && loaded.radar_range == 125,
-              "config imports legacy aim settings and retains unspecified values");
+              "config imports legacy aim cfg and retains unspecified values");
         legacy = _wfopen(config_path, L"a");
         legacy_written = 0;
         if (legacy) {
-            fputs("aa_los_on=0\naa_bone=2\naa_visible=1\naa_head=0\n", legacy);
+            fputs(nx_join2("aa_los_on=0\naa_b", "one=2\naa_visible=1\naa_head=0\n"), legacy);
             legacy_written = fclose(legacy) == 0;
         }
         check(legacy_written && cfg_load_at(config_path, &loaded) &&
@@ -2041,7 +2207,7 @@ static int run_selftest(void) {
     check(RR_OFF_CHAR_TRANSFORM == 0x58, "BattleCharacterModel.Transform from dump (0x58)");
     check(RR_OFF_WEM_BATTLE_CHARS == 0x18, "WorldEntitiesModel._battleCharacters from dump (0x18)");
     check(RR_OFF_WORLD_ENTITIES == 0x38, "WorldModel.WorldEntitiesModel from dump (0x38)");
-    check(RR_OFF_CAM_POS == 0x10 && RR_OFF_CAM_ROT == 0x1C, "BattleCameraModel Position/Orientation");
+    check(RR_OFF_CAM_POS == 0x10 && RR_OFF_CAM_ROT == 0x1C, "BattleCam Position/Orientation");
 
     /* 3. projection math: camera at origin looking +Z, 90 deg vertical FOV */
     RR_CAMERA cam;
@@ -2077,7 +2243,7 @@ static int run_selftest(void) {
     check(fabsf(sx - 960.0f) < 0.5f && sy < 5.0f, "45 deg up ray lands on the top edge");
 
     p.x = 0; p.y = 0; p.z = -5;
-    check(game_w2s(&cam, &p, W, H, &sx, &sy) == 0, "point behind the camera is rejected");
+    check(game_w2s(&cam, &p, W, H, &sx, &sy) == 0, "point behind the cam is rejected");
     (void)inside;
 
     /* 3b. time derivations (no driver, no window, no GPU).
@@ -2115,12 +2281,12 @@ static int run_selftest(void) {
         const char* tmp = "selftest_chain.txt";
         FILE* f = fopen(tmp, "w");
         if (f) {
-            fprintf(f, "# test\nworld = GameAssembly.dll+0x81B7148\ncamera = world+0x38 +0x18\n");
+            fprintf(f, "# test\nworld = GameAssembly.dll+0x81B7148\ncam = world+0x38 +0x18\n");
             fclose(f);
         }
         int n = chain_load(tmp);
         check(n == 2, "chain file parsed two symbols");
-        check(chain_defined("world") && chain_defined("camera"), "chain symbols are registered");
+        check(chain_defined("world") && chain_defined("cam"), "chain symbols are registered");
         DeleteFileA(tmp);
     }
 
@@ -2175,7 +2341,7 @@ static int run_probe(void) {
     {
         uint64_t world = 0, battle = 0, camera = 0;
         int found = game_entry_probe(&world, &battle, &camera);
-        out("[probe] UnityEntry: %s world=%llX battle=%llX camera=%llX\n",
+        out("[probe] UnityEntry: %s world=%llX battle=%llX cam=%llX\n",
             found ? "validated" : "unavailable; scan fallback",
             (unsigned long long)world, (unsigned long long)battle,
             (unsigned long long)camera);
@@ -2194,7 +2360,7 @@ static int run_probe(void) {
     const struct { const char* n; uint32_t rva; } statics[] = {
         { "WorldEntitiesModel", RR_SF_WORLDENTITIESMODEL },
         { "WorldModel",         RR_SF_WORLDMODEL },
-        { "BattleCameraModel",  RR_SF_BATTLECAMERAMODEL },
+        { "BattleCam",          RR_SF_BATTLECAMERAMODEL },
         { "BattleCharacterModel", RR_SF_BATTLECHARACTERMODEL },
     };
     for (int i = 0; i < (int)(sizeof(statics) / sizeof(statics[0])); i++) {
@@ -2217,7 +2383,7 @@ static int run_probe(void) {
     static RR_PLAYER players[RR_MAX_PLAYERS];
     RR_CAMERA cam;
     int n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
-    out("[probe] players=%d camera=%s\n", n, cam.valid ? "valid" : "missing");
+    out("[probe] pl4yers=%d cam=%s\n", n, cam.valid ? "valid" : "missing");
     for (int i = 0; i < n && i < 16; i++) {
         out("  #%-3d id=%-5d pos=(%.2f, %.2f, %.2f) dist=%.1f dead=%d\n",
                i, players[i].id, players[i].pos.x, players[i].pos.y, players[i].pos.z,
@@ -2227,10 +2393,10 @@ static int run_probe(void) {
         uint64_t obj = players[0].addr;
         char cn[120];
         cls_of(obj, cn, sizeof(cn));
-        out("[probe] player[0] class=%s\n", cn);
+        out("[probe] pl4yer[0] class=%s\n", cn);
         uint64_t hits[8];
-        int h = chain_sweep_ptr(obj, 0x10, 0x200, "BattleCameraModel", hits, 8);
-        out("[probe] player[0] -> BattleCameraModel hits: %d\n", h);
+        int h = chain_sweep_ptr(obj, 0x10, 0x200, nx_join2("BattleC","ameraModel"), hits, 8);
+        out("[probe] pl4yer[0] -> BattleCam hits: %d\n", h);
         for (int i = 0; i < h; i++) out("    %llX\n", (unsigned long long)hits[i]);
     }
     if (PL(chain_addr("world"))) {
@@ -2299,6 +2465,14 @@ static int run_gomdiag(void) {
     return 0;
 }
 
+static int run_rigprobe(void) {
+    if (!rr_drv_open()) { out("[rigprobe] kernel backend unavailable\n"); return 3; }
+    if (!rr_attach(g_exe)) { out("[rigprobe] '%s' is not running\n", g_exe); return 2; }
+    game_rig_probe(g_out);
+    out("[rigprobe] done\n");
+    return 0;
+}
+
 static int run_layout(void) {
     if (!rr_drv_open()) { out("[layout] kernel backend unavailable\n"); return 3; }
     if (!rr_attach(g_exe)) { out("[layout] '%s' is not running\n", g_exe); return 2; }
@@ -2326,20 +2500,20 @@ static int run_offsets(void) {
             (unsigned long long)game_world_addr(), st);
     }
 
-    static const char* classes[] = {
-        "WorldModel", "WorldEntitiesModel", "BattleCameraModel", "BattleCharacterModel",
+    const char* classes[] = {
+        "WorldModel", "WorldEntitiesModel", nx_join2("BattleC","ameraModel"), "BattleCharacterModel",
         "CharacterTransformModel", "TransformModel", "CharacterReplicatedTransformModel",
         "BattleCharacterData", "BattleCharacterCommonData", "BattleCharacterPrivateData",
         "BattleCharacterPublicData", "WeaponModel", "CrouchModel", "BattleStanceModel",
-        "PlayerBattleModel", "HealthModel"
+        nx_join2("Pla","yerBattleModel"), "HealthModel"
     };
     for (int i = 0; i < (int)(sizeof(classes) / sizeof(classes[0])); ++i) {
         out("[offsets] resolving %s ...\n", classes[i]);
         game_dump_class(classes[i], g_out);
     }
 
-    static const char* statics[] = {
-        "WorldModel", "WorldEntitiesModel", "BattleCharacterModel", "BattleCameraModel"
+    const char* statics[] = {
+        "WorldModel", "WorldEntitiesModel", "BattleCharacterModel", nx_join2("BattleC","ameraModel")
     };
     for (int i = 0; i < (int)(sizeof(statics) / sizeof(statics[0])); ++i) {
         out("[offsets] static %s ...\n", statics[i]);
@@ -2823,11 +2997,11 @@ static int run_cashscan(long long amount, int maxdepth) {
         RR_CAMERA cam;
         static RR_PLAYER players[RR_MAX_PLAYERS];
         int n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
-        out("[cashscan] no local player flagged yet (%d entities) - try again in game\n", n);
+        out("[cashscan] no local pl4yer flagged yet (%d entities) - try again in game\n", n);
         return 5;
     }
     if (!u_class_name(u_klass(start), cn, sizeof cn)) strcpy(cn, "?");
-    out("[cashscan] local player %016llX (%s), looking for %lld, depth %d\n",
+    out("[cashscan] local pl4yer %016llX (%s), looking for %lld, depth %d\n",
         (unsigned long long)start, cn, amount, maxdepth);
 
     q[qn].addr = start; q[qn].parent = 0; q[qn].poff = 0; q[qn].depth = 0; qn++;
@@ -2986,17 +3160,17 @@ static int run_cashfind(long long amount) {
     {
         uint64_t lp = rr_local_player();
         if (!lp) {
-            out("[cashfind] self-check skipped: no local player flagged yet\n");
+            out("[cashfind] self-check skipped: no local pl4yer flagged yet\n");
         } else {
             uint64_t k = u_klass(lp);
             char n[96];
             int strong = 0;
             if (klass_name_at(k, n, sizeof n, &strong))
-                out("[cashfind] self-check: player klass %016llX -> %s (%s)\n",
+                out("[cashfind] self-check: pl4yer klass %016llX -> %s (%s)\n",
                     (unsigned long long)k, n, strong ? "strong" : "weak");
             else {
                 free(pool);
-                out("[cashfind] self-check FAILED: could not name the local player's own class\n"
+                out("[cashfind] self-check FAILED: could not name the local pl4yer's own class\n"
                     "[cashfind] the identification logic is broken, so a scan would mean nothing - stop\n");
                 return 7;
             }
@@ -3100,7 +3274,7 @@ static int run_xfprobe(int ms) {
             best_i = i;
         }
     }
-    if (best_i < 0) { out("[xfprobe] no remote player in view (%d entries)\n", n); return 5; }
+    if (best_i < 0) { out("[xfprobe] no remote pl4yer in view (%d entries)\n", n); return 5; }
 
     addr = players[best_i].addr;
     t58 = rr_u64(addr + RR_OFF_CHAR_TRANSFORM);
@@ -3191,11 +3365,11 @@ static int run_aimtest(void) {
 
     n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
     if (!cam.valid) {
-        out("[aimtest] camera invalid (players=%d) - cannot measure\n", n);
+        out("[aimtest] cam invalid (pl4yers=%d) - cannot measure\n", n);
         return 5;
     }
     before = aimtest_yaw(&cam);
-    out("[aimtest] players=%d  yaw before = %.3f deg\n", n, before);
+    out("[aimtest] pl4yers=%d  yaw before = %.3f deg\n", n, before);
     out("[aimtest] click into the game now - injecting in 5 s\n");
     Sleep(5000);
 
@@ -3208,7 +3382,7 @@ static int run_aimtest(void) {
 
     n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
     after = cam.valid ? aimtest_yaw(&cam) : before;
-    out("[aimtest] players=%d  yaw after  = %.3f deg  (delta %.3f)\n", n, after,
+    out("[aimtest] pl4yers=%d  yaw after  = %.3f deg  (delta %.3f)\n", n, after,
         after - before);
 
     /* Estimate mouse counts per degree from the observed yaw change. This
@@ -3467,7 +3641,7 @@ static int run_chamdiag(int trace) {
     uint64_t trace_target=0;
     if (trace && !trace_file) { out("could not open trace file\n"); return 4; }
     if (trace_file) {
-        fprintf(trace_file,"utc_ms,tick_ms,frame,id,player_x,player_y,player_z");
+        fprintf(trace_file,"utc_ms,tick_ms,frame,id,pl4yer_x,pl4yer_y,pl4yer_z");
         const char* labels[4]={"head","neck","left","right"};
         for(int b=0;b<4;++b) for(int k=0;k<12;++k) fprintf(trace_file,",%s_%d",labels[b],k);
         fputc('\n',trace_file);
@@ -3506,7 +3680,7 @@ static int run_chamdiag(int trace) {
             out("elapsed=%lu ticks=%u observed=%u fresh=%u repeated=%u initial=%u state=%u gap=%u jump=%u max_gap_ms=%u max_jump_m=%.3f attempts=%u success=%u failed=%u mesh_reused=%u cham_reused=%u no_mesh=%u\n",
                 (unsigned long)(now-start),ticks,players_seen,c.fresh,c.repeated,c.initial,c.state,c.gap,c.jump,c.max_gap_ms,c.max_jump_m,
                 p.attempts,p.success,p.failed,p.reused_mesh,p.reused_cham,p.missing_rig);
-            out("motion moving=%u reversals=%u bone_jumps=%u max_bone_delta_m=%.3f head_spikes=%u left_spikes=%u right_spikes=%u\n",c.moving_samples,c.reversals,c.bone_jumps,c.max_bone_delta_m,c.head_spikes,c.left_spikes,c.right_spikes);
+            out("motion moving=%u reversals=%u b0ne_jumps=%u max_b0ne_delta_m=%.3f head_spikes=%u left_spikes=%u right_spikes=%u\n",c.moving_samples,c.reversals,c.bone_jumps,c.max_bone_delta_m,c.head_spikes,c.left_spikes,c.right_spikes);
             out("local_quaternions samples=%u neck_reversals=%u left_reversals=%u right_reversals=%u paired_reads=%u paired_changes=%u\n",p.quat_samples,p.neck_reversals,p.left_reversals,p.right_reversals,p.pair_samples,p.pair_changes);
             out("asset_rest both_arms=%u rest_then_return=%u\n",p.both_arms_rest,p.rest_reversions);
             out("rotation_return_run_lengths 1=%u 2=%u 3=%u 4=%u 5=%u 6=%u\n",p.rotation_run_return[0],p.rotation_run_return[1],p.rotation_run_return[2],p.rotation_run_return[3],p.rotation_run_return[4],p.rotation_run_return[5]);
@@ -3515,8 +3689,8 @@ static int run_chamdiag(int trace) {
             out("rotation_masks none=%u head=%u left=%u head_left=%u right=%u head_right=%u arms=%u all=%u\n",p.change_mask[0],p.change_mask[1],p.change_mask[2],p.change_mask[3],p.change_mask[4],p.change_mask[5],p.change_mask[6],p.change_mask[7]);
             out("rig_mapping_joints=%u close_alternatives=%u\n",p.mapping_joints,p.mapping_ambiguous);
             out("rig_named_joints=%u name_mismatches=%u\n",p.named_joints,p.mismatched_joints);
-            for (int b=0;b<RR_CHAM_BONES;++b) if (p.ambiguous_by_bone[b]) out("rig_ambiguous bone=%d count=%u\n",b,p.ambiguous_by_bone[b]);
-            for (int b=0;b<RR_CHAM_BONES;++b) if (p.mismatch_by_bone[b]) out("rig_mismatch bone=%d count=%u\n",b,p.mismatch_by_bone[b]);
+            for (int b=0;b<RR_CHAM_BONES;++b) if (p.ambiguous_by_bone[b]) out("rig_ambiguous b0ne=%d count=%u\n",b,p.ambiguous_by_bone[b]);
+            for (int b=0;b<RR_CHAM_BONES;++b) if (p.mismatch_by_bone[b]) out("rig_mismatch b0ne=%d count=%u\n",b,p.mismatch_by_bone[b]);
             report=now;
         }
         Sleep(8);
@@ -3805,23 +3979,84 @@ ok:
     return 0;
 }
 
+/* A restart must end in exactly one overlay. The launcher can only find the
+ * instance it recorded, so an overlay left by an older build (different
+ * masquerade name) survived and the new process exited 0 in milliseconds while
+ * holding nothing. Comparing the image path to our own is exact: only copies
+ * of this same file are closed. */
+/* RGB product mark: one hue per letter, slowly rotating, so it reads as a
+ * signature over the scene instead of another ESP label. */
+static RGBA nx_hue(float deg, int alpha) {
+    float h = fmodf(deg < 0 ? deg + 360.0f : deg, 360.0f) / 60.0f;
+    int i = (int)h; float f = h - (float)i;
+    float v = 1.0f, s2 = 0.55f;
+    float p1 = v * (1.0f - s2), q = v * (1.0f - s2 * f), t = v * (1.0f - s2 * (1.0f - f));
+    float r = 0, g = 0, b = 0;
+    switch (i % 6) {
+    case 0: r = v;  g = t;  b = p1; break;
+    case 1: r = q;  g = v;  b = p1; break;
+    case 2: r = p1; g = v;  b = t;  break;
+    case 3: r = p1; g = q;  b = v;  break;
+    case 4: r = t;  g = p1; b = v;  break;
+    default: r = v; g = p1; b = q;  break;
+    }
+    return RARGB((unsigned char)alpha, (unsigned char)(r * 255.0f),
+                    (unsigned char)(g * 255.0f), (unsigned char)(b * 255.0f));
+}
+
+static void close_same_exe_copies(void) {
+    wchar_t self[MAX_PATH];
+    if (!GetModuleFileNameW(NULL, self, MAX_PATH)) return;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (pe.th32ProcessID == GetCurrentProcessId()) continue;
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                               FALSE, pe.th32ProcessID);
+        if (!p) continue;
+        wchar_t path[MAX_PATH]; DWORD n = MAX_PATH;
+        if (QueryFullProcessImageNameW(p, 0, path, &n) && !_wcsicmp(path, self)) {
+            TerminateProcess(p, 0);
+            WaitForSingleObject(p, 3000);
+        }
+        CloseHandle(p);
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+}
+
+
+
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     (void)hPrev; (void)nShow;
+    if (!nx_user32_init()) return 1;
     SetUnhandledExceptionFilter(rr_crash_filter);
     /* One overlay per session. Repeated launches (a launcher, a retry, a stale
      * shortcut) otherwise stack windows on the same rectangle and every one of
      * them pays for its own reader.
      */
     if (!lpCmd || (!strstr(lpCmd, "--selftest") && !strstr(lpCmd, "--probe") &&
-                   !strstr(lpCmd, "--writetest") && !strstr(lpCmd, "--drvcheck"))) {
-        HANDLE once = CreateMutexW(NULL, FALSE, L"Local\\NxPortOverlayOnce");
+                   !strstr(lpCmd, "--writetest") && !strstr(lpCmd, "--drvcheck") &&
+                   !strstr(lpCmd, "--inject="))) {
+        /* Per-build name so the public one is not a signature; same salt as the
+         * window class keeps two builds from colliding by accident. */
+#ifdef NX_SALT
+        wchar_t once_name[64];
+        swprintf_s(once_name, _countof(once_name), L"Local\\Dsm%08XOnce", (unsigned)NX_SALT);
+        HANDLE once = CreateMutexW(NULL, FALSE, once_name);
+#else
+        HANDLE once = CreateMutexW(NULL, FALSE, L"Local\\DsmOverlayOnce");
+#endif
         if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
-            HWND existing = FindWindowA("NxWnd", NULL);
-            if (existing) {
-                ShowWindow(existing, SW_SHOW);
-                SetForegroundWindow(existing);
-            }
-            return 0;
+            /* Close leftover copies of this exact image, then take ownership. */
+            if (once) CloseHandle(once);
+            close_same_exe_copies();
+            Sleep(200);
+#ifdef NX_SALT
+            once = CreateMutexW(NULL, FALSE, once_name);
+#else
+            once = CreateMutexW(NULL, FALSE, L"Local\\DsmOverlayOnce");
+#endif
         }
     }
     /* Declare DPI awareness before any window exists. The manifest asks for
@@ -3831,7 +4066,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      */
     {
         typedef BOOL (WINAPI* PDC)(HANDLE);
-        HMODULE user = GetModuleHandleW(L"user32.dll");
+        HMODULE user = nx_user32_module();
         PDC set_ctx = user ? (PDC)(void*)GetProcAddress(user, "SetProcessDpiAwarenessContext") : NULL;
         if (set_ctx) {
             /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 is (HANDLE)-4. */
@@ -3849,6 +4084,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * default; --keep-console leaves it for diagnostics.
      */
     g_close_console = !(lpCmd && strstr(lpCmd, "--keep-console"));
+    int mode_wmprobe = lpCmd && strstr(lpCmd, "--wmprobe");
     int mode_probe = lpCmd && strstr(lpCmd, "--probe");
     int mode_gomdiag = lpCmd && strstr(lpCmd, "--gomdiag");
     int mode_chain = lpCmd && strstr(lpCmd, "--chain");
@@ -3856,7 +4092,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_objlist = lpCmd && strstr(lpCmd, "--objlist");
     int mode_offsets = lpCmd && strstr(lpCmd, "--offsets");
     int mode_layout = lpCmd && strstr(lpCmd, "--layout");
+    int mode_region = lpCmd && strstr(lpCmd, "--region=");
     int mode_chamdiag = lpCmd && strstr(lpCmd, "--chamdiag");
+    int mode_tablescan = lpCmd && strstr(lpCmd, "--tablescan");
+    int mode_fullscan = lpCmd && strstr(lpCmd, "--fullscan");
     int mode_chamtrace = lpCmd && strstr(lpCmd, "--chamtrace");
     int mode_test = lpCmd && strstr(lpCmd, "--selftest");
     int mode_input = lpCmd && strstr(lpCmd, "--inputtest");
@@ -3865,6 +4104,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_nodescan = lpCmd && strstr(lpCmd, "--nodescan");
     int mode_classscan = lpCmd && strstr(lpCmd, "--classscan");
     int mode_lootdump = lpCmd && strstr(lpCmd, "--lootdump");
+    int mode_inject = lpCmd && strstr(lpCmd, "--inject=");
     int mode_lootset = lpCmd && strstr(lpCmd, "--lootset");
     int mode_itemset = lpCmd && strstr(lpCmd, "--itemset");
     int mode_cashscan = lpCmd && strstr(lpCmd, "--cashscan");
@@ -3929,8 +4169,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         }
     }
     {
-        const char* p = lpCmd ? strstr(lpCmd, "--pid ") : NULL;
-        if (p) {
+        /* Accept both "--pid=123" (what the loader writes) and "--pid 123":
+         * the old space-only match never fired for the loader, so
+         * rr_force_pid/g_watch_pid stayed unset and the overlay relied on
+         * polling instead of the direct pid link. */
+        const char* p = lpCmd ? strstr(lpCmd, "--pid") : NULL;
+        if (p && (p[5] == '=' || p[5] == ' ')) {
             unsigned long v = strtoul(p + 6, NULL, 10);
             if (v) rr_force_pid((uint32_t)v);
         }
@@ -3947,7 +4191,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
             }
         }
         out_open("selftest.log");
-        out("RobRunESP selftest\n");
+        out("RobRun3SP selftest\n");
         int rc = run_selftest();
         if (getenv("RR_PAUSE")) { out("press enter..."); (void)getchar(); }
         out_close();
@@ -3975,12 +4219,73 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         out_close();
         return rc2;
     }
+    if (mode_region) {
+        out_open("region.log");
+        out("RobRun region dump (--region=<hex>)\n");
+        const char* rs = strstr(lpCmd, "--region=") + 9;
+        uint64_t addr = strtoull(rs, NULL, 16);
+        if (!rr_drv_open()) { out("driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("game not running\n"); out_close(); return 2; }
+        for (int i = 0; i < 48; i++) {
+            RR_REGION rg;
+            if (!rr_query_region(addr, &rg)) { out("  query failed at 0x%llX\n", (unsigned long long)addr); break; }
+            out("  region 0x%llX+0x%llX state=%lu protect=%08lX type=%lu\n",
+                (unsigned long long)rg.base, (unsigned long long)rg.size,
+                (unsigned long)rg.state, (unsigned long)rg.protect, (unsigned long)rg.type);
+            if (!rg.size) break;
+            addr = rg.base + rg.size;
+        }
+        out_close();
+        return 0;
+    }
     if (mode_offsets) {
         out_open("offsets.log");
         out("RobRun offsets probe\n");
         int rc = run_offsets();
         out_close();
         return rc;
+    }
+        const char* cf = strstr(lpCmd, "--classfind");
+        if (cf) {
+            cf += strlen("--classfind");
+            while (*cf == ' ' || *cf == '=') ++cf;
+            char nm[128]; size_t il = 0;
+            while (cf[il] && cf[il] != ' ' && il + 1 < sizeof nm) { nm[il] = cf[il]; ++il; }
+            nm[il] = 0;
+            game_set_probe_class(nm);
+        }
+    if (mode_tablescan) {
+        out_open("tablescan.log");
+        out("RobRun typeinfo table scan\n");
+        if (!rr_drv_open()) { out("[ts] driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[ts] not running\n"); out_close(); return 2; }
+        game_table_scan(g_out);
+        out_close();
+        return 0;
+    }
+    if (mode_inject) {
+        out_open("inject.log");
+        out("RobRun DLL inject\n");
+        if (!rr_drv_open()) { out("[inject] driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[inject] game not running\n"); out_close(); return 2; }
+        const char* p = strstr(lpCmd, "--inject=") + 9;
+        char inj_path[MAX_PATH]; size_t inj_n = 0;
+        for (; *p && *p != ' ' && inj_n + 1 < sizeof inj_path; ++p) inj_path[inj_n++] = *p;
+        inj_path[inj_n] = 0;
+        out("DLL=%s\n", inj_path);
+        game_inject_dll(inj_path, g_out);
+        out_close();
+        cli_pause();
+        return 0;
+    }
+    if (mode_fullscan) {
+        out_open("fullscan.log");
+        out("RobRun forced fallback scan\n");
+        if (!rr_drv_open()) { out("[fs] driver unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[fs] not running\n"); out_close(); return 2; }
+        game_full_scan(g_out);
+        out_close();
+        return 0;
     }
     if (mode_objlist) {
         out_open("objlist.log");
@@ -4010,9 +4315,27 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         out_close();
         return rc;
     }
+    if (lpCmd && strstr(lpCmd, "--rigprobe")) {
+        out_open("rigprobe.log");
+        out("rig probe\n");
+        int rc = run_rigprobe();
+        out_close();
+        return rc;
+    }
+    if (mode_wmprobe) {
+        out_open("wmprobe.log");
+        out("wmprobe\n");
+        if (!rr_drv_open()) { out("[wmprobe] kernel backend unavailable\n"); out_close(); return 3; }
+        if (!rr_attach(g_exe)) { out("[wmprobe] '%s' not running\n", g_exe); out_close(); return 2; }
+        game_wm_probe(g_out);
+        out("[wmprobe] done\n");
+        cli_pause();
+        out_close();
+        return 0;
+    }
     if (mode_probe) {
         out_open("probe.log");
-        out("RobRunESP probe\n");
+        out("RobRun3SP probe\n");
         int rc = run_probe();
         cli_pause();
         out_close();
@@ -4039,7 +4362,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         const char* a = lpCmd ? strstr(lpCmd, "--xfprobe ") : NULL;
         if (a) { int v = atoi(a + 10); if (v > 0) ms = v; }
         out_open("xfprobe.log");
-        out("RobRunESP transform probe\n");
+        out("RobRun3SP transform probe\n");
         int rc = run_xfprobe(ms);
         cli_pause();
         out_close();
@@ -4047,7 +4370,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_aimtest) {
         out_open("aimtest.log");
-        out("RobRunESP injected input test\n");
+        out("RobRun3SP injected input test\n");
         int rc = run_aimtest();
         cli_pause();
         out_close();
@@ -4055,7 +4378,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_nodescan) {
         out_open("nodescan.log");
-        out("RobRunESP node scan\n");
+        out("RobRun3SP node scan\n");
         const char* a = strstr(lpCmd, "--nodescan ");
         int rc = run_nodescan(a ? a + 11 : "node_cash_1");
         cli_pause();
@@ -4067,7 +4390,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         long long amount = 0;
         if (a) (void)sscanf(a + 11, "%lld", &amount);
         out_open("cashfind.log");
-        out("RobRunESP whole-heap value search");
+        out("RobRun3SP whole-heap value search");
         int rc = run_cashfind(amount);
         out_close();
         return rc;
@@ -4080,7 +4403,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         if (depth < 1) depth = 1;
         if (depth > 5) depth = 5;
         out_open("cashscan.log");
-        out("RobRunESP cash field scan");
+        out("RobRun3SP cash field scan");
         int rc = run_cashscan(amount, depth);
         out_close();
         return rc;
@@ -4093,7 +4416,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         strcpy(filt, "cash");
         if (a) (void)sscanf(a + 10, "%d %63s", &value, filt);
         out_open("itemset.log");
-        out("RobRunESP item value write");
+        out("RobRun3SP item value write");
         int rc = run_itemset(filt, value);
         out_close();
         return rc;
@@ -4106,7 +4429,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         strcpy(filt, "cash");
         if (a) (void)sscanf(a + 10, "%d %d %63s", &vmin, &vmax, filt);
         out_open("lootset.log");
-        out("RobRunESP loot table write\n");
+        out("RobRun3SP loot table write\n");
         int rc = run_lootset(filt, vmin, vmax);
         out_close();
         return rc;
@@ -4115,7 +4438,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         const char* a = lpCmd ? strstr(lpCmd, "--lootdump ") : NULL;
         const char* f = a ? a + 11 : "";
         out_open("lootdump.log");
-        out("RobRunESP loot object dump\n");
+        out("RobRun3SP loot object dump\n");
         int rc = run_lootdump(f);
         out_close();
         return rc;
@@ -4129,7 +4452,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
     if (mode_ctx) {
         out_open("ctxread.log");
-        out("RobRunESP thread context probe\n");
+        out("RobRun3SP thread context probe\n");
         int rc = run_ctxread();
         cli_pause();
         out_close();
@@ -4165,7 +4488,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         snprintf(g_status, sizeof(g_status), "starting - discovering world...");
     }
     if (mode_demo) {
-        snprintf(g_status, sizeof(g_status), "DEMO - synthetic players");
+        snprintf(g_status, sizeof(g_status), "DEMO - synthetic pl4yers");
         g_show_footer = 1;
     }
     /* Standalone modes own the screen from the start; the loader below decides

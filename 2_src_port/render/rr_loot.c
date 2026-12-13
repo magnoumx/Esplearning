@@ -75,7 +75,7 @@ void draw_loot(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
     float lw = r_text_width(label);
     float lx3 = x;
     float ly = label_place(x, y + (mode == 0 ? 5.0f : 7.0f), lw, 13.0f, &lx3);
-    r_text(lx3, ly, label, style_slot(6), RT_CENTER | RT_OUTLINE);
+    r_text(lx3, ly, label, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
 }
 
 /* Off-screen arrows. Contacts outside the view get a chevron pinned to a

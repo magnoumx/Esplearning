@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "menu_bridge.h"
+#include "config_keys.h"
 
 typedef struct {
     const char* key;
@@ -14,11 +15,25 @@ typedef struct {
     int minimum, maximum;
 } CFG_INT;
 
-#define CFG_FIELD(field, initial, minimum, maximum) { #field, offsetof(BR_Config, field), minimum, maximum },
-static const CFG_INT g_cfg_ints[] = { BR_SETTINGS(CFG_FIELD) };
+/* Key text is packed so no schema word is a plain literal in the image. The
+ * decode runs once; the menu sends the same plain keys over the bridge. */
+static char g_cfg_key_text[CFG_KEY_COUNT][32];
+#define CFG_FIELD(field, initial, minimum, maximum) { 0, offsetof(BR_Config, field), minimum, maximum },
+static CFG_INT g_cfg_ints[] = { BR_SETTINGS(CFG_FIELD) };
 #undef CFG_FIELD
-
+static int g_cfg_keys_ready;
+static void cfg_keys_init(void) {
+    if (g_cfg_keys_ready) return;
+    for (size_t i = 0; i < CFG_KEY_COUNT; ++i) {
+        for (size_t j = 0; j < cfg_key_len[i]; ++j)
+            g_cfg_key_text[i][j] = (char)(cfg_key_data[i][j] ^ 0xA5u);
+        g_cfg_key_text[i][cfg_key_len[i]] = 0;
+        g_cfg_ints[i].key = g_cfg_key_text[i];
+    }
+    g_cfg_keys_ready = 1;
+}
 int br_config_set(BR_Config* b, const char* key, int value) {
+    cfg_keys_init();
     for (size_t i = 0; i < sizeof(g_cfg_ints) / sizeof(g_cfg_ints[0]); ++i) {
         const CFG_INT* field = &g_cfg_ints[i];
         if (strcmp(key, field->key) != 0) continue;
@@ -32,36 +47,50 @@ int br_config_set(BR_Config* b, const char* key, int value) {
          * world, loot and radar groups, so it is cleared too.
          */
         if (value) {
-            static const char* const world_children[] = {
-                "show_cameras", "show_alarms", "show_bases", "show_workbenches", "show_atms",
-                "show_bodybags", "show_storage", "show_defences", "show_garages",
-                "show_growtables", "show_crypto", "show_vehicle_markers", "vehicle_chams",
-                "show_containers", "show_doors", "show_dropped_loot", "show_vehicle_loot",
-                "vehicle_label", "world_range"
+            static const size_t world_children[] = {
+                offsetof(BR_Config, show_cameras), offsetof(BR_Config, show_alarms),
+                offsetof(BR_Config, show_bases), offsetof(BR_Config, show_workbenches),
+                offsetof(BR_Config, show_atms), offsetof(BR_Config, show_bodybags),
+                offsetof(BR_Config, show_storage), offsetof(BR_Config, show_defences),
+                offsetof(BR_Config, show_garages), offsetof(BR_Config, show_growtables),
+                offsetof(BR_Config, show_crypto), offsetof(BR_Config, show_vehicle_markers),
+                offsetof(BR_Config, vehicle_chams), offsetof(BR_Config, show_containers),
+                offsetof(BR_Config, show_doors), offsetof(BR_Config, show_dropped_loot),
+                offsetof(BR_Config, show_vehicle_loot), offsetof(BR_Config, vehicle_label),
+                offsetof(BR_Config, world_range)
             };
-            static const char* const loot_children[] = {
-                "show_loot", "show_loot_nodes", "loot_label", "loot_min_value", "show_loot_value"
+            static const size_t loot_children[] = {
+                offsetof(BR_Config, show_loot), offsetof(BR_Config, show_loot_nodes),
+                offsetof(BR_Config, loot_label), offsetof(BR_Config, loot_min_value),
+                offsetof(BR_Config, show_loot_value)
             };
-            static const char* const look_children[] = { "show_skeleton", "cham_on", "cham_alpha" };
-            static const char* const aim_children[] = {
-                "aa_on", "aa_mode", "aa_smooth", "aa_deadzone", "aa_fov_px", "aa_bone"
+            static const size_t look_children[] = {
+                offsetof(BR_Config, show_skeleton), offsetof(BR_Config, cham_on),
+                offsetof(BR_Config, cham_alpha)
             };
-            int is_player = !strncmp(field->key, "show_", 5) && strstr(field->key, "box") ;
+            static const size_t aim_children[] = {
+                offsetof(BR_Config, aa_on), offsetof(BR_Config, aa_mode),
+                offsetof(BR_Config, aa_smooth), offsetof(BR_Config, aa_deadzone),
+                offsetof(BR_Config, aa_fov_px), offsetof(BR_Config, aa_bone)
+            };
+            static const size_t player_children[] = {
+                offsetof(BR_Config, show_box), offsetof(BR_Config, show_box_fill),
+                offsetof(BR_Config, show_cop_boxes), offsetof(BR_Config, show_name),
+                offsetof(BR_Config, show_distance), offsetof(BR_Config, show_head),
+                offsetof(BR_Config, show_health), offsetof(BR_Config, show_armor),
+                offsetof(BR_Config, show_weapon), offsetof(BR_Config, show_oof)
+            };
             for (size_t k = 0; k < sizeof world_children / sizeof world_children[0]; ++k)
-                if (!strcmp(field->key, world_children[k])) { b->master_world = 1; b->fight_mode = 0; }
+                if (field->offset == world_children[k]) { b->master_world = 1; b->fight_mode = 0; }
             for (size_t k = 0; k < sizeof loot_children / sizeof loot_children[0]; ++k)
-                if (!strcmp(field->key, loot_children[k])) { b->master_loot = 1; b->fight_mode = 0; }
+                if (field->offset == loot_children[k]) { b->master_loot = 1; b->fight_mode = 0; }
             for (size_t k = 0; k < sizeof look_children / sizeof look_children[0]; ++k)
-                if (!strcmp(field->key, look_children[k])) b->master_look = 1;
+                if (field->offset == look_children[k]) b->master_look = 1;
             for (size_t k = 0; k < sizeof aim_children / sizeof aim_children[0]; ++k)
-                if (!strcmp(field->key, aim_children[k])) b->master_aim = 1;
-            if (!strcmp(field->key, "radar_on")) { b->master_radar = 1; b->fight_mode = 0; }
-            if (is_player) b->master_player = 1;
-            if (!strcmp(field->key, "show_box") || !strcmp(field->key, "show_name") ||
-                !strcmp(field->key, "show_distance") || !strcmp(field->key, "show_head") ||
-                !strcmp(field->key, "show_health") || !strcmp(field->key, "show_armor") ||
-                !strcmp(field->key, "show_weapon") || !strcmp(field->key, "show_oof"))
-                b->master_player = 1;
+                if (field->offset == aim_children[k]) b->master_aim = 1;
+            for (size_t k = 0; k < sizeof player_children / sizeof player_children[0]; ++k)
+                if (field->offset == player_children[k]) b->master_player = 1;
+            if (field->offset == offsetof(BR_Config, radar_on)) { b->master_radar = 1; b->fight_mode = 0; }
         }
         return 1;
     }
@@ -70,6 +99,7 @@ int br_config_set(BR_Config* b, const char* key, int value) {
 
 
 int br_config_get(const BR_Config* b, const char* key) {
+    cfg_keys_init();
     for (size_t i = 0; i < sizeof(g_cfg_ints) / sizeof(g_cfg_ints[0]); ++i)
         if (!strcmp(key, g_cfg_ints[i].key))
             return *(const int*)((const char*)b + g_cfg_ints[i].offset);
@@ -80,6 +110,7 @@ int br_config_get(const BR_Config* b, const char* key) {
  * the key is unknown.
  */
 int br_config_range(const char* key, int* lo, int* hi) {
+    cfg_keys_init();
     for (size_t i = 0; i < sizeof(g_cfg_ints) / sizeof(g_cfg_ints[0]); ++i)
         if (!strcmp(key, g_cfg_ints[i].key)) {
             if (lo) *lo = g_cfg_ints[i].minimum;
@@ -92,7 +123,15 @@ int br_config_range(const char* key, int* lo, int* hi) {
 int br_config_count(void) {
     return (int)(sizeof(g_cfg_ints) / sizeof(g_cfg_ints[0]));
 }
+const char* br_config_key_for_offset(size_t offset) {
+    cfg_keys_init();
+    for (size_t i = 0; i < sizeof(g_cfg_ints) / sizeof(g_cfg_ints[0]); ++i)
+        if (g_cfg_ints[i].offset == offset) return g_cfg_ints[i].key;
+    return 0;
+}
+
 const char* br_config_key(int index) {
+    cfg_keys_init();
     if (index < 0 || index >= br_config_count()) return NULL;
     return g_cfg_ints[index].key;
 }

@@ -244,7 +244,9 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
         (b->skel_distance <= 0 || p->dist <= (float)b->skel_distance / 100.0f)) {
         /* Weight by distance: a fixed pen turns a close rig into a blob and
          * a far one into a dotted smear. */
-        float pen = line_w + (b->skel_style ? 0.0f : 0.35f);
+        /* Spec: 2 px stroke, 6 px joint nodes. Weighted by nothing - the
+         * reference sheet wants one consistent weight, not distance blobs. */
+        float pen = line_w < 2.0f ? 2.0f : line_w;
         gpu_pen(col, pen);
         if (p->full_rig && p->nbones == RR_CHAM_BONES) {
             draw_full_skeleton(p,cam,vw,vh);
@@ -254,7 +256,7 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                 for (int k = 0; k < p->nbones; ++k) {
                     float jx, jy;
                     if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
-                    if (k % 2) r_fill_ellipse(jx, jy, 1.7f, 1.7f, col);
+                    if (k % 2) r_fill_ellipse(jx, jy, 3.0f, 3.0f, col);
                 }
             }
         } else if (p->nbones > 1) {
@@ -269,7 +271,7 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                 for (int k = 0; k < p->nbones; ++k) {
                     float jx, jy;
                     if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
-                    r_fill_ellipse(jx, jy, 1.6f, 1.6f, col);
+                    r_fill_ellipse(jx, jy, 3.0f, 3.0f, col);
                 }
             }
             float hxx, hyy;
@@ -279,13 +281,11 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                 if (r > 11.0f) r = 11.0f;
                 r_fill_ellipse(hxx, hyy - r * 0.5f, r, r, col);
             }
-        } else {
-            /* no rig data yet: two-segment torso fallback */
-            float mid = by + bh * 0.55f;
-            r_line(fx, by + bh * 0.10f, fx, mid);
-            r_line(fx, mid, fx, by + bh);
-            r_line(fx - bw * 0.30f, mid, fx + bw * 0.30f, mid);
         }
+        /* No rig means no skeleton. The old two-segment torso fallback drew a
+         * plus over every unrigged character, which reads as a broken pose
+         * rather than a body. Box, name and bars already describe the entity;
+         * the skeleton appears once the joint palette maps. */
     }
 }
 

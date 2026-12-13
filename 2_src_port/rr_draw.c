@@ -23,6 +23,18 @@
 #include "rr_icons.h"
 #include "rr_auth.h"
 
+/* Determinism hook for the render digest (same pattern as the licence
+ * bypass): the branding wave and licence heartbeat are wall-clock animated,
+ * which would make every digest and golden image run-unique. The harness
+ * pins the animation clock; shipping code never calls this and
+ * GetTickCount drives the motion. */
+static DWORD rr_anim_pinned_ms;
+static int  rr_anim_pinned;
+void draw_pin_anim_ms(unsigned ms) { rr_anim_pinned_ms = ms; rr_anim_pinned = 1; }
+static DWORD rr_anim_ms(void) {
+    return rr_anim_pinned ? rr_anim_pinned_ms : GetTickCount();
+}
+
 extern LONG g_aim_cx, g_aim_cy;   /* published by the aim worker */
 extern volatile LONG g_aim_valid;
 
@@ -121,6 +133,567 @@ static void draw_plot_panel(int vw, int vh) {
         r_text(x, y + (float)i * 16.0f, lines[i], style_slot(6), RT_LEFT | RT_OUTLINE);
 }
 
+/* Rounded filled rectangle from one central cross plus four corner discs.
+ * gpu.h has no rounded-rect primitive; this keeps the border continuous. */
+static void rr_round_fill(float x, float y, float w, float h, float r, RGBA c) {
+    if (r < 1.0f) r = 1.0f;
+    if (r > w * 0.5f) r = w * 0.5f;
+    if (r > h * 0.5f) r = h * 0.5f;
+    r_fill(x + r, y, w - 2.0f * r, h, c);
+    r_fill(x, y + r, w, h - 2.0f * r, c);
+    r_fill_ellipse(x + r, y + r, r, r, c);
+    r_fill_ellipse(x + w - r, y + r, r, r, c);
+    r_fill_ellipse(x + r, y + h - r, r, r, c);
+    r_fill_ellipse(x + w - r, y + h - r, r, r, c);
+}
+
+static void draw_brand_mark(int vw, int vh)
+{
+    static const unsigned char palette[9][3] = {
+        {  42, 245, 255 },
+        {  65, 135, 255 },
+        { 145,  80, 255 },
+        { 255,  65, 210 },
+        { 255,  72, 105 },
+        { 255, 180,  45 },
+        { 105, 255, 100 },
+        {  35, 255, 185 },
+        {  42, 245, 255 }
+    };
+    static const char brand[] = "THE NEXUS";
+
+    uint32_t now;
+    uint32_t rgb[65];
+    uint32_t red, green, blue;
+    RGBA color;
+    float widths[9];
+    float px, th, tw, tracking;
+    float x, y, w, h, radius;
+    float pad, margin, logo, gap;
+    float lx, ly, tx, ty, cursor;
+    float phase, sweep, pulse, shine;
+    float u, v, t, f, d, k, a;
+    float bx, by, bw, bh, br;
+    float left, right, lineY;
+    float row, slant, stroke, diagonal;
+    float scale, available;
+    float glowX, glowY;
+    int i, j, index, rows, layer;
+    int showLogo;
+    char glyph[2];
+
+    if (vw < 16 || vh < 10)
+        return;
+
+    now = rr_anim_ms();
+
+    phase = (float)(now & 8191u) * (8.0f / 8192.0f);
+
+    sweep = (float)(now & 4095u) * (1.0f / 2048.0f);
+    if (sweep > 1.0f)
+        sweep = 2.0f - sweep;
+    sweep = sweep * sweep * (3.0f - 2.0f * sweep);
+
+    pulse = (float)(now & 2047u) * (1.0f / 1024.0f);
+    if (pulse > 1.0f)
+        pulse = 2.0f - pulse;
+    pulse = pulse * pulse * (3.0f - 2.0f * pulse);
+
+    px = (float)vh / 60.0f;
+    if (px < 16.0f)
+        px = 16.0f;
+    if (px > 28.0f)
+        px = 28.0f;
+
+    px = (float)(int)(px + 0.5f);
+    showLogo = 1;
+    glyph[1] = '\0';
+
+    for (j = 0; j < 3; ++j)
+    {
+        gpu_font(px);
+
+        th = r_text_height();
+        tracking = px * 0.075f;
+        margin = (float)(int)(px * 0.78f + 0.5f);
+        pad = (float)(int)(px * 0.72f + 0.5f);
+        logo = (float)(int)(px * 1.22f + 0.5f);
+        gap = (float)(int)(px * 0.65f + 0.5f);
+
+        tw = 0.0f;
+
+        for (i = 0; i < 9; ++i)
+        {
+            glyph[0] = brand[i];
+            widths[i] = r_text_width(glyph);
+
+            if (brand[i] == ' ')
+                widths[i] = px * 0.40f;
+
+            tw += widths[i];
+
+            if (i < 8)
+                tw += tracking;
+        }
+
+        w = tw + pad * 2.0f;
+        if (showLogo)
+            w += logo + gap * 2.0f + 1.0f;
+
+        h = th + px * 1.18f;
+        if (showLogo && h < logo + px * 0.98f)
+            h = logo + px * 0.98f;
+
+        w = (float)(int)(w + 0.99f);
+        h = (float)(int)(h + 0.99f);
+
+        if (w + margin * 2.0f <= (float)vw &&
+            h + margin * 2.0f <= (float)vh)
+            break;
+
+        if (j == 0)
+        {
+            showLogo = 0;
+            continue;
+        }
+
+        if (j == 1)
+        {
+            scale = (float)vw / (w + margin * 2.0f);
+            available = (float)vh / (h + margin * 2.0f);
+
+            if (available < scale)
+                scale = available;
+
+            px = (float)(int)(px * scale);
+
+            if (px < 6.0f)
+                px = 6.0f;
+        }
+    }
+
+    if (w > (float)vw || h > (float)vh)
+    {
+        r_text(0.0f, 0.0f, brand,
+               RARGB(255, 245, 248, 255),
+               RT_LEFT | RT_OUTLINE);
+        return;
+    }
+
+    x = margin;
+    y = margin;
+
+    if (x + w > (float)vw)
+        x = (float)vw - w;
+    if (y + h > (float)vh)
+        y = (float)vh - h;
+
+    radius = (float)(int)(px * 0.48f + 0.5f);
+
+    lx = x + pad;
+    ly = (float)(int)(y + (h - logo) * 0.5f - 0.5f);
+
+    tx = x + pad;
+    if (showLogo)
+        tx += logo + gap * 2.0f + 1.0f;
+
+    ty = (float)(int)(y + (h - th) * 0.5f - 0.5f);
+
+    for (i = 0; i <= 64; ++i)
+    {
+        u = (float)i * (1.0f / 64.0f);
+        t = phase + (1.0f - u) * 3.65f;
+
+        if (t >= 8.0f)
+            t -= 8.0f;
+
+        index = (int)t;
+        f = t - (float)index;
+        f = f * f * (3.0f - 2.0f * f);
+
+        red = (uint32_t)((float)palette[index][0] +
+              ((float)palette[index + 1][0] -
+               (float)palette[index][0]) * f);
+
+        green = (uint32_t)((float)palette[index][1] +
+                ((float)palette[index + 1][1] -
+                 (float)palette[index][1]) * f);
+
+        blue = (uint32_t)((float)palette[index][2] +
+               ((float)palette[index + 1][2] -
+                (float)palette[index][2]) * f);
+
+        rgb[i] = (red << 16) | (green << 8) | blue;
+    }
+
+    /* Rounded shadow, metallic rim and dark glass surface. */
+    for (layer = 0; layer < 4; ++layer)
+    {
+        if (layer == 0)
+        {
+            bx = x - 3.0f;
+            by = y + 1.0f;
+            bw = w + 6.0f;
+            bh = h + 6.0f;
+            br = radius + 3.0f;
+            color = RARGB(36, 0, 0, 0);
+        }
+        else if (layer == 1)
+        {
+            bx = x - 1.0f;
+            by = y + 2.0f;
+            bw = w + 2.0f;
+            bh = h + 2.0f;
+            br = radius + 1.0f;
+            color = RARGB(80, 0, 0, 0);
+        }
+        else if (layer == 2)
+        {
+            bx = x;
+            by = y;
+            bw = w;
+            bh = h;
+            br = radius;
+            color = RARGB(255, 47, 53, 69);
+        }
+        else
+        {
+            bx = x + 1.0f;
+            by = y + 1.0f;
+            bw = w - 2.0f;
+            bh = h - 2.0f;
+            br = radius - 1.0f;
+            color = RARGB(255, 10, 13, 21);
+        }
+
+        r_fill(bx + br, by, bw - br * 2.0f, bh, color);
+        r_fill(bx, by + br, br, bh - br * 2.0f, color);
+        r_fill(bx + bw - br, by + br,
+               br, bh - br * 2.0f, color);
+
+        r_fill_ellipse(bx + br, by + br, br, br, color);
+        r_fill_ellipse(bx + bw - br, by + br, br, br, color);
+        r_fill_ellipse(bx + br, by + bh - br, br, br, color);
+        r_fill_ellipse(bx + bw - br, by + bh - br,
+                       br, br, color);
+    }
+
+    /* Subtle glass reflection and ambient RGB lighting. */
+    r_fill(x + radius, y + 1.0f,
+           w - radius * 2.0f, 1.0f,
+           RARGB(32, 225, 235, 255));
+
+    r_fill(x + 2.0f, y + radius,
+           w - 4.0f, h * 0.5f - radius,
+           RARGB(5, 210, 225, 255));
+
+    glowX = x + radius + (w - radius * 2.0f) * sweep;
+    glowY = y + h - 3.0f;
+
+    index = (int)(sweep * 64.0f);
+
+    r_fill_ellipse(glowX, glowY - px * 0.28f,
+                   px * 0.43f, px * 0.24f,
+                   NX_RGBA(15, rgb[index]));
+
+    /* Animated RGB light rail with a travelling highlight. */
+    left = x + radius;
+    right = x + w - radius;
+    lineY = y + h - 3.0f;
+
+    for (i = 0; i < 64; ++i)
+    {
+        u = (float)i * (1.0f / 64.0f);
+        v = (float)(i + 1) * (1.0f / 64.0f);
+
+        bx = (float)(int)(left + (right - left) * u + 0.5f);
+        bw = (float)(int)(left + (right - left) * v + 0.5f) - bx;
+
+        if (bw <= 0.0f)
+            continue;
+
+        d = (u + v) * 0.5f - sweep;
+        if (d < 0.0f)
+            d = -d;
+
+        shine = 1.0f - d * 7.0f;
+        if (shine < 0.0f)
+            shine = 0.0f;
+
+        shine = shine * shine * (3.0f - 2.0f * shine);
+
+        a = 0.0f;
+
+        if (i < 5)
+            a = (float)(5 - i) * 0.13f;
+        else if (i > 58)
+            a = (float)(i - 58) * 0.13f;
+
+        k = 1.0f - a;
+
+        r_fill(bx, lineY - 5.0f, bw, 3.0f,
+               NX_RGBA((uint32_t)((7.0f + shine * 18.0f) * k),
+                       rgb[i]));
+
+        r_fill(bx, lineY - 2.0f, bw, 2.0f,
+               NX_RGBA((uint32_t)((24.0f + shine * 45.0f) * k),
+                       rgb[i]));
+
+        r_fill(bx, lineY, bw, 2.0f,
+               NX_RGBA((uint32_t)((205.0f + shine * 50.0f) * k),
+                       rgb[i]));
+
+        if (shine > 0.01f)
+        {
+            r_fill(bx, lineY, bw, 1.0f,
+                   RARGB((uint32_t)(shine * 165.0f * k),
+                         255, 255, 255));
+        }
+    }
+
+    /* Custom slanted N monogram. */
+    if (showLogo)
+    {
+        glowX = lx + logo * 0.5f;
+        glowY = ly + logo * 0.5f;
+
+        r_fill_ellipse(glowX, glowY,
+                       logo * 0.78f, logo * 0.76f,
+                       NX_RGBA((uint32_t)(8.0f + pulse * 7.0f),
+                               rgb[5]));
+
+        r_fill_ellipse(glowX, glowY,
+                       logo * 0.60f, logo * 0.60f,
+                       NX_RGBA((uint32_t)(15.0f + pulse * 12.0f),
+                               rgb[8]));
+
+        rows = (int)logo;
+        stroke = logo * 0.185f;
+
+        if (stroke < 2.0f)
+            stroke = 2.0f;
+
+        for (i = 0; i < rows; ++i)
+        {
+            row = (float)i;
+            u = row / (float)(rows - 1);
+
+            slant = (1.0f - u) * logo * 0.14f;
+
+            left = lx + slant;
+            right = lx + logo * 0.86f - stroke + slant;
+            diagonal = left + (right - left) * u;
+
+            index = (int)(u * 14.0f);
+
+            r_fill(left, ly + row, stroke, 1.0f,
+                   NX_RGBA(255, rgb[index]));
+
+            r_fill(right, ly + row, stroke, 1.0f,
+                   NX_RGBA(255, rgb[index + 10]));
+
+            r_fill(diagonal, ly + row, stroke, 1.0f,
+                   NX_RGBA(255, rgb[index + 5]));
+
+            d = u - sweep;
+            if (d < 0.0f)
+                d = -d;
+
+            shine = 1.0f - d * 4.5f;
+
+            if (shine > 0.0f)
+            {
+                a = shine * shine * 115.0f;
+                color = RARGB((uint32_t)a, 255, 255, 255);
+
+                r_fill(left, ly + row, stroke, 1.0f, color);
+                r_fill(right, ly + row, stroke, 1.0f, color);
+                r_fill(diagonal, ly + row, stroke, 1.0f, color);
+            }
+        }
+
+        /* Fine illuminated separator. */
+        bx = (float)(int)(lx + logo + gap + 0.5f);
+        by = (float)(int)(y + h * 0.25f);
+
+        r_fill(bx, by, 1.0f, h * 0.50f,
+               RARGB(72, 145, 155, 185));
+
+        r_fill(bx, by + h * 0.12f, 1.0f, h * 0.26f,
+               NX_RGBA((uint32_t)(70.0f + pulse * 75.0f),
+                       rgb[18]));
+    }
+
+    gpu_mesh_flush();
+
+    /* Individually shaded, pixel-aligned lettering. */
+    cursor = tx;
+
+    for (i = 0; i < 9; ++i)
+    {
+        glyph[0] = brand[i];
+
+        if (brand[i] != ' ')
+        {
+            bx = (float)(int)(cursor + 0.5f);
+
+            u = (cursor + widths[i] * 0.5f - x) / w;
+
+            if (u < 0.0f)
+                u = 0.0f;
+            if (u > 1.0f)
+                u = 1.0f;
+
+            index = (int)(u * 64.0f);
+
+            d = u - sweep;
+            if (d < 0.0f)
+                d = -d;
+
+            shine = 1.0f - d * 5.5f;
+            if (shine < 0.0f)
+                shine = 0.0f;
+
+            shine = shine * shine * (3.0f - 2.0f * shine);
+
+            if (i < 3)
+            {
+                red = (uint32_t)(205.0f + shine * 50.0f);
+                green = (uint32_t)(214.0f + shine * 41.0f);
+                blue = (uint32_t)(232.0f + shine * 23.0f);
+            }
+            else
+            {
+                red = (rgb[index] >> 16) & 255u;
+                green = (rgb[index] >> 8) & 255u;
+                blue = rgb[index] & 255u;
+
+                a = 0.17f + shine * 0.58f;
+
+                red = (uint32_t)((float)red +
+                      (255.0f - (float)red) * a);
+
+                green = (uint32_t)((float)green +
+                        (255.0f - (float)green) * a);
+
+                blue = (uint32_t)((float)blue +
+                       (255.0f - (float)blue) * a);
+
+                color = NX_RGBA((uint32_t)(18.0f +
+                                pulse * 12.0f + shine * 24.0f),
+                                rgb[index]);
+
+                r_text(bx - 1.0f, ty, glyph, color, RT_LEFT);
+                r_text(bx + 1.0f, ty, glyph, color, RT_LEFT);
+                r_text(bx, ty - 1.0f, glyph, color, RT_LEFT);
+                r_text(bx, ty + 1.0f, glyph, color, RT_LEFT);
+            }
+
+            r_text(bx, ty + 1.0f, glyph,
+                   RARGB(175, 0, 0, 0), RT_LEFT);
+
+            r_text(bx, ty, glyph,
+                   RARGB(255, red, green, blue), RT_LEFT);
+        }
+
+        cursor += widths[i] + tracking;
+    }
+}
+
+/* Player counter pill: emerald rim, dark body, pulsing status dot and a
+ * bright count. Label reads "Players". */
+static void draw_counter_pill(int vw, int vh, int count) {
+    char digits[11];
+    char *number;
+    float s, nw, nh, lw, lh, w, h, x, y, cx, cy, t, r;
+    float fit, px;
+    int pass;
+
+    if (vw < 16 || vh < 10 || count < 2)
+        return;
+
+    number = digits + sizeof(digits) - 1;
+    *number = '\0';
+
+    do {
+        *--number = (char)('0' + count % 10);
+        count /= 10;
+    } while (count != 0);
+
+    s = 1.0f;
+
+    for (pass = 0; pass < 3; ++pass) {
+        gpu_font(19.0f * s);
+        nw = r_text_width(number);
+        nh = r_text_height();
+
+        gpu_font(15.0f * s);
+        lw = r_text_width("Players");
+        lh = r_text_height();
+
+        w = nw + lw + 58.0f * s;
+        h = (nh > lh ? nh : lh) + 12.0f * s;
+
+        if (w <= (float)vw && h <= (float)vh)
+            break;
+
+        fit = (float)vw / w;
+
+        if ((float)vh / h < fit)
+            fit = (float)vh / h;
+
+        s *= 0.96f * fit;
+    }
+
+    if (pass == 3)
+        return;
+
+    x = ((float)vw - w) * 0.5f;
+    y = 34.0f;
+
+    if (y + h > (float)vh)
+        y = (float)vh - h;
+
+    cx = x + 18.0f * s;
+    cy = y + h * 0.5f;
+    px = x + 34.0f * s;
+
+    /* Smooth expanding pulse. */
+    t = (float)(rr_anim_ms() & 2047u) / 2048.0f;
+    r = (4.0f + 6.0f * t) * s;
+
+    /* Emerald rim and dark background. */
+    rr_round_fill(x, y, w, h, h * 0.5f,
+                  NX_RGBA(255u, 0x357568u));
+
+    rr_round_fill(x + s, y + s,
+                  w - 2.0f * s, h - 2.0f * s,
+                  h * 0.5f - s,
+                  NX_RGBA(255u, 0x0B151Cu));
+
+    /* Animated status indicator. */
+    r_fill_ellipse(cx, cy, r, r,
+        NX_RGBA((uint32_t)(100.0f * (1.0f - t) * (1.0f - t)),
+                0x45F8B5u));
+
+    r_fill_ellipse(cx, cy, 6.0f * s, 6.0f * s,
+                   NX_RGBA(37u, 0x45F8B5u));
+
+    r_fill_ellipse(cx, cy, 3.5f * s, 3.5f * s,
+                   NX_RGBA(255u, 0x55FFC1u));
+
+    gpu_mesh_flush();
+
+    /* Label and highlighted count. */
+    r_text(px + nw + 7.0f * s, cy - lh * 0.5f,
+           "Players", NX_RGBA(255u, 0xEDF5FAu), RT_LEFT);
+
+    gpu_font(19.0f * s);
+
+    r_text(px, cy - nh * 0.5f, number,
+           NX_RGBA(255u, 0x64FFCAu), RT_LEFT);
+}
+
 void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh) {
     BR_Config* b = br_get();
     b->telem_cham_n=0;
@@ -175,6 +748,26 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         gpu_mesh_flush();
     }
 
+    draw_brand_mark(vw, vh);
+    gpu_mesh_flush();
+    /* Player counter: a green pill under the compass area, only when more
+     * than one contact. The old bare white text sat at the very top edge
+     * where the game's own compass strip lives and was thin enough to
+     * vanish against the sky; the pill background keeps it readable over
+     * any scene. */
+    /* Count what the badge claims: real players the ESP can draw, not the
+     * mixed snapshot rows (vehicles, loot and world markers were inflating
+     * the number the user saw). */
+    int n_players = 0;
+    for (int i = 0; i < n; ++i) {
+        const RR_PLAYER* p = &arr[i];
+        if (!p->valid || p->is_loot || p->is_vehicle) continue;
+        if (p->local && !b->show_self) continue;
+        if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
+        if (!role_allowed(p->role, b)) continue;
+        ++n_players;
+    }
+    if (n_players > 1) draw_counter_pill(vw, vh, n_players);
     int drawn = 0, plates_drawn = 0;
     labels_reset();
     for (int i = 0; i < n; i++) {
@@ -205,6 +798,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         }
         if (p->is_vehicle) {
             if (b->hide_local_vehicle && rr_is_local_vehicle(arr, n, p)) continue;
+            if (b->world_range > 0 && p->dist > (float)b->world_range / 100.0f) continue;
             if (m_world && b->show_vehicle_markers) {
                 float x, y;
                 if (game_w2s(cam, &p->pos, vw, vh, &x, &y)) {
@@ -238,7 +832,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
                         float lw2 = r_text_width(vdist);
                         float lx2 = x;
                         float ly2 = label_place(x, y + (shape ? card_dy : 9.0f), lw2, 13.0f, &lx2);
-                        r_text(lx2, ly2, vdist, style_slot(6), RT_CENTER | RT_OUTLINE);
+                        r_text(lx2, ly2, vdist, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
                     }
                     /* Fallback dot: only when neither a glyph nor an outline
                      * is on screen, so a marker is never invisible. */
@@ -275,7 +869,7 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
                         float vw2 = r_text_width(full);
                         float lx4 = x;
                         float ly = label_place(x, y + (mode == 0 ? 5.0f : 9.0f), vw2, 13.0f, &lx4);
-                        r_text(lx4, ly, full, style_slot(6), RT_CENTER | RT_OUTLINE);
+                        r_text(lx4, ly, full, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
                     }
                 }
             }

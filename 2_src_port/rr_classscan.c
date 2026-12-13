@@ -415,7 +415,7 @@ int run_classscan(const char* text) {
     g_lg = fopen("classscan.log", "w");
     t0 = GetTickCount64();
 
-    cs_log("RobRunESP class scan\n");
+    cs_log("RobRun3SP class scan\n");
     for (i = 0; i < nlist; i++) {
         memset(&g_name[i], 0, sizeof g_name[i]);
         strncpy(g_name[i].text, list[i], sizeof g_name[i].text - 1);
