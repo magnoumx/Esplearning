@@ -5099,13 +5099,20 @@ static int cache_from_world_impl(void) {
     { static LONG u2; if (InterlockedIncrement(&u2) <= 4)
         dlog("cache_world dict=0x%llX used=%d off=0x%llX",
              (unsigned long long)dict, used, (unsigned long long)roff); }
+    static int empty_reads;
     if (used == 0) {
+        /* Alt-Tab and a world transition can expose a zero-count dictionary
+         * for one or two reads. Clearing immediately made every card vanish
+         * until the next good roster arrived. Keep the last published rows
+         * across a short transient; only a sustained empty world clears. */
         InterlockedExchange(&g_diag_wf, 4);
+        if (++empty_reads < 3) return 0;
         if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
         g_ncache = 0;
         if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
         return 0;
     }
+    empty_reads = 0;
     int n = 0, stride = 0;
     uint64_t entries = 0;
     if (!u_dict(dict, &n, &entries, &stride)) { InterlockedExchange(&g_diag_wf, 5); return -2; }
