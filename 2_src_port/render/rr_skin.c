@@ -240,7 +240,7 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
     float fx = c->fx, fy = c->fy;
     float bx = c->bx, by = c->by, bw = c->bw, bh = c->bh;
 
-    if (look_on && b->show_skeleton && (!p->inveh || p->full_rig) && !p->hidden_in_object &&
+    if (look_on && b->show_skeleton && !p->hidden_in_object &&
         (b->skel_distance <= 0 || p->dist <= (float)b->skel_distance / 100.0f)) {
         /* Weight by distance: a fixed pen turns a close rig into a blob and
          * a far one into a dotted smear. */
@@ -288,14 +288,19 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
          * estimate, not a fake joint palette; it keeps the layer useful while
          * the native updater is unresolved. */
         else {
-            float cx = bx + bw * 0.5f;
+            float sx = bx, sw = bw;
+            if (p->inveh) {
+                sw = bh * 0.34f;
+                sx = bx + bw * 0.5f - sw * 0.5f;
+            }
+            float cx = sx + sw * 0.5f;
             float head_y = by + bh * 0.10f;
             float neck_y = by + bh * 0.20f;
             float hip_y = by + bh * 0.58f;
             float knee_y = by + bh * 0.78f;
             float foot_y = by + bh * 0.98f;
-            float shoulder = bw * 0.28f;
-            float hip_w = bw * 0.18f;
+            float shoulder = sw * 0.28f;
+            float hip_w = sw * 0.18f;
             gpu_pen(col, pen);
             r_line(cx, neck_y, cx, hip_y);
             r_line(cx, neck_y, cx - shoulder, neck_y + bh * 0.10f);
