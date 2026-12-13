@@ -211,6 +211,9 @@ int  game_calibrate(void);
 int  game_snapshot(RR_PLAYER* out, int max, RR_CAMERA* cam);
 int  game_refresh_render_camera(RR_CAMERA* cam);
 int  game_discovery_active(void);
+/* Rebuild the world anchor and roster on the next worker cycle. Called when
+ * focus returns so a scene swap is not served from a stale generation. */
+void game_request_rescan(void);
 #ifdef RR_PORT_DIAGNOSTICS
 int  game_is_aiming(void);
 int  game_shot_event(void);

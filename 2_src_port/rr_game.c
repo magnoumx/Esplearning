@@ -110,6 +110,10 @@ static uint64_t g_saved_world = 0;
 static uint64_t g_saved_views = 0;
 static uint64_t g_k_world;
 static volatile LONG g_rej_class, g_rej_tr, g_rej_role, g_rej_read, g_rej_fault;
+/* Set by the overlay when focus returns. The worker rebuilds the world anchor
+ * and roster even when the old address still reads, so an Alt-Tab or a scene
+ * change cannot leave a stale generation published. */
+static volatile LONG g_rescan_req;
 uint64_t g_world;   /* shared with rr_esp.c */
 static uint64_t g_battle = 0;
 static uint64_t g_battle_model = 0;
@@ -3146,6 +3150,19 @@ static DWORD WINAPI scan_worker(LPVOID p) {
         else Sleep(250);
         DWORD now = GetTickCount();
         static DWORD last_world_try;
+        if (InterlockedExchange(&g_rescan_req, 0)) {
+            /* Focus return / scene switch: do not trust the previous anchor or
+             * any row published from it. Re-find the world and force a fresh
+             * roster pass. The handoff below keeps the old rows until the new
+             * dictionary is read, so the ESP does not blank during the sweep. */
+            last_world_try = now - 4000;
+            last_full = now - 40000;
+            InterlockedExchange(&g_world_misses, 2);
+            if (PL(g_world)) {
+                uint64_t w = find_world_instance();
+                if (PL(w)) { g_world = w; g_k_world = u_klass(w); }
+            }
+        }
         /* Without a world anchor the fallback scan cannot produce a roster, so
          * run it periodically instead of on every pass: the entry_roots check
          * above must stay the fast path that notices a loading match. */
@@ -8984,6 +9001,7 @@ static int game_init_impl(void) {
 }
 
 int game_discovery_active(void) { return InterlockedCompareExchange(&g_worker_started, 0, 0) != 0; }
+void game_request_rescan(void) { InterlockedExchange(&g_rescan_req, 1); }
 unsigned game_world_generation(void) { return world_gen(); }
 
 /* True once the scene worker holds a live world with at least one roster
@@ -9098,8 +9116,12 @@ static int update_hide_guesses(RR_PLAYER* out, int count, int max, uint64_t worl
         HIDE_GUESS* g = &g_hide_guesses[j];
         if (!g->used || g->seen) continue;
         DWORD age = now - g->last_seen;
-        if (age > 60000) { memset(g, 0, sizeof(*g)); continue; }
-        if (age < 700 || !g->near_object || g->last_seen - g->last_near > 1000 || count >= max) continue;
+        if (age > 12000) { memset(g, 0, sizeof(*g)); continue; }
+        /* A synthetic marker is only useful while the slot is still close to
+         * the hide object. The old 700 ms window left ghosts standing for a
+         * second after the body had streamed away, and the 60 s history slot
+         * kept the same identity available for a later unrelated spawn. */
+        if (age > 250 || !g->near_object || now - g->last_near > 800 || count >= max) continue;
         int still_present=0;
         for(int o=0;o<nobjects;++o)if(objects[o].id==g->object_id){still_present=1;break;}
         if(!still_present)continue;
@@ -9136,6 +9158,7 @@ static int apply_hide_signals(RR_PLAYER* out,int count,int max,uint64_t world,
         }
     }
     if(local_id<0)return count;
+    DWORD now = GetTickCount();
     for(int s=0;s<nslots;++s) {
         const RR_HIDE_SLOT* slot=&slots[s];
         if(slot->id==local_id||!slot->voice_known||slot->voice_hide_id<0)continue;
@@ -9153,6 +9176,11 @@ static int apply_hide_signals(RR_PLAYER* out,int count,int max,uint64_t world,
             continue;
         }
         if(!p) {
+            /* A voice slot with no current snapshot row and no recent history
+             * is a parked object, not a player. Publishing it created the
+             * "player who does not exist" markers, so require a live history
+             * row from the last five seconds. */
+            if(!history || !history->last_seen || now - history->last_seen > 5000) continue;
             if(count>=max)continue;
             p=&out[count++];memset(p,0,sizeof(*p));p->id=slot->id;p->health=-1;p->armor=-1;p->crouch=-1;
             if(history) {

@@ -259,8 +259,11 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                     if (k % 2) r_fill_ellipse(jx, jy, 3.0f, 3.0f, col);
                 }
             }
-        } else if (p->nbones > 1) {
-            /* spine chain and head from the animated SkeletonModel rig */
+        } else if (p->nbones > 1 && (p->mesh_bones || p->inveh)) {
+            /* Spine chain from the animated SkeletonModel rig. Standing rows
+             * wait for mesh_bones: the replica palette is often still the
+             * default pose for the first samples, which read as a broken
+             * skeleton that later "fixed itself" when the live mesh arrived. */
             for (int k = 0; k + 1 < p->nbones; k++) {
                 float ax, ay, bx2, by2;
                 if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &ax, &ay)) continue;

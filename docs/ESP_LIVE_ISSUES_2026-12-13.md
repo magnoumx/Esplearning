@@ -76,6 +76,11 @@ Plan:
    `preallocated`, `no_sim`).
 4. Do not clear the whole roster when one row fails.
 
+Done (2026-12-13): the synthetic voice-slot rows in `apply_hide_signals`
+required no live roster history, and `update_hide_guesses` kept a 60 s history
+slot. Both now require a recent `last_seen`/`last_near` (5 s / 800 ms), so a
+parked hide object no longer publishes a player card.
+
 Acceptance: a 60-second lobby soak shows no card for a player absent from the
 game's own player list.
 
@@ -140,6 +145,11 @@ Plan:
    `CoreRR.cfg`.
 4. Keep appearance profiles separate from `BR_Config`.
 
+Done (2026-12-13): `br_config_save()` was a stub returning 1 because of the
+older encrypted writer. It now writes the plain schema through the already
+tested atomic `cfg_save_at()` path and logs a path plus `GetLastError` on
+failure.
+
 Acceptance: UI value → Save → restart → same value, with a visible success
 toast.
 
@@ -176,6 +186,11 @@ Plan:
 1. Detect roster count/entry changes every refresh, not only at world change.
 2. Force `cache_from_world()` on a count increase and publish immediately.
 3. Keep the existing generation filter; never show a row from an older world.
+
+Done (2026-12-13): focus return now calls `game_request_rescan()`, which
+re-finds the world anchor and forces a full roster pass on the worker. The
+dictionary refresh itself remains at 100 ms while the world is live, so a join
+is visible without a restart.
 
 Acceptance: a joined player appears within one roster refresh (≤250 ms) and has
 a skeleton within one pose cycle.

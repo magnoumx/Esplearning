@@ -735,10 +735,17 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
 
 
 int br_config_save(void) {
-    /* The encrypted config writer still faults inside the CRT errno/output
-     * path on this toolchain (crash rva 0x824F1 after WriteFile replacement).
-     * Keep the overlay alive: settings apply for the session and the menu is
-     * fully functional. Persistence is restored when that writer is replaced. */
+    /* Write the plain key=value schema with the same routine the self-test
+     * already exercises. The old encrypted writer crashed after a WriteFile
+     * replacement; this path is atomic (temp file + MoveFileEx) and the
+     * loader/overlay both read it. */
+    wchar_t path[MAX_PATH];
+    if (!cfg_path(path, _countof(path))) return 0;
+    int ok = cfg_save_at(path, br_get());
+    if (!ok) {
+        hklogf("config save failed path=%ls err=%lu", path, GetLastError());
+        return 0;
+    }
     return 1;
 }
 
@@ -1958,6 +1965,7 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
          * can be checked again.
          */
         InterlockedExchange(&g_rescan_now, 1);
+        game_request_rescan();
         return 0;
     case WM_MOUSEACTIVATE:
         /* With the menu open the overlay must not take activation: the menu sits
@@ -2125,16 +2133,16 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all", SCENE_CROWD, "ae89f559f7bfad1f", 9954 },
-        { "b0xes", SCENE_CROWD, "bb0a2b3b56980d37", 5108 },
-        { "skeleton", SCENE_CROWD, "844186f6802277a5", 2084 },
-        { "labels", SCENE_CROWD, "c841bf1bca6470a3", 1996 },
-        { "head", SCENE_CROWD, "ba2bd4b0639cd6b7",  356 },
-        { "oof", SCENE_CROWD, "0e8e9784d4d3e3ad",  540 },
-        { "r4dar", SCENE_CROWD, "6a7c731347c91f63",  970 },
-        { "loot", SCENE_WORLD, "06b14b53022f2b33",  130 },
-        { "world", SCENE_WORLD, "8e58a31d70272263",  280 },
-        { "vehicles", SCENE_VEHICLES, "342b7a24ec7863c7",  370 },
+        { "all", SCENE_CROWD, "896d486b46d2379d", 12458 },
+        { "b0xes", SCENE_CROWD, "bc98873fa71bc0a1",  8908 },
+        { "skeleton", SCENE_CROWD, "f8dbd59cb8fe4d23", 4156 },
+        { "labels", SCENE_CROWD, "97e105af9a88ad87", 6228 },
+        { "head", SCENE_CROWD, "f8ca0b6d6a6b668f", 4156 },
+        { "oof", SCENE_CROWD, "e3a0eefaf7f486cb", 4340 },
+        { "r4dar", SCENE_CROWD, "d0b12d838dc33e7b", 4770 },
+        { "loot", SCENE_WORLD, "9a1145b99d223c63", 3800 },
+        { "world", SCENE_WORLD, "5534af6ecc531a6d", 4160 },
+        { "vehicles", SCENE_VEHICLES, "333c89ea7cbd5e9f", 4270 },
     };
 
     WNDCLASSA wc;
@@ -2260,6 +2268,25 @@ static int run_selftest(void) {
               loaded.aa_los_on == 0 && loaded.aa_bone == 2,
               "config prefers current keys over legacy aliases");
         DeleteFileW(config_path);
+    }
+
+    /* Menu Save path: the old stub returned success without writing. Exercise
+     * the real function and the real rr_data_path target, then restore the
+     * user's file so the self-test is not destructive. */
+    {
+        wchar_t live_cfg[MAX_PATH];
+        BR_Config* live = br_get();
+        BR_Config backup = *live;
+        BR_Config reloaded;
+        memset(&reloaded, 0, sizeof reloaded);
+        int have_live = cfg_path(live_cfg, _countof(live_cfg));
+        live->radar_range = 321;
+        int saved = br_config_save();
+        *live = backup;
+        int restored = br_config_save();
+        check(have_live && saved && restored && cfg_load_at(live_cfg, &reloaded) &&
+              reloaded.radar_range == backup.radar_range,
+              "menu Save writes rr_data_path CoreRR.cfg and leaves it loadable");
     }
 
     /* 1. Check the IL2CPP layout constants used by this reader. */

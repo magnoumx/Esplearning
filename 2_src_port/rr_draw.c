@@ -786,29 +786,9 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         if (!p->valid || (p->local && !b->show_self)) continue;
         if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
         if (!p->is_loot && !p->is_vehicle && !role_allowed(p->role, b)) continue;
-        /* Render-time extrapolation: the snapshot is sampled at the reader's
-         * cadence, while the overlay paints at the display rate. Add the
-         * smoothed velocity for the time since the sample so a moving car or
-         * player does not trail its rendered body between snapshots. Clamp the
-         * window and speed so a teleport or a stale row cannot fling a card.
-         */
-        RR_PLAYER extrap;
-        if (!p->local && p->vel_at) {
-            DWORD vnow = GetTickCount();
-            float age = (float)(vnow - p->vel_at) / 1000.0f;
-            float speed = sqrtf(p->vel.x * p->vel.x + p->vel.y * p->vel.y + p->vel.z * p->vel.z);
-            if (age > 0.0f && age < 0.20f && isfinite(age) && speed < 40.0f &&
-                isfinite(p->vel.x) && isfinite(p->vel.y) && isfinite(p->vel.z)) {
-                extrap = *p;
-                extrap.pos.x += p->vel.x * age;
-                extrap.pos.y += p->vel.y * age;
-                extrap.pos.z += p->vel.z * age;
-                extrap.head.x += p->vel.x * age;
-                extrap.head.y += p->vel.y * age;
-                extrap.head.z += p->vel.z * age;
-                p = &extrap;
-            }
-        }
+        /* rr_esp.c already advances the render snapshot by velocity once per
+         * paint. Repeating it here made moving boxes and cards overshoot
+         * their bodies by up to two samples; keep a single owner. */
         /* Menu settings are stored in centimetres; positions use metres. */
         {
             /* Per-role cap: police, robbers and civilians can be limited
