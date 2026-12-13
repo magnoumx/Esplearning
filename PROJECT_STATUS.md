@@ -1,4 +1,13 @@
 # ESPLEARNING — PERSISTENT PROJECT STATUS
+> **CURRENT (2026-12-12, plan of record):** live ESP was proven at
+> `n=6..7 characters=6..7 camera=model veh=6..7` on `world=1BD6AC9D000` /
+> `1BE25DE0000`. Current 0-player samples correlate with a roster-reader
+> regression (`cache_from_world` shape-scanned `0x10..0xC0` before the verified
+> `0x488` slot) and a stale-cache/ship mismatch. Recovery steps and acceptance:
+> `docs/ESP_RECOVERY_PLAN.md`. Full phased TODO: `docs/IMPLEMENTATION_PHASES.md`.
+> Nothing below this banner is current truth unless it names a live sample and a
+> build hash.
+>
 > **SUPERSEDED (2026-12-08, later same day):** the owner reversed the strip and
 > explicitly authorized stealth and anti-detection (UD) work. `AGENTS.md` §2/§3.1
 > and priorities 9–10 govern: restore `3_src_driver/`, `4_src_mapper/`,
