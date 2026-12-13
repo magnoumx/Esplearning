@@ -133,3 +133,28 @@ Note: earlier sections of this file reuse IDs I-014/015/016 with different
 meanings; the 2026-12-06 block above starts at I-027 and does not collide.
 
 2026-12-07: loader staging folder (O:SY owner, ERROR_INVALID_OWNER 1307) fixed by using the process token's own owner SID; this had caused the reported "loader closes right after entering the key". See PROJECT_STATUS.md same date.
+
+## 2026-12-13 live status — current issues
+
+Evidence from ROB RUN.exe pid 15556, mapped Qn7Svc transport, overlay
+RobRunPort.exe, and the 2026-12-13 build.
+
+| ID | Sev | Area | Status | Evidence | Next action |
+|---|---|---|---|---|---|
+| N-001 | P1 | Seated players have no native character view | BLOCKED (fallback shipped) | Live `[seated] ... mesh_h=0 ok=0 full=0 cham=0 nb=0` for every seated row | Find the vehicle-occupant view/seat rig or use an in-process IL2CPP resolver; do not call the fallback a real body |
+| N-002 | P2 | Seated fallback was a standing stick | FIXED 04d1b99, 73b03e2 | Seated pose + translucent seated body silhouette inside the car | Visual tuning only |
+| N-003 | P1 | Remote health is not replicated | BLOCKED | Data.PrivateData=0, PrivateModel=0, sim PrivateData=0; PublicData has armor/nickname/weapon only | Find another replicated HP source or render an explicit unknown state; armor is real |
+| N-004 | P1 | Menu toggles appeared dead | FIXED 90670cb | NX_QA_VIS re-applied all layers inside br_get() every frame; now applied once | Restart the overlay after updating |
+| N-005 | P2 | Newly joined players can lag discovery | MITIGATED | Roster refresh shortened to 100 ms; native updater discovery can still take longer | Add a fast view-binding refresh or expose the joining player immediately |
+| N-006 | P2 | Native updater discovery is slow | OPEN | views=0 at 20 s, nonzero after the soak; full=29 once found | Reduce scene-search breadth; prioritize the updater dictionary |
+| N-007 | P2 | Dead config keys hk_silent, show_fps_warn | CONFIRMED | Header-only references; no readers/UI controls | Remove or wire them |
+| N-008 | P2 | Seated real-body chams still incomplete | OPEN | Filled silhouette is a fallback, not mesh_h-driven chams | Requires N-001 |
+| N-009 | P2 | Combat/automation/cosmetics not live-validated | OPEN | Aim/triggerbot code exists; automation has instant_loot only; no skin changer | Validate on live match; do not mark green from compile alone |
+
+### Verified this pass
+
+- --probe --pid 15556: exit 0, world found, 27 players, camera valid.
+- tools/check_strings_eac.py: core critical=0, AIO critical=0.
+- scene_test --proj-suite: RESULT OK; --motion-suite: RESULT OK.
+- 20-minute soak: overlay alive, native rig found, no new crash entry.
+- AIO --selftest: exit 0; embedded payload equals core.

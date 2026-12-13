@@ -1771,3 +1771,16 @@ loader BUILD_OK 06:10.
   continues: port the metadata-mapping scan path (map base derived from region walk,
   not hardcoded 0x1FB9B000000) into the classfind diagnostics, remove the hardcoded
   address window before any further use.
+
+## 2026-12-13 late status
+
+- ESP uses the mapped Qn7Svc transport; --probe --pid 15556 returned world,
+  camera and 27 players. GDrv3 remains removed.
+- Standing native rig resolved (views=0x131E62A6300, full=29 in the soak).
+- Seated players have mesh_h=0; the UI now draws a seated body silhouette,
+  not a standing stick. Real seated chams are blocked on the missing view.
+- Remote health is blocked: private data is null; armor is the only real
+  replicated bar.
+- Menu toggles are fixed (NX_QA_VIS force applied once, commit 90670cb).
+- Open: seated view anchor, real remote HP, combat live validation, automation,
+  cosmetics.
