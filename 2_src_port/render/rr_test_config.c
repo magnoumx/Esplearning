@@ -22,6 +22,23 @@ void br_render_test_defaults(BR_Config* b) {
     /* Opt-in for manual icon checks: NX_ICONS=1 keeps the pack on. */
     { const char* e = getenv("NX_ICONS"); if (e && *e && *e != '0') icon_pack_enable(1); }
     memset(b, 0, sizeof(*b));
+    /* The overlay initializes its palette in menu_webview.cpp; the harness
+     * links a stub instead, so it must seed the same values or every text
+     * colour reads as black and the visual tests lie. */
+    static const unsigned char pal[BR_COLOR_COUNT][3] = {
+        { 96,176,255},{255, 86, 86},{ 86,160,255},{110,255,175},
+        {255,213,102},{160,166,175},{255,255,255},{214,226,240},
+        {178,192,208},{160,190,255},{190,170,255},{255,209,102},
+        {205,214,224},{186,134,255},{197,167,255},
+        {110,230,140},{255,196, 84},{255, 96, 96},
+        {255, 86, 86},{120,255,140},{220,232,255},
+        {  0,230,118},{ 11, 15, 20},
+    };
+    for (int i = 0; i < BR_COLOR_COUNT; ++i) {
+        b->color[i].rgb[0] = pal[i][0];
+        b->color[i].rgb[1] = pal[i][1];
+        b->color[i].rgb[2] = pal[i][2];
+    }
 #define X(field, initial, minimum, maximum) b->field = (initial);
     BR_SETTINGS(X)
 #undef X
@@ -36,8 +53,10 @@ void br_render_test_defaults(BR_Config* b) {
     b->show_health = b->show_head = b->radar_on = 1;
     b->show_loot = b->show_containers = b->show_doors = 1;
     b->show_vehicle_markers = 1;
-    b->vehicle_shape = 1;
+    b->vehicle_shape = 0;
     b->vehicle_label = 2;
+    b->vehicle_name = 1;
+    b->vehicle_distance = 1;
     b->line_w = 1;
     b->max_distance = 30000;
     b->skel_distance = 15000;

@@ -358,3 +358,18 @@ a running game.
   units, cycle selector, rejected write toast, Load, page reload, restart
   persistence. WebView2 browser-process recovery is PASS (recreate + reload).
   All 10 sections: live key set equals the static page, no missing/extra.
+
+## 2026-12-13 live visual pass
+
+| Item | Status | Evidence |
+|---|---|---|
+| Unified ESP range | IMPLEMENTED, LIVE | `max_distance` default 350 m gates players, skeletons, names, weapons, loot and vehicles; live overlay shows car cards only inside 350 m |
+| Vehicle range slider removed | DONE | The single Ranges card now exposes only ESP range; per-feature range sliders removed |
+| Vehicle PNG cards | LIVE | Real `car_buletti_soltempra_1.png` and other model sprites, original alpha/aspect, distance-scaled below the car |
+| Vehicle content toggles | LIVE | label = name/icon/both; name and distance switches independent; speed/occupants/owner optional |
+| Skeleton first-pose fallback | IMPLEMENTED | box-derived articulated fallback until the native rig is available; partial rig chain draws when present |
+| Health rail | IMPLEMENTED, NOT UNIVERSALLY LIVE | `show_health=1` default, `health_style=0`; remote bars require the replicated HealthModel, armor is the reliably replicated bar |
+| Weapon glyph | IMPLEMENTED | 22 px default, real weapon PNG/glyph, `FISTS` when unarmed |
+| Streamproof | FIXED | affinity applied to every top-level overlay window, not just the menu |
+| Settings reset/share | IMPLEMENTED | Reset defaults, Copy config, Paste config in Settings |
+| Background animation / reduced motion / UI scale / panel opacity | REMOVED | fixed presentation; no controls |

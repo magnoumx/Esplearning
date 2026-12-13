@@ -241,7 +241,7 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
     float bx = c->bx, by = c->by, bw = c->bw, bh = c->bh;
 
     if (look_on && b->show_skeleton && !p->hidden_in_object &&
-        (b->skel_distance <= 0 || p->dist <= (float)b->skel_distance / 100.0f)) {
+        (b->max_distance <= 0 || p->dist <= (float)b->max_distance / 100.0f)) {
         /* Weight by distance: a fixed pen turns a close rig into a blob and
          * a far one into a dotted smear. */
         /* Spec: 2 px stroke, 6 px joint nodes. Weighted by nothing - the

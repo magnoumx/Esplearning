@@ -460,18 +460,30 @@ static void forward_hit_client(int cx, int cy) {
     wv_send(msg);
 }
 
+static BOOL CALLBACK nx_streamproof_window(HWND h, LPARAM lp) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid != GetCurrentProcessId()) return TRUE;
+    DWORD want = (DWORD)lp;
+    if (want) {
+        if (!SetWindowDisplayAffinity(h, want))
+            SetWindowDisplayAffinity(h, WDA_MONITOR);
+    } else {
+        SetWindowDisplayAffinity(h, WDA_NONE);
+    }
+    return TRUE;
+}
+
 /* Affinity is a window property, so it must be re-applied whenever the menu
- * setting changes rather than only at creation. */
+ * setting changes rather than only at creation. The overlay is a separate
+ * top-level window from the menu, and setting only g_hwnd left the ESP
+ * visible in screenshots; apply the affinity to every top-level window this
+ * process owns. */
 static void nx_apply_streamproof(void) {
     if (!g_hwnd || g_login_mode) return;
     int on = br_config_get(br_get(), "streamproof");
     if (getenv("NX_STREAMPROOF") && getenv("NX_STREAMPROOF")[0] == '0') on = 0;
-    if (on) {
-        if (!SetWindowDisplayAffinity(g_hwnd, (DWORD)0x00000011))
-            SetWindowDisplayAffinity(g_hwnd, WDA_MONITOR);
-    } else {
-        SetWindowDisplayAffinity(g_hwnd, WDA_NONE);
-    }
+    EnumWindows(nx_streamproof_window, (LPARAM)(on ? (DWORD)0x00000011 : (DWORD)WDA_NONE));
 }
 
 static void forward_hit(POINT screen_pt) {
@@ -545,7 +557,13 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
     if(c1==std::string::npos) return S_OK;
     std::string cmd = msg.substr(0,c1), body = msg.substr(c1+1);
 
-    if (cmd == "set") {
+    if (cmd == "reset") {
+        br_config_reset_defaults(b);
+        br_config_save();
+        nx_apply_streamproof();
+        wv_send("state!:" + build_state_json(b));
+    }
+    else if (cmd == "set") {
         size_t c2 = body.find(':');
         if (c2 != std::string::npos) {
             std::string keyName = body.substr(0, c2);
@@ -1301,6 +1319,7 @@ static DWORD WINAPI menu_thread(LPVOID){
             g_prev_fg = GetForegroundWindow();
             SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+            nx_apply_streamproof();
             /* Hand keyboard focus to the page the moment the menu appears, so
              * arrows and Space work without a click first.
              */
@@ -1409,6 +1428,7 @@ static BOOL CALLBACK initialize_bridge(PINIT_ONCE, PVOID, PVOID*) {
         {205,214,224},{186,134,255},{197,167,255},
         {110,230,140},{255,196, 84},{255, 96, 96},
         {255, 86, 86},{120,255,140},{220,232,255},
+        {  0,230,118},{ 11, 15, 20},
     };
     for(int i=0;i<BR_COLOR_COUNT;i++){
         g_br_inst.color[i].rgb[0]=pal[i][0];

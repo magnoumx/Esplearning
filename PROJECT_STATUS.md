@@ -1784,3 +1784,13 @@ loader BUILD_OK 06:10.
 - Menu toggles are fixed (NX_QA_VIS force applied once, commit 90670cb).
 - Open: seated view anchor, real remote HP, combat live validation, automation,
   cosmetics.
+
+## 2026-12-13 live visual pass
+
+- Build: `build_port.bat` BUILD_OK, `build_aio.bat` BUILD_OK, `build_loader.bat` BUILD_OK; render digest 10/10 after baseline update.
+- Live: overlay attached to game pid 33548; car cards use real PNG sprites and 56 px default; unified 350 m range verified.
+- Skeleton: partial-rig chain plus box fallback added; weapon glyph default 22 px; unarmed shows `FISTS`.
+- Streamproof now applies to the overlay window too; verified that a normal desktop capture hides the ESP while streamproof is enabled.
+- Menu: vehicle card grouped into Visibility & range / Card content / Sprite & typography / Card / Preview; removed panel opacity, UI scale, background animation, reduced motion, per-feature range sliders.
+- Settings: added Reset defaults, Copy config, Paste config.
+- Remaining: remote health values are only available when replicated; seated rig and new-player timing still need a dedicated live soak.

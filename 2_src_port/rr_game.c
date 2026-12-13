@@ -5304,7 +5304,9 @@ static int prop_position(uint64_t obj, RR_V3* out) {
     uint64_t k = u_klass(obj);
     if (!PL(k) || !class_name(k, cn, sizeof cn) || !cn[0]) return 0;
 
-    const POSTAB* t = postab_find(cn);
+    int is_vehicle_class = strstr(cn, "Vehicle") != NULL || strstr(cn, "CarModel") != NULL ||
+                           strstr(cn, "Helicopter") != NULL;
+    const POSTAB* t = is_vehicle_class ? NULL : postab_find(cn);
     if (t) {
         if (t->direct_off) return read_vec3(obj + t->direct_off, out);
         if (!t->ptr_off) return 0;
@@ -5319,14 +5321,20 @@ static int prop_position(uint64_t obj, RR_V3* out) {
         return read_vec3(p + t->pos_off, out);
     }
 
-    if (strstr(cn, "Vehicle") || strstr(cn, "CarModel") || strstr(cn, "Helicopter")) {
-        static const unsigned po[] = { 0x28, 0xC0, 0x70 };
-        for (size_t i = 0; i < sizeof po / sizeof po[0]; ++i) {
-            uint64_t p = rr_u64(obj + po[i]);
-            if (!PL(p)) continue;
-            if (read_transform3(p, out)) { postab_add(cn, po[i], 0x10, 0); return 1; }
-            if (read_vec3(p + 0x38, out)) { postab_add(cn, po[i], 0x38, 0); return 1; }
-            if (read_vec3(p + 0x10, out)) { postab_add(cn, po[i], 0x10, 0); return 1; }
+    if (is_vehicle_class) {
+        /* VehicleModel 0x28, CarModel 0xC0, HelicopterModel 0x70. The child
+         * class decides how it stores the position: the world-space
+         * VehicleTransformModel keeps a row-major matrix at +0x38, while a
+         * plain TransformModel keeps X/Y/Z in separate fields. Trying 0x28
+         * first on a CarModel read the wrong child and published a far-away
+         * pivot, which is why vehicle cards vanished. */
+        unsigned off = strstr(cn, "CarModel") ? 0xC0u
+                     : strstr(cn, "Helicopter") ? 0x70u : 0x28u;
+        uint64_t p = rr_u64(obj + off);
+        if (PL(p)) {
+            if (read_transform3(p, out)) { postab_add(cn, off, 0x10, 0); return 1; }
+            if (read_vec3(p + 0x38, out)) { postab_add(cn, off, 0x38, 0); return 1; }
+            if (read_vec3(p + 0x10, out)) { postab_add(cn, off, 0x10, 0); return 1; }
         }
     }
     /* Measured from the current dump:
@@ -5950,10 +5958,13 @@ static void cache_vehicle_views(VEH_CACHE* vehicles, int count) {
             if (!PL(view)) continue;
             int j; for (j=0;j<count;++j) if (vehicles[j].kind==kind && vehicles[j].id==id) break;
             if (j==count || !class_named(rr_u64(view),kind?"HelicopterEntityView":"CarEntityView")) continue;
-            if (br_get()->vehicle_chams)
+            if (br_get()->vehicle_chams || br_get()->show_vehicle_markers)
                 cache_vehicle_render_root(&vehicles[j], rr_u64(view + (kind ? 0x30 : 0x28)));
+            int want_marker = br_get()->show_vehicle_markers;
 #ifdef RR_PORT_DIAGNOSTICS
-            if (!br_get()->show_vehicles) continue;
+            want_marker = want_marker || br_get()->show_vehicles;
+#endif
+            if (!want_marker) continue;
             uint64_t ve=rr_u64(view+0x20);
             if (!PL(ve) || !class_named(rr_u64(ve),"VehicleEntityView")) continue;
             uint64_t marker=rr_u64(ve+0x58);
@@ -5968,7 +5979,6 @@ static void cache_vehicle_views(VEH_CACHE* vehicles, int count) {
                 rr_u64(pointers+(uint64_t)idx*8)!=native) continue;
             vehicles[j].marker_transform=tr; vehicles[j].marker_native=native;
             vehicles[j].marker_h=h; vehicles[j].marker_idx=idx;
-#endif
         }
     }
 }
@@ -7916,7 +7926,6 @@ static int build_mesh_bones(const ENT_CACHE* e, RR_PLAYER* p, DWORD now) {
     return 1;
 }
 
-#ifdef RR_PORT_DIAGNOSTICS
 static int vehicle_marker_position(const VEH_CACHE* v, const RR_V3* model, RR_V3* out) {
     if (!PL(v->marker_transform) || !PL(v->marker_native) || !PL(v->marker_h) ||
         rr_u64(v->marker_transform+0x10)!=v->marker_native) return 0;
@@ -7933,13 +7942,14 @@ static int vehicle_marker_position(const VEH_CACHE* v, const RR_V3* model, RR_V3
     if (!read_mesh_array(matrices,trs,(size_t)capacity*sizeof(trs[0])) ||
         !read_mesh_array(parents,hierarchy,(size_t)capacity*sizeof(hierarchy[0])) ||
         !mesh_point(trs,hierarchy,capacity,idx,&pos)) return 0;
-    float x=pos.x-model->x,y=pos.y-model->y,z=pos.z-model->z;
-    if (x*x+y*y+z*z>225.0f) return 0;
+    if (model) {
+        float x=pos.x-model->x,y=pos.y-model->y,z=pos.z-model->z;
+        if (x*x+y*y+z*z>225.0f) return 0;
+    }
     *out=pos; return 1;
 }
 
 /* Camera. */
-#endif
 static int read_camera_from_local(RR_CAMERA* cam) {
     if (g_cs_ready) EnterCriticalSection(&g_cache_cs);
     int count = g_ncache;
@@ -9266,6 +9276,17 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
 #ifdef RR_PORT_DIAGNOSTICS
     want_vehicles |= cfg->show_vehicles;
 #endif
+    /* The scan worker refreshes vehicles on its own cadence. The first card
+     * otherwise appears seconds after injection; warm the cache once while the
+     * renderer has no vehicles yet. */
+    if (want_vehicles && g_nvehicles == 0 && PL(g_world)) {
+        static DWORD last_warm;
+        DWORD warm_now = GetTickCount();
+        if (!last_warm || warm_now - last_warm >= 1000) {
+            last_warm = warm_now;
+            cache_vehicles();
+        }
+    }
     int nv = want_vehicles && g_vehicle_world == vehicle_world ? g_nvehicles : 0;
     if (nv > RR_MAX_VEHICLES) nv = RR_MAX_VEHICLES;   /* stale count overflowed vsnap */
     if (nv > 0) memcpy(vsnap, g_vehicles, sizeof(VEH_CACHE) * (size_t)nv);
@@ -9579,7 +9600,8 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         out[i].dist=sqrtf(dx*dx+dy*dy+dz*dz);
     }
 
-    const VEH_CHAM_POSE* poses = cfg->vehicle_chams && nv > 0 && vehicle_world == g_world
+    const VEH_CHAM_POSE* poses = (cfg->vehicle_chams || cfg->show_vehicle_markers) &&
+                                  nv > 0 && vehicle_world == g_world
         ? sample_vehicle_poses(vsnap, nv, vehicle_generation, GetTickCount()) : NULL;
     for (int i = 0; i < nv && written < max && vehicle_world == g_world; ++i) {
         const VEH_CACHE* vehicle = &vsnap[i];
@@ -9587,27 +9609,21 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         int cham_ok = poses && poses[i].valid;
         if (cham_ok) pos = (RR_V3){poses[i].matrix[3], poses[i].matrix[7], poses[i].matrix[11]};
         int marker_ok = 0;
+        if (!cham_ok && (cfg->show_vehicle_markers
 #ifdef RR_PORT_DIAGNOSTICS
-        if (!cham_ok && cfg->show_vehicles) {
-            uint8_t head[0x18]; uint64_t klass; int32_t id;
-            if (!rr_read(vehicle->obj, head, sizeof(head))) continue;
-            memcpy(&klass, head, 8); memcpy(&id, head + 0x10, 4);
-            if (klass != vehicle->klass || id != vehicle->id) continue;
-            if (!rr_read(vehicle->tr + 0x38, &pos, sizeof(pos)) ||
-                !(fabsf(pos.x) <= 500000 && fabsf(pos.y) <= 500000 && fabsf(pos.z) <= 500000)) continue;
-            RR_V3 rendered;
-            marker_ok = vehicle_marker_position(vehicle, &pos, &rendered);
-            if (marker_ok) pos = rendered;
-        } else
+                         || cfg->show_vehicles
 #endif
-        if (!cham_ok && cfg->show_vehicle_markers) {
-            uint8_t head[0x18]; uint64_t klass; int32_t id;
-            if (!rr_read(vehicle->obj, head, sizeof head)) continue;
-            memcpy(&klass, head, 8); memcpy(&id, head + 0x10, 4);
-            if (klass != vehicle->klass || id != vehicle->id ||
-                !rr_read(vehicle->tr + 0x38, &pos, sizeof pos) ||
-                !isfinite(pos.x) || !isfinite(pos.y) || !isfinite(pos.z) ||
-                fabsf(pos.x) > 500000 || fabsf(pos.y) > 500000 || fabsf(pos.z) > 500000) continue;
+        )) {
+            RR_V3 rendered;
+            if (vehicle_marker_position(vehicle, NULL, &rendered)) {
+                pos = rendered;
+                marker_ok = 1;
+            } else if (!prop_position(vehicle->obj, &pos)) {
+                /* The direct transform slot moved between game builds; the
+                 * class-aware resolver tries the documented car/heli/vehicle
+                 * slots and recognises TransformModel's split X/Y/Z fields. */
+                continue;
+            }
         } else if (!cham_ok) continue;
         RR_PLAYER* p = &out[written++];
         memset(p, 0, sizeof(*p));

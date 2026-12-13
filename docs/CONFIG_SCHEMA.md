@@ -7,6 +7,8 @@ This document records the authoritative schema, bounds, migration rules, corrupt
 - **Source of truth:** `BR_SETTINGS(X)` in [menu_bridge.h](file:///C:/Users/hgjk/Downloads/podkladka/podkladka/2_src_port/menu_bridge.h) and clamping/master-propagation logic in [config_table.c](file:///C:/Users/hgjk/Downloads/podkladka/podkladka/2_src_port/config_table.c).
 - **Schema version:** `BR_VERSION` (currently `17`), written as `cfg_version=17` at the top of `CoreRR.cfg`.
 - **Bounds & defaults:** Every integer setting declares `(field, default, minimum, maximum)` in `BR_SETTINGS`. `br_config_set()` clamps every inbound value to `[minimum, maximum]` before storing it and rejects unknown keys (`return 0`).
+- **2026-12-13 visual defaults:** `max_distance=35000` (350 m) is the single ESP range for players, skeletons, names, weapons, loot and vehicles. `show_skeleton=1`, `skel_joints=0`, `show_health=1`, `health_style=0`, `weapon_icon_size=22`, `vehicle_icon_size=56`, `vehicle_icon_falloff=35`, `vehicle_range=15000` is retained only for schema compatibility and is ignored by the renderer.
+- **Reset:** `br_config_reset_defaults()` applies every `BR_SETTINGS` default; the Settings menu exposes it as **Reset defaults**. **Copy config** / **Paste config** move a JSON object of numeric keys through the clipboard and `set:` bridge commands.
 - **Color palette:** `BR_COLOR_COUNT` (`21`) RGB triplets (`0..255` per channel).
 - **Thread safety (`I-050`):**
   - Initial publication uses `InitOnceExecuteOnce` (`APP-005`).

@@ -13,8 +13,9 @@ extern "C" {
 /* 0 default, 1 hostile, 2 police, 3 civilian, 4 self, 5 downed,
  * 6 name, 7 weapon, 8 distance, 9 armor, 10 vehicle, 11 loot,
  * 12 container/door, 13 skeleton, 14 reticle, 15 hp ok, 16 hp warn,
- * 17 hp low, 18 radar hostile, 19 radar friendly, 20 radar object. */
-#define BR_COLOR_COUNT 21
+ * 17 hp low, 18 radar hostile, 19 radar friendly, 20 radar object,
+ * 21 world accent (distance/rule), 22 card ink (world cards). */
+#define BR_COLOR_COUNT 23
 
 /* Shared schema for the WebView, defaults and on-disk settings.
  * Each entry is a field, default, minimum and maximum. */
@@ -22,7 +23,7 @@ extern "C" {
     X(enabled, 1, 0, 1) \
     X(streamproof, 1, 0, 1) \
     X(show_box, 1, 0, 1) \
-    X(show_skeleton, 0, 0, 1) \
+    X(show_skeleton, 1, 0, 1) \
     X(show_name, 1, 0, 1) \
     X(show_armor, 1, 0, 1) \
     X(show_distance, 1, 0, 1) \
@@ -39,8 +40,8 @@ extern "C" {
     X(dist_cop, 0, 0, 2000) \
     X(dist_robber, 0, 0, 2000) \
     X(dist_citizen, 0, 0, 2000) \
-    X(max_distance, 30000, 0, 200000) \
-    X(skel_distance, 15000, 0, 200000) \
+    X(max_distance, 35000, 0, 200000) \
+    X(skel_distance, 35000, 0, 200000) \
     X(line_w, 1, 1, 4) \
     X(esp_font, 11, 8, 18) \
     X(radar_on, 0, 0, 1) \
@@ -84,15 +85,36 @@ extern "C" {
     X(show_vehicle_loot, 0, 0, 1) \
     X(radar_world, 0, 0, 1) \
     X(show_crouch, 0, 0, 1) \
-    X(show_health, 0, 0, 1) \
-    X(show_vehicle_markers, 0, 0, 1) \
+    X(show_health, 1, 0, 1) \
+    X(show_vehicle_markers, 1, 0, 1) \
     X(show_vehicle_occupants, 0, 0, 1) \
+    X(show_vehicle_speed, 0, 0, 1) \
     /* 0 = text, 1 = icon, 2 = both. Applies to vehicles and ground loot, which
      * are the two categories where an icon carries more than the name alone. */ \
     X(vehicle_label, 2, 0, 2) \
     X(vehicle_icons, 1, 0, 1) \
-    X(vehicle_shape, 1, 0, 2) \
-    X(car_owner, 1, 0, 1) \
+    X(vehicle_shape, 0, 0, 2) \
+    X(vehicle_name, 1, 0, 1) \
+    X(vehicle_distance, 1, 0, 1) \
+    X(vehicle_name_mode, 0, 0, 2) \
+    X(vehicle_icon_size, 56, 16, 160) \
+    X(vehicle_icon_opacity, 100, 0, 100) \
+    X(vehicle_icon_tint, 0, 0, 2) \
+    X(vehicle_icon_falloff, 35, 10, 200) \
+    X(vehicle_range, 35000, 500, 100000) \
+    X(vehicle_name_size, 16, 8, 24) \
+    X(vehicle_name_weight, 2, 0, 2) \
+    X(vehicle_distance_size, 15, 8, 24) \
+    X(vehicle_distance_weight, 1, 0, 2) \
+    X(vehicle_card, 1, 0, 2) \
+    X(vehicle_card_alpha, 60, 0, 100) \
+    X(vehicle_card_radius, 8, 0, 16) \
+    X(vehicle_card_pad, 8, 0, 16) \
+    X(vehicle_gap, 12, 0, 24) \
+    X(vehicle_accent_bar, 1, 0, 2) \
+    X(vehicle_accent_thickness, 2, 1, 4) \
+    X(vehicle_accent_alpha, 60, 0, 100) \
+    X(car_owner, 0, 0, 1) \
     X(hide_local_vehicle, 1, 0, 1) \
     X(freecam_on, 0, 0, 1) \
     X(freecam_key, 0x46, 1, 254) \
@@ -100,6 +122,15 @@ extern "C" {
     X(rcs_on, 0, 0, 1) \
     X(rcs_strength, 45, 5, 100) \
     X(loot_label, 0, 0, 2) \
+    X(loot_distance, 1, 0, 1) \
+    X(world_icon_size, 24, 8, 96) \
+    X(world_icon_opacity, 100, 0, 100) \
+    X(world_label_size, 12, 8, 20) \
+    X(world_label_weight, 1, 0, 2) \
+    X(weapon_icon_size, 22, 8, 40) \
+    X(weapon_icon_opacity, 100, 0, 100) \
+    X(text_shadow, 0, 0, 2) \
+    X(image_filter, 0, 0, 1) \
     /* Quality and per-element toggles. Every visual the renderer draws that a
      * user may want gone has a switch here rather than a fixed decision. */ \
     X(box_style, 1, 0, 3) \
@@ -121,14 +152,14 @@ extern "C" {
     X(health_style, 1, 0, 2) \
     X(health_numbers, 0, 0, 1) \
     X(show_fps_warn, 1, 0, 1) \
-    X(name_distance, 6000, 0, 200000) \
-    X(detail_distance, 4000, 0, 200000) \
+    X(name_distance, 35000, 0, 200000) \
+    X(detail_distance, 35000, 0, 200000) \
     X(cham_alpha, 30, 5, 100) \
     /* Master switches. One off cancels the whole subsystem regardless of the
      * individual rows inside it. */ \
     X(master_player, 1, 0, 1) \
     X(master_loot, 0, 0, 1) \
-    X(master_world, 0, 0, 1) \
+    X(master_world, 1, 0, 1) \
     X(master_radar, 0, 0, 1) \
     X(master_look, 1, 0, 1) \
     X(master_aim, 0, 0, 1) \
@@ -170,7 +201,7 @@ extern "C" {
     X(show_garages, 0, 0, 1) \
     X(show_growtables, 0, 0, 1) \
     X(show_crypto, 0, 0, 1) \
-    X(world_range, 30000, 500, 200000) \
+    X(world_range, 35000, 500, 200000) \
     X(loot_min_value, 0, 0, 100000) \
     X(show_loot_value, 1, 0, 1) \
     X(show_player_list, 0, 0, 1) \
@@ -201,7 +232,7 @@ extern "C" {
     X(show_hitbox, 0, 0, 1) \
     X(plot_panel, 0, 0, 1) \
     X(plot_key, 0x4B, 1, 254) \
-    X(show_vehicle_trunk, 1, 0, 1) \
+    X(show_vehicle_trunk, 0, 0, 1) \
     X(show_buyer_cash, 1, 0, 1) \
     X(hitbox_style, 0, 0, 1) \
     X(text_outline8, 1, 0, 1) \
@@ -252,6 +283,7 @@ static int br_loot_rarity_visible(const BR_Config* config, int rarity) {
 }
 
 BR_Config* br_get(void);
+void br_config_reset_defaults(BR_Config* config);
 int br_config_set(BR_Config* config, const char* key, int value);
 int br_config_save(void);
 int br_config_load(void);

@@ -79,33 +79,6 @@ int role_allowed(const char* role, const BR_Config* b) {
     return 1;
 }
 
-/* Vehicle cards used to print the raw model key ("longhorn_wild_police_01"),
- * which is long, noisy and often identical for several liveries. Every kind
- * now maps to one short category; the full model key still drives the icon
- * pack lookup in draw_vehicle_icon(). */
-static const char* vehicle_short_label(int kind, const char* raw) {
-    if (kind == 2) return "HELI";
-    if (kind == 3) return "VAN";
-    char low[96];
-    size_t n = 0;
-    if (raw) for (; raw[n] && n + 1 < sizeof low; ++n)
-        low[n] = (char)tolower((unsigned char)raw[n]);
-    low[n] = 0;
-    if (strstr(low, "police") || strstr(low, "cop") || strstr(low, "sheriff") ||
-        strstr(low, "patrol") || strstr(low, "swat")) return "POL";
-    if (strstr(low, "truck") || strstr(low, "lorry") || strstr(low, "semi") ||
-        strstr(low, "hauler") || strstr(low, "tanker") || strstr(low, "dump")) return "TRUCK";
-    if (strstr(low, "van") || strstr(low, "bus") || strstr(low, "minibus") ||
-        strstr(low, "burrito") || strstr(low, "rumpo")) return "VAN";
-    if (strstr(low, "suv") || strstr(low, "jeep") || strstr(low, "wagon")) return "SUV";
-    if (strstr(low, "pickup") || strstr(low, "ute")) return "PU";
-    if (strstr(low, "sport") || strstr(low, "coupe") || strstr(low, "gtr") ||
-        strstr(low, "race") || strstr(low, "super")) return "SPORT";
-    if (strstr(low, "bike") || strstr(low, "moto") || strstr(low, "scooter")) return "BIKE";
-    if (strstr(low, "boat") || strstr(low, "dinghy") || strstr(low, "yacht")) return "BOAT";
-    return "CAR";
-}
-
 /* Box. Four styles, all drawn from the same rectangle so the outline is
  * identical at any size:
  *   0 corner ticks only, 1 ticks plus a hairline frame, 2 frame only,
@@ -818,7 +791,8 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
             /* Per-role cap: police, robbers and civilians can be limited
              * independently without touching the global distance.
              */
-            int cap = p->is_loot || p->is_vehicle ? b->max_distance : role_distance_cap(p->role, b);
+            int cap = p->is_loot || p->is_vehicle ? b->max_distance
+                    : role_distance_cap(p->role, b);
             if (cap > 0 && p->dist > (float)cap / 100.0f) continue;
         }
 
@@ -834,92 +808,9 @@ void draw_esp(const RR_PLAYER* arr, int n, const RR_CAMERA* cam, int vw, int vh)
         }
         if (p->is_vehicle) {
             if (b->hide_local_vehicle && rr_is_local_vehicle(arr, n, p)) continue;
-            if (b->world_range > 0 && p->dist > (float)b->world_range / 100.0f) continue;
-            if (m_world && b->show_vehicle_markers) {
-                float x, y;
-                if (game_w2s(cam, &p->pos, vw, vh, &x, &y)) {
-                    /* The kind is the vehicle class index (+1), so the glyph can
-                     * follow it; `name` still carries the resolved model name. */
-                    RGBA color = style_slot(10);
-                    int mode = b->vehicle_label;
-                    /* Body outline hugs the real hull; the glyph stays for
-                     * distance reading when both are on.
-                     */
-                    int shape = b->vehicle_shape;
-                    if (shape) draw_vehicle_outline(p, cam, vw, vh, color, 1.6f);
-                    /* "Body silhouettes" is its own switch. It used to be
-                     * suppressed whenever the shape cycle said Outline, so a
-                     * user who turned silhouettes on saw nothing change. The
-                     * shape cycle now only decides the outline; the glyph
-                     * follows the silhouette switch.
-                     */
-                    int want_icon = b->vehicle_icons && mode != 0;
-                    if (want_icon)
-                        draw_vehicle_icon(x, y, p->is_vehicle, color, p->dist, p->name);
-                    /* Icon-only mode has no name card, so it gets one small
-                     * distance line. Every other mode prints distance inside
-                     * the single card below; the old separate line doubled
-                     * "CAR 9m" / "9m" on every vehicle. */
-                    if (mode == 1) {
-                        gpu_font(11.0f);
-                        char vdist[16];
-                        snprintf(vdist, sizeof vdist, "%.0fm", p->dist);
-                        float lw2 = r_text_width(vdist);
-                        float lx2 = x;
-                        float ly2 = label_place(x, y + (shape ? 24.0f : 9.0f), lw2, 13.0f, &lx2);
-                        r_text(lx2, ly2, vdist, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
-                    }
-                    /* Fallback dot: only when neither a glyph nor an outline
-                     * is on screen, so a marker is never invisible. */
-                    if (!want_icon && !shape)
-                        r_fill_ellipse(x, y, 3.0f, 3.0f, color);
-                    if (mode == 1) continue;
-                    char label[RR_NAME_MAX + 24];
-                    const char* name = vehicle_short_label(p->is_vehicle, p->name);
-                    {
-                        /* Owner role and speed: both already read, so the label
-                         * costs nothing extra.
-                         */
-                        char extra[64] = "";
-                        int at = 0;
-                        /* Keep the card to model, speed, occupants, trunk and
-                         * distance. Owner role is shown only as a short POL tag
-                         * when it is actually police; the full role name made
-                         * every car card twice as wide. */
-                        if (b->car_owner && (strstr(p->role, "op") || strstr(p->role, "olice")))
-                            at += snprintf(extra + at, sizeof extra - (size_t)at, " POL");
-                        if (p->vehicle_speed > 1.0f && at < (int)sizeof extra)
-                            at += snprintf(extra + at, sizeof extra - (size_t)at,
-                                           " %.0f", p->vehicle_speed * 3.6f);
-                        int crew_card = (b->esp_priority >= 5) && p->occupants_known && p->occupants >= 2;
-                        if (b->show_vehicle_trunk) {
-                            int trunk = game_vehicle_trunk_count(game_world_addr(), p->id);
-                            if (trunk >= 0 && at < (int)sizeof extra - 12)
-                                at += snprintf(extra + at, sizeof extra - (size_t)at, " T%d", trunk);
-                        }
-                        if ((b->show_vehicle_occupants || crew_card) && p->occupants_known)
-                            at += snprintf(extra + at, sizeof extra - (size_t)at, " %d", p->occupants);
-                        snprintf(label, sizeof label, "%s%s", name, extra);
-                    }
-                    if (p->dist < 80.0f) {
-                        char full[RR_NAME_MAX + 32];
-                        snprintf(full, sizeof full, "%s  %.0fm", label, p->dist);
-                        gpu_font(11.5f);
-                        float vw2 = r_text_width(full);
-                        float th = r_text_height();
-                        float lx4 = x;
-                        float ly = label_place(x, y + (mode == 0 ? 5.0f : 9.0f), vw2 + 10.0f, th + 4.0f, &lx4);
-                        /* Dark backplate + category-coloured left bar: the
-                         * card stays readable over bright sand/roofs, and the
-                         * vehicle colour identifies the class without tinting
-                         * the whole label. */
-                        r_fill(lx4 - 5.0f, ly - 2.0f, vw2 + 10.0f, th + 4.0f,
-                               RARGB(158, 8, 12, 16));
-                        r_fill(lx4 - 5.0f, ly - 2.0f, 2.0f, th + 4.0f, color);
-                        r_text(lx4, ly, full, style_contrast(style_slot(6)), RT_CENTER | RT_OUTLINE);
-                    }
-                }
-            }
+            if (b->max_distance > 0 && p->dist > (float)b->max_distance / 100.0f) continue;
+            if (m_world && b->show_vehicle_markers)
+                draw_vehicle_marker(p, cam, vw, vh);
             continue;
         }
 

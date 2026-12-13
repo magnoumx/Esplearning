@@ -20,6 +20,7 @@
 #include "nexus_theme.h"
 #include "rr_render.h"
 #include "rr_render_internal.h"
+#include "rr_world_card.h"
 
 static const RR_VEHICLE_MESH* vehicle_mesh(const RR_PLAYER* p) {
     char key[RR_NAME_MAX];
@@ -172,3 +173,148 @@ void draw_vehicle_icon(float cx, float cy, int kind, RGBA color, float dist,
  * printed name / rarity / distance as three fragments and doubled the string
  * length for nodes, which is what turned the screen into a wall of text.
  */
+
+static const char* vehicle_short_label(int kind, const char* raw) {
+    if (kind == 2) return "HELI";
+    if (kind == 3) return "VAN";
+    char low[96];
+    size_t n = 0;
+    if (raw) for (; raw[n] && n + 1 < sizeof low; ++n)
+        low[n] = (char)tolower((unsigned char)raw[n]);
+    low[n] = 0;
+    if (strstr(low, "police") || strstr(low, "cop") || strstr(low, "sheriff") ||
+        strstr(low, "patrol") || strstr(low, "swat")) return "POL";
+    if (strstr(low, "truck") || strstr(low, "lorry") || strstr(low, "semi") ||
+        strstr(low, "hauler") || strstr(low, "tanker") || strstr(low, "dump")) return "TRUCK";
+    if (strstr(low, "van") || strstr(low, "bus") || strstr(low, "minibus") ||
+        strstr(low, "burrito") || strstr(low, "rumpo")) return "VAN";
+    if (strstr(low, "suv") || strstr(low, "jeep") || strstr(low, "wagon")) return "SUV";
+    if (strstr(low, "pickup") || strstr(low, "ute")) return "PU";
+    if (strstr(low, "sport") || strstr(low, "coupe") || strstr(low, "gtr") ||
+        strstr(low, "race") || strstr(low, "super")) return "SPORT";
+    if (strstr(low, "bike") || strstr(low, "moto") || strstr(low, "scooter")) return "BIKE";
+    if (strstr(low, "boat") || strstr(low, "dinghy") || strstr(low, "yacht")) return "BOAT";
+    return "CAR";
+}
+
+static void vehicle_model_label(const char* raw, char* out, size_t cap) {
+    size_t j = 0;
+    for (size_t i = 0; raw && raw[i] && j + 1 < cap; ++i) {
+        char c = raw[i];
+        out[j++] = (c == '_' || c == '-') ? ' ' : (char)toupper((unsigned char)c);
+    }
+    out[j] = 0;
+}
+
+void draw_vehicle_marker(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh) {
+    if (!p || !cam) return;
+    float x = 0.0f, y = 0.0f;
+    if (!game_w2s(cam, &p->pos, vw, vh, &x, &y)) return;
+
+    BR_Config* b = br_get();
+    if (!b) return;
+    RGBA color = style_slot(10);
+    int mode = b->vehicle_label;
+    int shape = b->vehicle_shape;
+    if (shape) draw_vehicle_outline(p, cam, vw, vh, color, 1.6f);
+
+    int show_icon = b->vehicle_icons && mode != 0;
+    if (mode == 1 && !show_icon) mode = 0;
+    int show_text = mode != 1;
+    int show_name = show_text && b->vehicle_name;
+    int show_dist = b->vehicle_distance && p->dist >= 1.0f;
+
+    if (!show_icon && !show_text) {
+        if (!shape) r_fill_ellipse(x, y, 3.0f, 3.0f, color);
+        return;
+    }
+
+    ICON_KIND k = (p->is_vehicle == 2) ? ICON_HELI
+                : (p->is_vehicle == 3) ? icon_vehicle(p->name[0] ? p->name : "van")
+                                       : icon_vehicle(p->name);
+    void* image = NULL;
+    float iw = 0.0f, ih = 0.0f;
+    if (show_icon) {
+        image = icon_pack_image(p->name, k, &iw, &ih);
+        if (!image) icon_pack_image("ui_Car", k, &iw, &ih);
+    }
+
+    char title[RR_NAME_MAX + 32] = "";
+    if (show_name) {
+        char model[RR_NAME_MAX];
+        vehicle_model_label(p->name, model, sizeof model);
+        const char* name = b->vehicle_name_mode == 0 ? vehicle_short_label(p->is_vehicle, p->name)
+                          : b->vehicle_name_mode == 1 ? model
+                                                      : (p->name[0] ? p->name : "CAR");
+        char extra[64] = "";
+        int at = 0;
+        if (b->car_owner && (strstr(p->role, "op") || strstr(p->role, "olice")))
+            at += snprintf(extra + at, sizeof extra - (size_t)at, " POL");
+        if (b->show_vehicle_speed && p->vehicle_speed > 1.0f && at < (int)sizeof extra)
+            at += snprintf(extra + at, sizeof extra - (size_t)at, " %.0f", p->vehicle_speed * 3.6f);
+        if (b->show_vehicle_trunk) {
+            int trunk = game_vehicle_trunk_count(game_world_addr(), p->id);
+            if (trunk > 0 && at < (int)sizeof extra - 12)
+                at += snprintf(extra + at, sizeof extra - (size_t)at, " T%d", trunk);
+        }
+        if (b->show_vehicle_occupants && p->occupants_known && p->occupants > 0)
+            at += snprintf(extra + at, sizeof extra - (size_t)at, " %d", p->occupants);
+        snprintf(title, sizeof title, "%s%s", name, extra);
+    }
+
+    char value[24] = "";
+    if (show_dist) snprintf(value, sizeof value, "%.0f m", p->dist);
+
+    float icon_h = (float)b->vehicle_icon_size / (1.0f + p->dist / (float)b->vehicle_icon_falloff);
+    if (icon_h < 24.0f) icon_h = 24.0f;
+    if (icon_h > (float)b->vehicle_icon_size) icon_h = (float)b->vehicle_icon_size;
+
+    if (mode == 1) {
+        float h = icon_h;
+        float w = image && ih > 0.0f ? h * (iw / ih) : h;
+        float alpha = (float)b->vehicle_icon_opacity / 100.0f;
+        if (image) {
+            RGBA tint = b->vehicle_icon_tint == 1 ? color :
+                        b->vehicle_icon_tint == 2 ? RRGB(255, 255, 255) : 0;
+            r_image_draw_ex(image, x - w * 0.5f, y - h * 0.5f, w, h, alpha,
+                            tint, b->image_filter);
+        } else {
+            icon_draw(k, x, y, h * 0.42f, color, 1.4f);
+        }
+        if (show_dist) {
+            gpu_font_ex((float)b->vehicle_distance_size, b->vehicle_distance_weight);
+            float tw = r_text_width(value);
+            r_text(x - tw * 0.5f, y + h * 0.5f + 4.0f, value,
+                   style_slot(21), RT_OUTLINE);
+        }
+        return;
+    }
+
+    WORLD_CARD card;
+    world_card_from_config(&card, b, b->vehicle_distance_size, b->vehicle_distance_weight,
+                           b->vehicle_name_size, b->vehicle_name_weight);
+    card.image = image;
+    card.image_w = iw;
+    card.image_h = ih;
+    card.image_height = icon_h;
+    card.image_opacity = (float)b->vehicle_icon_opacity / 100.0f;
+    card.image_tint = b->vehicle_icon_tint == 1 ? color :
+                      b->vehicle_icon_tint == 2 ? RRGB(255, 255, 255) : 0;
+    card.vector_kind = show_icon ? k : ICON_GENERIC;
+    card.vector_color = color;
+    card.title = show_name && title[0] ? title : NULL;
+    card.value = show_dist ? value : NULL;
+    card.accent_fill = 1.0f - p->dist / 200.0f;
+    if (card.accent_fill < 0.08f) card.accent_fill = 0.08f;
+    if (card.accent_fill > 1.0f) card.accent_fill = 1.0f;
+    float mw = 0.0f, mh = 0.0f;
+    world_card_measure(&card, &mw, &mh);
+    /* Stable anchor: the card starts below the projection and grows
+     * downward. label_place() made the card jump between frames as player
+     * labels changed, which read as "the car ESP is lagging". */
+    float cx = x;
+    float cy = y + 18.0f + mh * 0.5f;
+    float ox = x, oy = y, ow = 0.0f, oh = 0.0f;
+    world_card_draw(&card, cx, cy, &ox, &oy, &ow, &oh);
+    (void)ox; (void)oy; (void)ow; (void)oh;
+}

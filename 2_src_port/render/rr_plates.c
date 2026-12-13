@@ -64,7 +64,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
      * fall back to the box alone; 14 plates fits a 1080p frame.
      */
     if (b->show_name && *plates_drawn < plate_budget &&
-        (b->name_distance <= 0 || p->dist <= (float)b->name_distance / 100.0f)) {
+        (b->max_distance <= 0 || p->dist <= (float)b->max_distance / 100.0f)) {
         const char* nm = p->local ? "YOU"
                        : p->name[0] ? p->name
                        : 0;
@@ -121,20 +121,19 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
      * to this contact and neither pushes the name off its plate.
      */
     if (b->show_weapon && b->weapon_label >= 1 &&
-        (b->detail_distance <= 0 || p->dist <= (float)b->detail_distance / 100.0f)) {
-        if (b->weapon_icons) {
-            /* Glyph mode replaces the weapon name. The category comes from
-             * the replicated WeaponDescription name, so a rifle reads as a
-             * rifle instead of a text slab over the head. */
-            float wx = fx, wy = label_place(fx, by - 15.0f, 26.0f, 20.0f, &wx);
-            /* 13 px: an 8 px glyph was unreadable at range. If the atlas has
-             * no entry for this description and the name resolves to no known
-             * family, draw the generic weapon silhouette so every equipped
-             * character still shows an icon. */
+        (b->max_distance <= 0 || p->dist <= (float)b->max_distance / 100.0f)) {
+        if (b->weapon_icons && p->weapon[0]) {
+            /* A sprite reads faster than a weapon name. Keep it above the
+             * head, but at a size that survives the distance fade; the old
+             * half-size cell was easy to miss on a busy street. */
+            float wsize = (float)b->weapon_icon_size * 0.75f;
+            if (wsize < 8.0f) wsize = 8.0f;
+            float wx = fx, wy = label_place(fx, by - wsize * 2.0f - 4.0f,
+                                            wsize * 2.0f + 8.0f, wsize * 2.0f + 6.0f, &wx);
             ICON_KIND wk = icon_weapon(p->weapon);
             RGBA wcol = style_contrast(style_slot(7));
-            if (!icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + 4.0f, 13.0f, wcol))
-                icon_draw(wk == ICON_GENERIC ? ICON_WEAPON : wk, wx, wy + 4.0f, 13.0f, wcol, 1.15f);
+            if (!icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + wsize, wsize, wcol))
+                icon_draw(wk == ICON_GENERIC ? ICON_WEAPON : wk, wx, wy + wsize, wsize, wcol, 1.15f);
         } else {
             char wbuf[24] = "";
             if (p->weapon[0]) {
@@ -177,7 +176,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
     /* Crouch state rides with the weapon line; the weapon itself is drawn
      * above the head now, so only the state tag remains here. */
     if (b->show_crouch && p->crouch == 1 &&
-        (b->detail_distance <= 0 || p->dist <= (float)b->detail_distance / 100.0f)) {
+        (b->max_distance <= 0 || p->dist <= (float)b->max_distance / 100.0f)) {
         gpu_font(9.5f);
         float cw2 = r_text_width("CRCH");
         float cx2 = fx;

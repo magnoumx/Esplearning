@@ -68,9 +68,13 @@ spine2 - upperarm_r - forearm_r - hand_r
 
 ## 5. World and vehicle markers
 
+- One ESP range (`max_distance`, default 350 m) gates players, skeletons, names, weapons, loot, containers and vehicles.
 - Icon + label + distance, distance-scaled: at <25 m the label shows, above it only the icon.
 - Rarity filters color the icon and the label.
-- Vehicles: box + label; police cars blue, vans violet, helicopters gold, dead vehicles muted with a bag glyph.
+- Vehicles: the real per-model PNG, original alpha and aspect; distance-scaled height, no square cell, cards below the projection. Card content is independently switchable: label (name / icon / both), name, distance, speed, occupants, owner.
+- Skeleton: the native rig when a full pose is available; a box-derived articulated fallback keeps the layer visible during the first pose reads instead of showing an empty box.
+- Health: left rail by default (`health_style=0`), under-bar or segmented pips optional; remote values are shown only when the replicated HealthModel is present. Armor uses a second rail.
+- Weapons: PNG/glyph above the head, sized from `weapon_icon_size` (default 22 px); unarmed players show `FISTS` instead of a fake weapon icon.
 - Loot density: cluster within 12 px, draw one icon with an `×N` counter.
 - Off-screen arrows: circle at radius (default 115 px), triangle size 24, role colors optional.
 

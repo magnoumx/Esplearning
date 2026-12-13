@@ -45,6 +45,7 @@ static volatile LONG g_rescan_now = 0;
 #include "rr_render.h"
 #include "rr_friends.h"
 #include "rr_frame.h"
+#include "rr_icon_pack.h"
 
 extern uint64_t g_world;   /* owned by rr_game.c */
 void game_inject_dll(const char* path, FILE* f);   /* rr_game.c diagnostic injection */
@@ -222,7 +223,7 @@ static long g_cashfind_bad;
 static CRITICAL_SECTION g_hk_log_cs;
 static volatile LONG g_hk_log_ready;
 
-static void hklogf(const char* fmt, ...) {
+void hklogf(const char* fmt, ...) {
     char path[MAX_PATH];
     rr_log_path("hotkeys.log", path, sizeof path);
     if (!g_hk_log_ready) {
@@ -652,7 +653,7 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
     }
     BR_Config loaded = *b;
     int legacy_visible = -1, legacy_head = -1;
-    int have_los = 0, have_bone = 0;
+    int have_los = 0, have_bone = 0, have_vehicle_card = 0;
     unsigned found = 0;
     int has_version = 0;
     char line[256];
@@ -697,6 +698,7 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
         else if (br_config_set(&loaded, line, (int)number)) {
             if (!strcmp(line, "aa_los_on")) have_los = 1;
             if (!strcmp(line, nx_join2("aa_b","one"))) have_bone = 1;
+            if (!strcmp(line, nx_join2("vehicle_c","ard"))) have_vehicle_card = 1;
         }
     }
     int ok = 1;
@@ -704,6 +706,24 @@ static int cfg_load_at(const wchar_t* path, BR_Config* b) {
     if (ok) {
         if (!have_los && legacy_visible >= 0) loaded.aa_los_on = legacy_visible;
         if (!have_bone && legacy_head >= 0) loaded.aa_bone = legacy_head ? 0 : 1;
+        /* Pre-card profiles stored show_vehicle_markers=0 and had no card
+         * controls. Migrate once so the new default is visible instead of
+         * looking like "vehicle ESP is broken" after an update. */
+        if (!have_vehicle_card) {
+            loaded.master_world = 1;
+            loaded.show_vehicle_markers = 1;
+            loaded.vehicle_shape = 0;
+            loaded.vehicle_label = 2;
+            loaded.vehicle_name = 1;
+            loaded.vehicle_distance = 1;
+            loaded.vehicle_card = 1;
+            loaded.vehicle_icon_size = 80;
+            loaded.vehicle_name_size = 16;
+            loaded.vehicle_distance_size = 15;
+            loaded.vehicle_gap = 12;
+            loaded.vehicle_card_alpha = 60;
+            loaded.vehicle_card_pad = 8;
+        }
 #define BR_APPLY(field, initial, minimum, maximum) b->field = loaded.field;
         BR_SETTINGS(BR_APPLY)
 #undef BR_APPLY
@@ -2176,6 +2196,7 @@ static int render_digest_selftest(void) {
     }
     draw_set_license_bypass(0);
     *b = saved;
+    icon_pack_shutdown();
     gpu_shutdown();
     DestroyWindow(hwnd);
     return failures;

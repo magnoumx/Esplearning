@@ -230,6 +230,9 @@ main > section:not([hidden]) .card:nth-child(6){animation-delay:calc(5 * var(--s
   font:600 11px/1 var(--font-display);letter-spacing:.09em;text-transform:uppercase;color:var(--text-3);
 }
 .card > .rows{padding:0 var(--s5) var(--s3)}
+.card > .grp{margin:0;padding:12px var(--s5) 5px;font:700 9.5px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);opacity:.82}
+.rows > .grp{margin:0;padding:12px 0 5px;font:700 9.5px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);opacity:.82}
+.card > .grp:first-of-type,.rows > .grp:first-child{padding-top:4px}
 .card > p{margin:0;padding:4px var(--s5) var(--s4);color:var(--text-3);font-size:12.5px;line-height:1.45}
 .card.warn{background:rgba(36,24,10,.55);box-shadow:inset 0 0 0 1px rgba(255,178,36,.28)}
 .card.warn > h2{color:var(--warn)}
@@ -490,6 +493,14 @@ body[data-preview="1"] #preview{display:inline-block}
   footer .keys span:nth-child(n+3){display:none}
 }
 
+
+.nx-wcard{display:flex;align-items:center;gap:10px;margin:10px 0 4px;padding:8px 10px;border-radius:9px;background:rgba(11,15,20,.60);width:max-content;max-width:100%;overflow:hidden}
+.nx-wcard img{height:64px;width:auto;display:block;flex:0 0 auto}
+.nx-wcard .nx-wcopy{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.nx-wcard .nx-wline{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
+.nx-wcard b{font:800 16px/1.05 var(--font,Segoe UI,system-ui);color:#fff;letter-spacing:.4px}
+.nx-wcard span{font:700 15px/1.05 var(--font,Segoe UI,system-ui);color:#00e676}
+.nx-wcard i{display:block;height:2px;background:#00e676;opacity:.62;margin-top:6px;border-radius:2px}
 </style>
 <style id="nx-classic">
 
@@ -827,13 +838,16 @@ footer .keys{gap:8px}
           <article class="card">
             <h2>Vehicles</h2>
             <div class="rows">
+              <h3 class="grp">Visibility &amp; range</h3>
               <label class="row"><span>Vehicle chams</span><input type="checkbox" data-key="vehicle_chams"><i class="sw"></i></label>
               <label class="row"><span>Vehicle markers</span><input type="checkbox" data-key="show_vehicle_markers"><i class="sw"></i></label>
               <label class="row"><span>Vehicle occupants<small>Only when seat data is readable</small></span><input type="checkbox" data-key="show_vehicle_occupants"><i class="sw"></i></label>
-              <label class="row"><span>Vehicle owner + speed<small>Owner nickname, engine state, km/h</small></span><input type="checkbox" data-key="car_owner"><i class="sw"></i></label>
+              <label class="row"><span>Vehicle owner<small>Owner nickname and police tag</small></span><input type="checkbox" data-key="car_owner"><i class="sw"></i></label>
+              <label class="row"><span>Vehicle speed<small>km/h in the title</small></span><input type="checkbox" data-key="show_vehicle_speed"><i class="sw"></i></label>
               <label class="row"><span>Hide my vehicle<small>Skip the car you are sitting in</small></span><input type="checkbox" data-key="hide_local_vehicle" checked><i class="sw"></i></label>
               <label class="row"><span>Free camera<small>W/A/S/D + Space/Ctrl, Shift boost</small></span><input type="checkbox" data-key="freecam_on"><i class="sw"></i></label>
               <label class="srow"><span class="top"><span>Free cam speed</span><output></output></span><input type="range" min="5" max="400" step="5" value="40" data-key="freecam_speed" data-unit=""></label>
+              <h3 class="grp">Card content</h3>
               <label class="row"><span>Body silhouettes<small>Top-down shape per model: sedan, pickup, truck, bike, helicopter, boat</small></span><input type="checkbox" data-key="vehicle_icons"><i class="sw"></i></label>
               <div class="row">
                 <span>Vehicle shape<small>Outline follows the real body</small></span>
@@ -850,10 +864,7 @@ footer .keys{gap:8px}
           <article class="card">
             <h2>Ranges</h2>
             <div class="rows">
-              <label class="srow"><span class="top"><span>ESP range</span><output></output></span><input type="range" min="0" max="2000" step="10" value="300" data-key="max_distance" data-scale="100" data-unit=" m"></label>
-              <label class="srow"><span class="top"><span>Skeleton range</span><output></output></span><input type="range" min="0" max="2000" step="10" value="150" data-key="skel_distance" data-scale="100" data-unit=" m"></label>
-              <label class="srow"><span class="top"><span>Name range</span><output></output></span><input type="range" min="0" max="2000" step="10" value="60" data-key="name_distance" data-scale="100" data-unit=" m"></label>
-              <label class="srow"><span class="top"><span>Weapon range</span><output></output></span><input type="range" min="0" max="2000" step="10" value="40" data-key="detail_distance" data-scale="100" data-unit=" m"></label>
+              <label class="srow"><span class="top"><span>ESP range<small>One range for players, skeletons, names, weapons and cars</small></span><output></output></span><input type="range" min="0" max="2000" step="10" value="350" data-key="max_distance" data-scale="100" data-unit=" m"></label>
               <label class="srow"><span class="top"><span>Line width</span><output></output></span><input type="range" min="1" max="4" step="1" value="1" data-key="line_w" data-unit=" px"></label>
               <label class="row"><span>8-way text outline<small>Full halo ring; off uses 2 diagonal passes</small></span><input type="checkbox" data-key="text_outline8" checked><i class="sw"></i></label>
               <label class="row"><span>No camera shake<small>Damps recoil jitter while firing</small></span><input type="checkbox" data-key="no_shake"><i class="sw"></i></label>
@@ -979,6 +990,10 @@ footer .keys{gap:8px}
                 <span>Loot label<small>Icon, name, or both</small></span>
                 <button type="button" class="cycle" data-key="loot_label" data-values="0,1,2" data-labels="Name only|Icon only|Icon + name">Icon + name</button>
               </div>
+              <label class="row"><span>Loot distance<small>Show metres on item labels</small></span><input type="checkbox" data-key="loot_distance" checked><i class="sw"></i></label>
+              <label class="srow"><span class="top"><span>Item icon size</span><output></output></span><input type="range" min="8" max="96" step="2" value="24" data-key="world_icon_size" data-unit=" px"></label>
+              <label class="srow"><span class="top"><span>Item icon opacity</span><output></output></span><input type="range" min="0" max="100" step="5" value="100" data-key="world_icon_opacity" data-unit=" %"></label>
+              <label class="srow"><span class="top"><span>Item text size</span><output></output></span><input type="range" min="8" max="20" step="1" value="12" data-key="world_label_size" data-unit=" px"></label>
               <label class="row"><span>Containers</span><input type="checkbox" data-key="show_containers"><i class="sw"></i></label>
               <label class="row"><span>Hide empty containers<small>Uses the container empty flag</small></span><input type="checkbox" data-key="hide_empty_containers"><i class="sw"></i></label>
               <label class="row"><span>Doors</span><input type="checkbox" data-key="show_doors"><i class="sw"></i></label>
@@ -1189,6 +1204,8 @@ footer .keys{gap:8px}
               <div class="swatch"><span class="meta"><span>Loot</span><span class="hex">#8B5CF6</span></span><input type="color" value="#8b5cf6" data-color="11"></div>
               <div class="swatch"><span class="meta"><span>Containers &amp; doors</span><span class="hex">#DCDCDC</span></span><input type="color" value="#dcdcdc" data-color="12"></div>
               <div class="swatch"><span class="meta"><span>Skeleton</span><span class="hex">#78FF8C</span></span><input type="color" value="#78ff8c" data-color="13"></div>
+              <div class="swatch"><span class="meta"><span>World accent &amp; rule</span><span class="hex">#00E676</span></span><input type="color" value="#00e676" data-color="21"></div>
+              <div class="swatch"><span class="meta"><span>Card ink</span><span class="hex">#0B0F14</span></span><input type="color" value="#0b0f14" data-color="22"></div>
             </div>
           </article>
           <article class="card">
@@ -1272,17 +1289,14 @@ footer .keys{gap:8px}
                 <button type="button" class="nx-dot-btn" data-accent="#A855F7" style="--sw:#A855F7" aria-label="Plasma Violet" aria-pressed="false" data-tip="Plasma Violet"></button>
               </div>
             </div>
-            <label class="row"><span>Background animation<small>Slow ambient green drift behind the panels</small></span><input type="checkbox" id="prefBg" checked><i class="sw"></i></label>
-            <label class="row"><span>Panel opacity<small>Density of cards and the main glass surface</small></span><select class="cycle" id="prefOpacity" aria-label="Panel opacity"><option value="100">100%</option><option value="90">90%</option><option value="80">80%</option><option value="70">70%</option><option value="60">60%</option></select></label>
-            <label class="row"><span>Streamproof<small>Hide the overlay from screenshots and capture</small></span><input type="checkbox" data-key="streamproof" checked><i class="sw"></i></label>
-            <label class="row"><span>UI scale<small>Scale the whole menu without changing the window</small></span><select class="cycle" id="prefScale" aria-label="UI scale"><option value="85">85%</option><option value="90">90%</option><option value="95">95%</option><option value="100">100%</option></select></label>
-            <label class="row"><span>Reduced motion<small>Disable panel and background animation</small></span><input type="checkbox" id="prefMotion"><i class="sw"></i></label>
+            <label class="row"><span>Streamproof<small>Hide the menu and ESP from screenshots and capture</small></span><input type="checkbox" data-key="streamproof" checked><i class="sw"></i></label>
+            <label class="row"><span>Reset defaults<small>Restore the recommended ESP and card settings</small></span><button class="btn" id="prefDefaults" type="button">Reset defaults</button></label>
           </div>
           <div class="nx-pref-actions">
             <button class="btn" id="prefUndo" type="button" disabled>Undo</button>
-            <button class="btn" id="prefReset" type="button">Reset</button>
-            <button class="btn" id="prefExport" type="button">Export code</button>
-            <button class="btn" id="prefImport" type="button">Import code</button>
+            <button class="btn" id="prefReset" type="button">Reset theme</button>
+            <button class="btn" id="prefCopyConfig" type="button">Copy config</button>
+            <button class="btn" id="prefPasteConfig" type="button">Paste config</button>
           </div>
         </article>
         <article class="card"><h2>Live HUD Preview</h2>
@@ -1441,25 +1455,22 @@ function syncHudPreview() {
   const fsz = Math.max(9, Math.min(14, Number(st.esp_font || 11)));
   if (nameEl) { nameEl.style.fontSize = fsz + "px"; nameEl.hidden = st.show_name === 0; }
   if (metaEl) { metaEl.style.fontSize = Math.max(8.5, fsz - 1.5) + "px"; metaEl.hidden = st.show_distance === 0 && st.show_weapon === 0; }
+  syncWorldPreview(st);
 }
 function applyAP() {
   const root = document.documentElement;
   const pal = AP_ACCENTS[ap.accent] || AP_ACCENTS["#00B501"];
   root.dataset.bg = ap.bg ? "on" : "off";
   root.dataset.motion = ap.motion ? "reduced" : "full";
-  root.style.setProperty("--panel-alpha", (0.69 * ap.opacity / 100).toFixed(3));
-  root.style.setProperty("--glass-alpha", (0.94 * ap.opacity / 100).toFixed(3));
-  root.style.setProperty("--ui-scale", String(ap.scale / 100));
+  root.style.setProperty("--panel-alpha", "0.69");
+  root.style.setProperty("--glass-alpha", "0.94");
+  root.style.setProperty("--ui-scale", "1");
   root.style.setProperty("--accent-fill", pal.fill);
   root.style.setProperty("--accent-fill-hover", pal.hover);
   root.style.setProperty("--accent-text", pal.text);
   root.style.setProperty("--accent-wash", pal.wash);
   root.style.setProperty("--focus", pal.focus);
-  window.__nxUiScale = ap.scale / 100;
-  $("prefBg").checked = ap.bg;
-  $("prefOpacity").value = String(ap.opacity);
-  $("prefScale").value = String(ap.scale);
-  $("prefMotion").checked = ap.motion;
+  window.__nxUiScale = 1;
   for (const b of all("#prefAccents [data-accent]")) {
     b.setAttribute("aria-pressed", String(b.dataset.accent === ap.accent));
   }
@@ -1963,10 +1974,35 @@ if ($("load")) $("load").addEventListener("click", () => send("act:load"));
 for (const b of all("#prefAccents [data-accent]")) {
   b.addEventListener("click", () => updateAP({ accent: b.dataset.accent }));
 }
-if ($("prefBg")) $("prefBg").addEventListener("change", e => updateAP({ bg: e.target.checked }));
-if ($("prefMotion")) $("prefMotion").addEventListener("change", e => updateAP({ motion: e.target.checked }));
-if ($("prefOpacity")) $("prefOpacity").addEventListener("change", e => updateAP({ opacity: Number(e.target.value) }));
-if ($("prefScale")) $("prefScale").addEventListener("change", e => updateAP({ scale: Number(e.target.value) }));
+if ($("prefDefaults")) $("prefDefaults").addEventListener("click", () => {
+  send("reset:1");
+  toast("Defaults restored", "ok");
+});
+if ($("prefCopyConfig")) $("prefCopyConfig").addEventListener("click", async () => {
+  const out = {};
+  for (const [key, value] of Object.entries(lastState || {})) {
+    if (typeof value === "number") out[key] = value;
+  }
+  try { await navigator.clipboard.writeText(JSON.stringify(out)); toast("Config copied", "ok"); }
+  catch (_) { prompt("Copy config", JSON.stringify(out)); }
+});
+if ($("prefPasteConfig")) $("prefPasteConfig").addEventListener("click", async () => {
+  let text = "";
+  try { text = await navigator.clipboard.readText(); } catch (_) {}
+  if (!text) text = prompt("Paste config") || "";
+  try {
+    const cfg = JSON.parse(text);
+    let n = 0;
+    for (const [key, value] of Object.entries(cfg)) {
+      if (typeof value !== "number") continue;
+      const input = all("[data-key]").find(el => el.dataset.key === key);
+      if (input) commitKey(key, value, lastState && lastState[key]);
+      else send("set:" + key + ":" + value + ":0");
+      ++n;
+    }
+    toast("Applied " + n + " settings", "ok");
+  } catch (_) { toast("Invalid config code", "err"); }
+});
 if ($("prefUndo")) $("prefUndo").addEventListener("click", () => {
   if (!apUndoStack.length) return;
   ap = normalizeAP(apUndoStack.pop());
@@ -2010,8 +2046,6 @@ function openPrefModal(mode) {
   $("prefCode").focus();
   if (exportMode) $("prefCode").select();
 }
-if ($("prefExport")) $("prefExport").addEventListener("click", () => openPrefModal("export"));
-if ($("prefImport")) $("prefImport").addEventListener("click", () => openPrefModal("import"));
 if ($("prefClose")) $("prefClose").addEventListener("click", () => { prefModal.hidden = true; });
 if ($("prefDownload")) $("prefDownload").addEventListener("click", () => {
   try {

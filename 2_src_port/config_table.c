@@ -32,6 +32,13 @@ static void cfg_keys_init(void) {
     }
     g_cfg_keys_ready = 1;
 }
+void br_config_reset_defaults(BR_Config* b) {
+    if (!b) return;
+#define BR_RESET(field, initial, minimum, maximum) b->field = (initial);
+    BR_SETTINGS(BR_RESET)
+#undef BR_RESET
+}
+
 int br_config_set(BR_Config* b, const char* key, int value) {
     cfg_keys_init();
     for (size_t i = 0; i < sizeof(g_cfg_ints) / sizeof(g_cfg_ints[0]); ++i) {
@@ -53,16 +60,29 @@ int br_config_set(BR_Config* b, const char* key, int value) {
                 offsetof(BR_Config, show_atms), offsetof(BR_Config, show_bodybags),
                 offsetof(BR_Config, show_storage), offsetof(BR_Config, show_defences),
                 offsetof(BR_Config, show_garages), offsetof(BR_Config, show_growtables),
-                offsetof(BR_Config, show_crypto), offsetof(BR_Config, show_vehicle_markers),
-                offsetof(BR_Config, vehicle_chams), offsetof(BR_Config, show_containers),
-                offsetof(BR_Config, show_doors), offsetof(BR_Config, show_dropped_loot),
-                offsetof(BR_Config, show_vehicle_loot), offsetof(BR_Config, vehicle_label),
+                offsetof(BR_Config, show_crypto),                 offsetof(BR_Config, show_vehicle_markers), offsetof(BR_Config, vehicle_chams),
+                offsetof(BR_Config, show_vehicle_speed),
+                offsetof(BR_Config, show_containers), offsetof(BR_Config, show_doors),
+                offsetof(BR_Config, show_dropped_loot), offsetof(BR_Config, show_vehicle_loot),
+                offsetof(BR_Config, vehicle_label), offsetof(BR_Config, vehicle_name),
+                offsetof(BR_Config, vehicle_distance), offsetof(BR_Config, vehicle_name_mode),
+                offsetof(BR_Config, vehicle_icon_size), offsetof(BR_Config, vehicle_icon_opacity),
+                offsetof(BR_Config, vehicle_icon_falloff), offsetof(BR_Config, vehicle_range),
+                offsetof(BR_Config, vehicle_name_size), offsetof(BR_Config, vehicle_name_weight),
+                offsetof(BR_Config, vehicle_distance_size), offsetof(BR_Config, vehicle_distance_weight),
+                offsetof(BR_Config, vehicle_card), offsetof(BR_Config, vehicle_card_alpha),
+                offsetof(BR_Config, vehicle_card_radius), offsetof(BR_Config, vehicle_card_pad),
+                offsetof(BR_Config, vehicle_gap), offsetof(BR_Config, vehicle_accent_bar),
+                offsetof(BR_Config, vehicle_accent_thickness), offsetof(BR_Config, vehicle_accent_alpha),
                 offsetof(BR_Config, world_range)
             };
             static const size_t loot_children[] = {
                 offsetof(BR_Config, show_loot), offsetof(BR_Config, show_loot_nodes),
                 offsetof(BR_Config, loot_label), offsetof(BR_Config, loot_min_value),
-                offsetof(BR_Config, show_loot_value)
+                offsetof(BR_Config, show_loot_value), offsetof(BR_Config, loot_distance),
+                offsetof(BR_Config, world_icon_size), offsetof(BR_Config, world_icon_opacity),
+                offsetof(BR_Config, world_label_size), offsetof(BR_Config, world_label_weight),
+                offsetof(BR_Config, weapon_icon_size), offsetof(BR_Config, weapon_icon_opacity)
             };
             static const size_t look_children[] = {
                 offsetof(BR_Config, show_skeleton), offsetof(BR_Config, cham_on),
