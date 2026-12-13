@@ -305,6 +305,11 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
             if (p->inveh) {
                 float knee_fwd = sw * 0.42f;
                 float wheel_y = neck_y + bh * 0.22f;
+                RGBA body = (RGBA)((col & 0x00FFFFFFu) | 0x56000000u);
+                r_fill_ellipse(cx, (neck_y + hip_y) * 0.5f, sw * 0.34f,
+                               (hip_y - neck_y) * 0.58f, body);
+                r_fill_ellipse(cx, head_y, 5.0f, 5.0f, body);
+                gpu_pen(body, pen + 2.0f);
                 r_line(cx, neck_y, cx, hip_y);
                 r_line(cx, neck_y, cx - shoulder, neck_y + bh * 0.08f);
                 r_line(cx, neck_y, cx + shoulder, neck_y + bh * 0.08f);

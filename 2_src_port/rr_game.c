@@ -4760,6 +4760,27 @@ static void cache_mesh_views(ENT_CACHE* stage, int count) {
     if (previous_count>RR_MAX_PLAYERS) previous_count=RR_MAX_PLAYERS;
     if (previous_count>0) memcpy(previous,g_cache,(size_t)previous_count*sizeof(previous[0]));
     if (g_cs_ready) LeaveCriticalSection(&g_cache_cs);
+    /* A seated character loses its BattleCharacterEntityView binding on this
+     * build (mesh_h=0), but the last native hierarchy is still readable. Carry
+     * the previous rig forward by id so seated chams/skeleton use the real
+     * body instead of the fallback pose. */
+    for (int j = 0; j < count; ++j) {
+        if (!stage[j].inveh || PL(stage[j].mesh_h)) continue;
+        for (int q = 0; q < previous_count; ++q) {
+            if (previous[q].id != stage[j].id || !PL(previous[q].mesh_h) || !previous[q].cham_ready) continue;
+            stage[j].mesh_h = previous[q].mesh_h;
+            stage[j].mesh_root = previous[q].mesh_root;
+            memcpy(stage[j].mesh_idx, previous[q].mesh_idx, sizeof(stage[j].mesh_idx));
+            memcpy(stage[j].mesh_native, previous[q].mesh_native, sizeof(stage[j].mesh_native));
+            memcpy(stage[j].cham_idx, previous[q].cham_idx, sizeof(stage[j].cham_idx));
+            memcpy(stage[j].cham_native, previous[q].cham_native, sizeof(stage[j].cham_native));
+            stage[j].mesh_first = previous[q].mesh_first;
+            stage[j].mesh_span = previous[q].mesh_span;
+            stage[j].cham_ready = previous[q].cham_ready;
+            stage[j].mesh_view_at = previous[q].mesh_view_at;
+            break;
+        }
+    }
     uint64_t updater = g_views_updater, battle = g_battle;
     if (!views_updater_valid(updater, battle) || rr_u64(battle + RR_OFF_BATTLE_WORLD) != g_world) {
         uint64_t views[64];
