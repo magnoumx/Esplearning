@@ -286,8 +286,10 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
          * SkeletonModel empty on this build), draw an estimated head/spine/limb
          * skeleton inside the projected box. It is deliberately a light
          * estimate, not a fake joint palette; it keeps the layer useful while
-         * the native updater is unresolved. */
-        else {
+         * the native updater is unresolved. Standing players wait for the
+         * native chain instead of showing the rough estimate, which read as a
+         * broken skeleton for the first pose reads; seated players keep it. */
+        else if (p->inveh) {
             float sx = bx, sw = bw;
             if (p->inveh) {
                 sw = bh * 0.34f;
