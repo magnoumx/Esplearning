@@ -633,19 +633,12 @@ static HRESULT STDMETHODCALLTYPE msg_cb(ICoreWebView2* sender,
     }
     else if (cmd == "act") {
         if (body == "save") {
-            /* Persist config asynchronously so MOVEFILE_WRITE_THROUGH never stalls UI frames. */
-            static volatile LONG saving;
-            if (InterlockedCompareExchange(&saving, 1, 0) == 0) {
-                HANDLE h = CreateThread(NULL, 0, [](LPVOID) -> DWORD {
-                    int ok = br_config_save();
-                    const char* msg = ok ? "toast:ok|Saved" : "toast:err|Could not save CoreRR.cfg";
-                    br_menu_post(msg);
-                    InterlockedExchange(&saving, 0);
-                    return 0;
-                }, NULL, 0, NULL);
-                if (h) CloseHandle(h);
-                else InterlockedExchange(&saving, 0);
-            }
+            /* Save synchronously. The old worker could run before the queued
+             * set: messages were applied, which made Save look intermittent.
+             * The atomic write is small; one UI frame of latency is cheaper
+             * than silently losing the last slider change. */
+            int ok = br_config_save();
+            br_menu_post(ok ? "toast:ok|Saved" : "toast:err|Could not save CoreRR.cfg");
         } else if (body == "reinstall") {
             wv_send("toast:info|Reinstall requested");
         } else if (body == "load") {

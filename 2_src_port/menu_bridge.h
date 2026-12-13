@@ -65,7 +65,10 @@ extern "C" {
     X(aa_target_police, 0, 0, 1) \
     X(aa_multipoint, 0, 0, 1) \
     X(aa_multipoint_scale, 100, 20, 300) \
-    X(aa_humanize, 0, 0, 100) \
+    X(aa_humanize, 60, 0, 100) \
+    X(aa_reaction_ms, 150, 40, 400) \
+    X(aa_skill, 60, 0, 100) \
+    X(aa_packet_hz, 500, 100, 1000) \
     X(aa_bone, 0, 0, 9) \
     X(aa_los_on, 0, 0, 1) \
     X(aa_closest_first, 0, 0, 1) \

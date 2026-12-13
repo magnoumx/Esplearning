@@ -91,7 +91,9 @@ int br_config_set(BR_Config* b, const char* key, int value) {
             static const size_t aim_children[] = {
                 offsetof(BR_Config, aa_on), offsetof(BR_Config, aa_mode),
                 offsetof(BR_Config, aa_smooth), offsetof(BR_Config, aa_deadzone),
-                offsetof(BR_Config, aa_fov_px), offsetof(BR_Config, aa_bone)
+                offsetof(BR_Config, aa_fov_px), offsetof(BR_Config, aa_bone),
+                offsetof(BR_Config, aa_humanize), offsetof(BR_Config, aa_reaction_ms),
+                offsetof(BR_Config, aa_skill), offsetof(BR_Config, aa_packet_hz)
             };
             static const size_t player_children[] = {
                 offsetof(BR_Config, show_box), offsetof(BR_Config, show_box_fill),
