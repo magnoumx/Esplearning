@@ -235,8 +235,15 @@ void draw_vehicle_marker(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int v
     void* image = NULL;
     float iw = 0.0f, ih = 0.0f;
     if (show_icon) {
-        image = icon_pack_image(p->name, k, &iw, &ih);
-        if (!image) icon_pack_image("ui_Car", k, &iw, &ih);
+        /* A police livery may not be named "police" in the model table, but
+         * the card label already resolved it. Prefer the dedicated police car
+         * sprite before falling back to the generic sedan drawing. */
+        int police = (k == ICON_POLICE) ||
+                     !strcmp(vehicle_short_label(p->is_vehicle, p->name), "POL");
+        if (police)
+            image = icon_pack_image("police_romanov_r22", ICON_POLICE, &iw, &ih);
+        if (!image) image = icon_pack_image(p->name, k, &iw, &ih);
+        if (!image) image = icon_pack_image("ui_Car", k, &iw, &ih);
     }
 
     char title[RR_NAME_MAX + 32] = "";

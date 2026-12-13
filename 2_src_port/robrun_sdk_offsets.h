@@ -53,8 +53,9 @@
 #define RR_OFF_SLOT_DATA                 0x10u  /* Models.Models.BattleCharacterSlots.BattleCharacterSlotModel._data */
 #define RR_OFF_SLOT_DESC                 0x18u  /* Models.Models.BattleCharacterSlots.BattleCharacterSlotModel.Description */
 #define RR_OFF_SLOT_ENTITY_ID            0x20u  /* Models.Data.BattleCharacterSlotData.EntityId */
-#define RR_OFF_SLOT_NICKNAME             0x0u  /* Models.Data.BattleCharacterSlotData.Nickname */
-#define RR_OFF_SLOT_USER_ID              0x38u  /* Models.Data.BattleCharacterSlotData.EOSProductUserId */
+#define RR_OFF_SLOT_NICKNAME             0x30u  /* Models.Data.BattleCharacterSlotData.Nickname */
+#define RR_OFF_SLOT_CLAN_TAG             0x38u  /* Models.Data.BattleCharacterSlotData.ClanTag */
+#define RR_OFF_SLOT_USER_ID              0x40u  /* Models.Data.BattleCharacterSlotData.EOSProductUserId */
 #define RR_OFF_SEATS_DATA                0x10u  /* Models.Models.VehicleSeats.VehicleSeatsModel._data */
 #define RR_OFF_SEAT_OCCUPIED             0x20u  /* Models.Data.Vehicle.VehicleSeatData.Occupied */
 #define RR_OFF_SEAT_ENTITY_ID            0x28u  /* Models.Data.Vehicle.VehicleSeatData.EntityId */

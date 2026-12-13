@@ -2133,10 +2133,10 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all", SCENE_CROWD, "896d486b46d2379d", 12458 },
+        { "all", SCENE_CROWD, "9273da671ba54e1a", 11972 },
         { "b0xes", SCENE_CROWD, "bc98873fa71bc0a1",  8908 },
         { "skeleton", SCENE_CROWD, "f8dbd59cb8fe4d23", 4156 },
-        { "labels", SCENE_CROWD, "97e105af9a88ad87", 6228 },
+        { "labels", SCENE_CROWD, "5f992e9be71776bc", 5742 },
         { "head", SCENE_CROWD, "f8ca0b6d6a6b668f", 4156 },
         { "oof", SCENE_CROWD, "e3a0eefaf7f486cb", 4340 },
         { "r4dar", SCENE_CROWD, "d0b12d838dc33e7b", 4770 },
@@ -2477,9 +2477,10 @@ static int run_probe(void) {
     int n = game_snapshot(players, RR_MAX_PLAYERS, &cam);
     out("[probe] pl4yers=%d cam=%s\n", n, cam.valid ? "valid" : "missing");
     for (int i = 0; i < n && i < 16; i++) {
-        out("  #%-3d id=%-5d pos=(%.2f, %.2f, %.2f) dist=%.1f dead=%d\n",
+        out("  #%-3d id=%-5d pos=(%.2f, %.2f, %.2f) dist=%.1f dead=%d hp=%d/%d armor=%d wep='%s' name='%s' role='%s'\n",
                i, players[i].id, players[i].pos.x, players[i].pos.y, players[i].pos.z,
-               players[i].dist, players[i].dead);
+               players[i].dist, players[i].dead, players[i].health, players[i].max_health,
+               players[i].armor, players[i].weapon, players[i].name, players[i].role);
     }
     if (n > 0) {
         uint64_t obj = players[0].addr;

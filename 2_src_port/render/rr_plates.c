@@ -122,27 +122,27 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
      */
     if (b->show_weapon && b->weapon_label >= 1 &&
         (b->max_distance <= 0 || p->dist <= (float)b->max_distance / 100.0f)) {
-        if (b->weapon_icons && p->weapon[0]) {
+        if (b->weapon_icons) {
             /* A sprite reads faster than a weapon name. Keep it above the
-             * head, but at a size that survives the distance fade; the old
-             * half-size cell was easy to miss on a busy street. */
+             * head, but at a size that survives the distance fade. An empty
+             * weapon slot is fists, not the generic rifle glyph. */
             float wsize = (float)b->weapon_icon_size * 0.75f;
             if (wsize < 8.0f) wsize = 8.0f;
             float wx = fx, wy = label_place(fx, by - wsize * 2.0f - 4.0f,
                                             wsize * 2.0f + 8.0f, wsize * 2.0f + 6.0f, &wx);
             ICON_KIND wk = icon_weapon(p->weapon);
             RGBA wcol = style_contrast(style_slot(7));
-            if (!icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + wsize, wsize, wcol))
-                icon_draw(wk == ICON_GENERIC ? ICON_WEAPON : wk, wx, wy + wsize, wsize, wcol, 1.15f);
-        } else {
-            char wbuf[24] = "";
             if (p->weapon[0]) {
-                size_t at = 0;
-                for (const char* w = p->weapon; *w && *w != '_' && at + 1 < sizeof wbuf; ++w)
-                    wbuf[at++] = (char)toupper((unsigned char)*w);
-            } else {
-                snprintf(wbuf, sizeof wbuf, "FISTS");
+                if (!icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + wsize, wsize, wcol))
+                    icon_draw(wk == ICON_GENERIC ? ICON_WEAPON : wk, wx, wy + wsize, wsize, wcol, 1.15f);
+            } else if (!icon_pack_draw("ui_MeleeAttack", ICON_MELEE, wx, wy + wsize, wsize, wcol)) {
+                icon_draw(ICON_MELEE, wx, wy + wsize, wsize, wcol, 1.15f);
             }
+        } else if (p->weapon[0]) {
+            char wbuf[24] = "";
+            size_t at = 0;
+            for (const char* w = p->weapon; *w && *w != '_' && at + 1 < sizeof wbuf; ++w)
+                wbuf[at++] = (char)toupper((unsigned char)*w);
             gpu_font(11.0f);
             float ww = r_text_width(wbuf);
             float wx = fx;
@@ -184,10 +184,12 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
         r_text(cx2, cy2, "CRCH", style_slot(7), RT_CENTER | RT_OUTLINE);
     }
     if (b->show_armor && p->armor > 0) {
-        gpu_font(9.0f);
-        float aw = r_text_width("ARMOR");
-        float ax = fx, ay = label_place(fx, by - 27.0f, aw, 10.0f, &ax);
-        r_text(ax, ay, "ARMOR", style_slot(9), RT_CENTER | RT_OUTLINE);
+        /* Armour is a status glyph now, not a second word competing with the
+         * name and weapon. One shield above the head reads at a glance. */
+        float asz = 12.0f;
+        float ax = fx, ay = label_place(fx, by - 27.0f, asz, asz, &ax);
+        if (!icon_pack_draw("ui_Armor_Unbroken", ICON_ARMOR, ax, ay, asz, style_slot(9)))
+            icon_draw(ICON_ARMOR, ax, ay, asz, style_slot(9), 1.1f);
     }
     if (p->dead) {
         gpu_font(10.0f);

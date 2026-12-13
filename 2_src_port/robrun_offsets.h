@@ -61,6 +61,7 @@
 #define RR_OFF_DATA_PUBLIC          0x30u   /* BattleCharacterData.PublicData */
 #define RR_OFF_COMMON_ROLE          0x20u   /* BattleCharacterCommonData.Role */
 #define RR_OFF_PRIVATE_HEALTH       0x38u   /* BattleCharacterPrivateData.Health */
+#define RR_OFF_PRIVATE_HEALTH_MODEL 0x1B0u  /* BattleCharacterPrivateModel.Health (HealthModel) */
 #define RR_OFF_PUBLIC_ARMOR         0x38u   /* BattleCharacterPublicData.HasArmor */
 #define RR_OFF_CHAR_WEAPON          0x150u   /* BattleCharacterModel.Weapon */
 #define RR_OFF_CHAR_CROUCH          0x160u   /* BattleCharacterModel.CrouchModel */

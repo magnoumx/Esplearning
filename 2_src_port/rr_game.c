@@ -188,6 +188,7 @@ static char     g_status[256] = "idle";
 typedef struct { float p[4], q[4], s[4]; } MESH_TRS;
 typedef struct {
     uint64_t obj, tr, skel;
+    uint64_t priv;                  /* BattleCharacterModel.PrivateModel */
     RR_V3 hidden_pos;
     RR_V3 hidden_anchor;
     int hidden_in_object;
@@ -2231,6 +2232,7 @@ static void fill_entry_impl(ENT_CACHE* c, uint64_t p, unsigned gen) {
 
     uint8_t head[0x60];
     if (!rr_read(p, head, sizeof(head))) { c->obj = 0; InterlockedIncrement(&g_rej_read); return; }
+    c->priv = rr_u64(p + RR_OFF_CHAR_PRIVATE);
     /* Recheck the class pointer before using a cached object. Freed objects
      * can retain readable bytes until the allocator reuses their storage.
      */
@@ -2355,6 +2357,19 @@ static void fill_entry_impl(ENT_CACHE* c, uint64_t p, unsigned gen) {
         uint64_t hprim = PL(pdata) ? rr_u64(pdata + RR_OFF_PRIVATE_HEALTH) : 0;
         int hv = -1;
         if (prim_int_value(hprim, &hv) && hv >= 0 && hv <= 100000) c->health = hv;
+        /* BattleCharacterPrivateModel.Health 0x1B0 -> HealthModel; this is
+         * the source the current client updates for remote characters, while
+         * the Data.PrivateData copy is often null. */
+        if (c->health < 0) {
+            uint64_t privm = c->priv;
+            uint64_t hm = PL(privm) ? rr_u64(privm + RR_OFF_PRIVATE_HEALTH_MODEL) : 0;
+            if (PL(hm)) {
+                uint64_t hpv = rr_u64(hm + RR_OFF_HEALTH_VALUE);
+                if (prim_int_value(hpv, &hv) && hv >= 0 && hv <= 100000) c->health = hv;
+                int mx = rr_i32(hm + RR_OFF_HEALTH_MAX);
+                if (mx > 0 && mx < 100000) c->max_health = mx;
+            }
+        }
         if (c->max_health <= 0) {
             uint64_t cfg = rr_u64(p + RR_OFF_CHAR_CONFIG);
             int mx = PL(cfg) ? rr_i32(cfg + RR_OFF_CONFIG_MAXHEALTH) : 0;
@@ -4474,15 +4489,17 @@ static void cache_roster_identity(ENT_CACHE* stage, int count) {
         if (j == count) continue;
         uint64_t data = rr_u64(slot + 0x10);
         uint64_t idref = PL(data) ? rr_u64(data + 0x20) : 0;
-        int32_t id = -1;
-        if (!PL(idref) || !rr_read(idref + 0x18, &id, sizeof(id)) || id != key) continue;
-        /* BattleCharacterSlotModel.Nickname is a direct string at +0x20;
-         * BattleCharacterSlotData.ClanTag is IPrimitiveData<string> at +0x30. */
-        uint64_t nick = rr_u64(slot + 0x20);
-        if (PL(nick)) u_string(nick, stage[j].name, sizeof(stage[j].name));
-        uint64_t ref = PL(data) ? rr_u64(data + 0x30) : 0;
-        uint64_t str = PL(ref) ? rr_u64(ref + RR_OFF_PRIM_VALUE) : 0;
-        if (PL(str)) u_string(str, stage[j].clan_tag, sizeof(stage[j].clan_tag));
+        int id = -1;
+        /* IPrimitiveData<int> stores the payload at +0x10 on this build, not
+         * only +0x18. The old direct read skipped every slot, so every remote
+         * row stayed nameless and looked like an id-only ghost. */
+        if (!prim_int_value(idref, &id) || id != key) continue;
+        /* Nickname and ClanTag are IPrimitiveData<string> on SlotData, not
+         * direct strings on the SlotModel. */
+        uint64_t nref = PL(data) ? rr_u64(data + RR_OFF_SLOT_NICKNAME) : 0;
+        prim_string_value(nref, stage[j].name, sizeof(stage[j].name));
+        uint64_t cref = PL(data) ? rr_u64(data + RR_OFF_SLOT_CLAN_TAG) : 0;
+        prim_string_value(cref, stage[j].clan_tag, sizeof(stage[j].clan_tag));
     }
 }
 
@@ -9112,26 +9129,14 @@ static int update_hide_guesses(RR_PLAYER* out, int count, int max, uint64_t worl
             if (slot->near_object) slot->last_near = now;
         }
     }
+    /* Retire old slot histories, but never publish a player row from one.
+     * A parked voice slot produced a floating "player who does not exist"
+     * card at the hide object, which is worse than losing a hidden marker the
+     * current roster no longer contains. */
     for (int j = 0; j < RR_MAX_PLAYERS; ++j) {
         HIDE_GUESS* g = &g_hide_guesses[j];
-        if (!g->used || g->seen) continue;
-        DWORD age = now - g->last_seen;
-        if (age > 12000) { memset(g, 0, sizeof(*g)); continue; }
-        /* A synthetic marker is only useful while the slot is still close to
-         * the hide object. The old 700 ms window left ghosts standing for a
-         * second after the body had streamed away, and the 60 s history slot
-         * kept the same identity available for a later unrelated spawn. */
-        if (age > 250 || !g->near_object || now - g->last_near > 800 || count >= max) continue;
-        int still_present=0;
-        for(int o=0;o<nobjects;++o)if(objects[o].id==g->object_id){still_present=1;break;}
-        if(!still_present)continue;
-        RR_PLAYER* p = &out[count++]; memset(p, 0, sizeof(*p));
-        p->health = -1;
-        p->valid = 1; p->id = g->id; p->relationships = g->relationships;
-        p->hidden_in_object = 2; p->pos=g->object_pos;p->head=g->object_anchor;
-        snprintf(p->name, sizeof(p->name), "%s", g->name);
-        snprintf(p->role, sizeof(p->role), "%s", g->role);
-        snprintf(p->weapon, sizeof(p->weapon), "%s", g->weapon);
+        if (g->used && !g->seen && now - g->last_seen > 12000)
+            memset(g, 0, sizeof(*g));
     }
     return count;
 }
@@ -9176,19 +9181,14 @@ static int apply_hide_signals(RR_PLAYER* out,int count,int max,uint64_t world,
             continue;
         }
         if(!p) {
-            /* A voice slot with no current snapshot row and no recent history
-             * is a parked object, not a player. Publishing it created the
-             * "player who does not exist" markers, so require a live history
-             * row from the last five seconds. */
-            if(!history || !history->last_seen || now - history->last_seen > 5000) continue;
-            if(count>=max)continue;
-            p=&out[count++];memset(p,0,sizeof(*p));p->id=slot->id;p->health=-1;p->armor=-1;p->crouch=-1;
+            /* No current roster row means no body. Keep the history warm for
+             * a confirmed occupant, but never synthesize a card: these were
+             * the id-only "players who do not exist" markers. */
             if(history) {
-                p->relationships=history->relationships;
-                snprintf(p->role,sizeof(p->role),"%s",history->role);
-                snprintf(p->weapon,sizeof(p->weapon),"%s",history->weapon);
+                history->voice_candidate=1;
+                history->identity=slot->identity;
             }
-            snprintf(p->name,sizeof(p->name),"%s",slot->name);
+            continue;
         }
         p->valid=1;p->hidden_in_object=confirmed?1:2;p->pos=object->pos;p->head=object->anchor;
         p->cham_valid=0;p->nbones=0;p->mesh_bones=0;p->full_rig=0;
@@ -9456,6 +9456,16 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
                     p->health = (int)(fv + 0.5f);
                 }
             }
+            if (p->health < 0) {
+                uint64_t privm = rr_u64(source + RR_OFF_CHAR_PRIVATE);
+                uint64_t hm = PL(privm) ? rr_u64(privm + RR_OFF_PRIVATE_HEALTH_MODEL) : 0;
+                if (PL(hm)) {
+                    uint64_t hpv = rr_u64(hm + RR_OFF_HEALTH_VALUE);
+                    if (prim_int_value(hpv, &hv) && hv >= 0 && hv <= 100000) p->health = hv;
+                    int mx = rr_i32(hm + RR_OFF_HEALTH_MAX);
+                    if (mx > 0 && mx <= 100000 && p->max_health <= 0) p->max_health = mx;
+                }
+            }
             if (p->max_health <= 0) {
                 uint64_t cfg_model = rr_u64(source + RR_OFF_CHAR_CONFIG);
                 int mx = PL(cfg_model) ? rr_i32(cfg_model + RR_OFF_CONFIG_MAXHEALTH) : 0;
@@ -9466,6 +9476,11 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->crouch = snap[i].crouch;
         p->local = snap[i].local;
         p->hidden_in_object = snap[i].hidden_in_object;
+        /* A remote row with no PrivateModel and no nickname is a
+         * preallocated/template object, not a spawned character. These were
+         * the id-only "players who do not exist" cards. Local rows keep their
+         * empty nickname because the game does not replicate it to itself. */
+        if (!p->local && !PL(snap[i].priv) && !p->name[0]) continue;
         if (!p->local) {
             if (local_clan[0] && strcmp(local_clan, snap[i].clan_tag) == 0)
                 p->relationships |= RR_REL_CLAN;

@@ -78,8 +78,13 @@ Plan:
 
 Done (2026-12-13): the synthetic voice-slot rows in `apply_hide_signals`
 required no live roster history, and `update_hide_guesses` kept a 60 s history
-slot. Both now require a recent `last_seen`/`last_near` (5 s / 800 ms), so a
-parked hide object no longer publishes a player card.
+slot. Both now require a recent `last_seen`/`last_near` (5 s / 800 ms), and the
+synthetic row publish was removed entirely. `cache_roster_identity()` also read
+`BattleCharacterSlotModel+0x20` as a string (always null) and only the +0x18
+primitive payload for EntityId, so every remote row was nameless. It now uses
+`SlotData.Nickname/ClanTag` (`prim_string_value`) and `prim_int_value` for the
+entity id, and snapshot publication drops remote rows with no PrivateModel and
+no nickname. A parked/preallocated object can no longer create an id-only card.
 
 Acceptance: a 60-second lobby soak shows no card for a player absent from the
 game's own player list.
@@ -88,9 +93,11 @@ game's own player list.
 
 Observed: the health rail is absent for remote players.
 
-Root cause: remote `PrivateModel.HealthModel` is often null on this build; only
-armor is reliably replicated. `show_health` now defaults to 1 and the renderer
-draws when `rr_health_pct(p) >= 0`.
+Root cause: remote `Data.PrivateData.Health` is often null on this build; only
+armor was reliably replicated. Added the `BattleCharacterPrivateModel.Health`
+(0x1B0) -> `HealthModel` fallback (`_health` 0x10, `_maxAmount` 0x20), which is
+the source the current client updates. `show_health` draws when
+`rr_health_pct(p) >= 0`; armor remains the fallback.
 
 Remaining:
 
@@ -203,7 +210,15 @@ streamproof enabled no longer contains ESP.
 
 Remaining: verify against OBS Game Capture and Game Bar separately.
 
-### 10. Menu simplification
+### 10. Labels and vehicle sprite polish
+
+Done (2026-12-13): an unarmed player shows the `ui_MeleeAttack` fist sprite
+instead of the word `FISTS`; armor is the `ui_Armor_Unbroken` glyph instead of
+the `ARMOR` word. Police vehicles try the dedicated `police_romanov_r22` sprite
+before the generic car fallback. This keeps the name/weapon/armor/distance
+stack readable without extra text.
+
+### 11. Menu simplification
 
 Done: one 350 m ESP range; removed panel opacity, UI scale, background
 animation, reduced motion, per-feature range sliders and vehicle fine-tuning.
