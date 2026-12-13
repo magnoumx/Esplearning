@@ -118,7 +118,6 @@ typedef struct RR_PLAYER {
      */
     RR_V3    vel;                  /* metres/second, smoothed                */
     uint32_t vel_at;
-    uint32_t extrap_ms;
     float    dist;                 /* metres from the camera                */
     float    rot_yaw;              /* yaw, degrees                          */
     int      dead;
@@ -139,6 +138,29 @@ typedef struct RR_PLAYER {
     char     name[RR_NAME_MAX];
 } RR_PLAYER;
 
+/* Health is a replicated IntData (HealthModel._health) and the maximum comes
+ * from the owning HealthModel. Older builds exposed only 0..100; a value past
+ * the replicated maximum is a stale max, not a 500 % bar, so clamp there. */
+static __inline int rr_health_pct(const RR_PLAYER* p) {
+    if (!p || p->health < 0) return -1;
+    int max = p->max_health > 0 ? p->max_health : 100;
+    if (p->health > max) max = p->health;
+    int pct = (int)((long long)p->health * 100 / (max > 0 ? max : 100));
+    return pct < 0 ? 0 : pct > 100 ? 100 : pct;
+}
+
+/* HasArmor is a boolean on this build (PublicData.HasArmor, char+0x1B8 in
+ * the SDK table). 1 = full plate; values above 1 are the offline scene's
+ * percentage ramp and are drawn as such. */
+static __inline int rr_armor_pct(const RR_PLAYER* p) {
+    if (!p || p->armor < 0) return -1;
+    if (p->armor == 1) return 100;
+    return p->armor > 100 ? 100 : p->armor;
+}
+
+int rr_players_published(RR_PLAYER* players_out, int max);
+
+
 typedef struct RR_CAMERA {
     RR_V3 pos;
     RR_Q4 rot;                     /* x,y,z,w                               */
@@ -157,6 +179,9 @@ int  game_init(void);
 int game_entry_probe(uint64_t* world, uint64_t* battle, uint64_t* camera);
 void game_gom_diag(FILE* out);
 void game_chain_diag(FILE* out);
+void game_set_probe_class(const char* name);
+void game_table_scan(FILE* f);
+void game_full_scan(FILE* f);
 void game_gom_list_diag(FILE* out);
 void game_objlist_diag(FILE* out);
 typedef struct {
@@ -265,10 +290,6 @@ int  rr_loot_vacuum(int mode, int apply, RR_V3* local_pos_out,
 
 /* World-space -> screen. Uses the camera basis, Unity's left-handed +Z
  * forward convention, vertical FOV in degrees. 1 = on screen. */
-/* Advances rendered positions by their velocity since the last sample (draw-time copy only).
- * Age is clamped so a stale entry cannot slide across the map. */
-void game_extrapolate(RR_PLAYER* players, int count, unsigned long now_ms);
-
 int  game_w2s(const RR_CAMERA* cam, const RR_V3* world, int w, int h,
               float* sx, float* sy);
 void game_w2s_many(const RR_CAMERA* cam, const RR_V3* world, int count, int w, int h, float* xy);
@@ -330,6 +351,10 @@ void game_reattach_reset(void);
 /* Offsets discovered at runtime (exposed for the probe printout). */int  game_prim_offset(void);
 int  game_dict_offset(void);
 int  game_instance_mode(void);
+/* Rig mapping outcome for the status line: cham_ok / cham_fail counters. */
+void game_rig_stats(int* ok, int* fail);
+int  game_rig_probe(FILE* out);
+int  game_wm_probe(FILE* out);
 uint64_t game_world_addr(void);
 void game_scene_debug(uint64_t* battle, uint64_t* updater, int* scanning);
 uint64_t game_lens_debug(void);

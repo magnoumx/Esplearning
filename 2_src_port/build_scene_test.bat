@@ -7,6 +7,7 @@ rem what the overlay draws. No game, no driver, no WebView.
 rem
 rem Output: scene_test.exe in this folder.
 cd /d "%~dp0"
+python ..\tools\gen_config_keys.py menu_bridge.h config_keys.h >nul || goto fail
 
 set "VS="
 for %%P in (
@@ -14,6 +15,7 @@ for %%P in (
     "C:\Program Files\Microsoft Visual Studio\18\Professional"
     "C:\Program Files\Microsoft Visual Studio\2022\Community"
     "C:\Program Files\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 ) do if not defined VS if exist "%%~P\VC\Auxiliary\Build\vcvars64.bat" set "VS=%%~P"
 if not defined VS (
     echo [ERROR] vcvars64.bat not found - edit the VS detection above.
@@ -24,7 +26,7 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 ( echo VCVARS_FAIL & exit /b 1 )
 
 set "CFLAGS=/nologo /O2 /W3 /MT /std:c++17 /D_CRT_SECURE_NO_WARNINGS /EHsc /I."
-set "LIBS=d2d1.lib d3d11.lib dxgi.lib dcomp.lib dwrite.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib shell32.lib"
+set "LIBS=d2d1.lib d3d11.lib dxgi.lib dcomp.lib dwrite.lib windowscodecs.lib user32.lib gdi32.lib ole32.lib shell32.lib advapi32.lib"
 
 echo [1/2] compile
 cl %CFLAGS% /c scene_test.c /Fo:scene_test.obj || goto fail
@@ -43,11 +45,13 @@ cl %CFLAGS% /c render\rr_boxes.c /Fo:rr_boxes_test.obj || goto fail
 cl %CFLAGS% /c render\rr_plates.c /Fo:rr_plates_test.obj || goto fail
 cl %CFLAGS% /c render\rr_oof.c /Fo:rr_oof_test.obj || goto fail
 cl %CFLAGS% /c render\rr_test_config.c /Fo:rr_test_config_test.obj || goto fail
-cl %CFLAGS% /c rr_icons.c   /Fo:rr_icons_test.obj || goto fail
+cl %CFLAGS% /c rr_icons.c   /Fo:rr_icons_test.obj || goto fail
+
 cl %CFLAGS% /c rr_icon_pack.c /Fo:rr_icon_pack_test.obj || goto fail
 cl %CFLAGS% /c rr_paths.c   /Fo:rr_paths_test.obj || goto fail
 cl %CFLAGS% /c rr_auth.c    /Fo:rr_auth_test.obj || goto fail
-cl %CFLAGS% /c rr_aim.c     /Fo:rr_aim_test.obj || goto fail
+cl %CFLAGS% /c rr_aim.c     /Fo:rr_aim_test.obj || goto fail
+
 cl %CFLAGS% /c rr_friends.c /Fo:rr_friends_test.obj || goto fail
 cl %CFLAGS% /c gpu.cpp      /Fo:gpu_test.obj || goto fail
 cl %CFLAGS% /c rr_esp_stub.c /Fo:rr_esp_stub.obj || goto fail

@@ -176,6 +176,22 @@ float label_place(float cx, float y, float w, float h, float* out_x) {
  */
 #include "nexus_theme.h"
 
+/* Any label colour that is too dark to read on ground/sky gets lifted to a
+ * light tone. A saved profile can set a slot to near-black; text drawn in it
+ * was invisible against roads, asphalt and shadow, which read as "ESP is not
+ * drawing" even though the label was there. Shapes keep their exact colour;
+ * only text goes through this. */
+RGBA style_contrast(RGBA c) {
+    unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
+    unsigned lum = (r * 30u + g * 59u + b * 11u) / 100u;
+    if (lum >= 120u) return c;
+    unsigned k = 210u - lum;
+    r = r + k > 255u ? 255u : r + k;
+    g = g + k > 255u ? 255u : g + k;
+    b = b + k > 255u ? 255u : b + k;
+    return RARGB(255u, r, g, b);
+}
+
 RGBA style_slot(int i) {
     BR_Config* b = br_get();
     if (!b || i < 0 || i >= BR_COLOR_COUNT) return NX_RGB(NX_TEXT);

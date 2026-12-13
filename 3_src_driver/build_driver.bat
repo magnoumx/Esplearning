@@ -23,6 +23,10 @@ for %%P in (
     "C:\Program Files\Microsoft Visual Studio\2022\Professional"
     "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
     "C:\Program Files\Microsoft Visual Studio\2022\BuildTools"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Community"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Professional"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Enterprise"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 ) do (
     if not defined VS if exist "%%~P\VC\Tools\MSVC" set "VS=%%~P"
 )
@@ -75,6 +79,7 @@ echo [2/2] linking driver.sys
   /LIBPATH:"%LIB_KM%" ^
   ntoskrnl.lib hal.lib wdmsec.lib ^
   /SUBSYSTEM:NATIVE /DRIVER /ENTRY:DriverEntry /MACHINE:X64 /KERNEL ^
+  /FIXED:NO ^
   "x64\Release\wm_drv.obj"
 if errorlevel 1 ( echo [FAILED] link & pause & exit /b 1 )
 

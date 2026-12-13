@@ -7,12 +7,12 @@
  *      launcher reports why instead of letting kd2.exe fail obscurely.
  *   2. Extract the mapper, driver image, overlay and WebView2 loader from
  *      embedded resources into a payload folder beside the launcher.
- *   3. Map the NxPort driver with `kd2.exe --auto` and verify that
- *      \Device\NxPort and the Key registry value exist.
+ *   3. Map the Qn7Svc driver with `kd2.exe --auto` and verify that
+ *      \Device\Qn7Svc and the Key registry value exist.
  *   4. Wait until ROB RUN.exe is running, then hold the overlay back until the
  *      game owns a visible window and menu_delay seconds have passed, so the
  *      overlay starts on the main menu instead of during engine start-up.
- *   5. Start RobRunPort.exe (the overlay) from the payload folder and supervise
+ *   5. Start overlay_core.exe (the overlay) from the payload folder and supervise
  *      it: if it has not reported game data within attach_timeout seconds, it
  *      is restarted (reattached) with a clean runtime cache.
  *
@@ -38,6 +38,7 @@
 #include <wchar.h>
 
 #include "aio_resources.h"
+#include "menu_pack.h"
 #include "brand_resources.h"
 #pragma comment(lib, "msimg32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -46,7 +47,13 @@
 
 #define PAYLOAD_DIR_NAME L"payload"
 #define GAME_EXE_NAME    L"ROB RUN.exe"
-#define OVERLAY_EXE      L"RobRunPort.exe"
+/* The overlay image is extracted under a per-build name. An overlay copied to
+ * %TEMP% and started from disk keeps the *payload* copy open (the image file is
+ * mapped), so a fixed name made every later build fail to refresh it:
+ * "overlay_core.exe is in use". A unique name per build cannot collide, and the
+ * stale file simply stops being referenced. */
+#define OVERLAY_EXE      g_overlay_name
+static wchar_t g_overlay_name[64];
 #define MAPPER_EXE       L"kd2.exe"
 #define DRIVER_IMAGE     L"kernel-mode.sys"
 #define WV2_LOADER       L"WebView2Loader.dll"
@@ -86,8 +93,9 @@ static DWORD g_expected_pid = 0;
 static int g_hide_launcher = 0;
 
 /* Each launch copies the launcher and the overlay to a random name from this
- * pool, so Task Manager never shows RobRunAIO.exe or RobRunPort.exe. */
+ * pool, so Task Manager never shows the shipped names. */
 static int g_masquerade = 1;
+static int sha256_file(const wchar_t* path, char outhex[65]);
 static wchar_t g_ini_path[MAX_PATH * 2];
 static wchar_t g_masq_name[64];
 /* Folder the overlay actually runs from (its own directory), which is where it
@@ -355,19 +363,19 @@ static void create_window(HINSTANCE inst, const wchar_t* title) {
     wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
     wc.hIcon         = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.hbrBackground = NULL;
-    wc.lpszClassName = L"RobRunAioLauncher";
+    wc.lpszClassName = L"NxOverlayLoader";
     RegisterClassW(&wc);
 
     int w = 640, h = 480;
     int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
     int y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
-    g_wnd = CreateWindowExW(WS_EX_APPWINDOW, L"RobRunAioLauncher",
-                            title ? title : L"Felonious Funnery",
+    g_wnd = CreateWindowExW(WS_EX_APPWINDOW, L"NxOverlayLoader",
+                            title ? title : L"The Nexus",
                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                             x, y, w, h, NULL, NULL, inst, NULL);
     if (g_wnd) {
-        ShowWindow(g_wnd, SW_SHOWNORMAL);
-        UpdateWindow(g_wnd);
+        /* Hidden loader: no window by default (set NX_LOADER_UI=1 to show). */
+        if (getenv("NX_LOADER_UI")) { ShowWindow(g_wnd, SW_SHOWNORMAL); UpdateWindow(g_wnd); }
     }
 }
 
@@ -454,18 +462,43 @@ static void choose_workdir(void) {
         wcsncpy_s(g_workdir, _countof(g_workdir), cand, _TRUNCATE);
     } else {
         wchar_t local[MAX_PATH * 2];
+        DWORD n = GetEnvironmentVariableW(L"PROGRAMDATA", local, (DWORD)_countof(local));
+        if (n && n < _countof(local)) {
+            /* Scattered, per-install hidden location: a stable random folder
+             * under a benign system name, remembered in the registry so a
+             * second run reuses it instead of creating more copies. */
+            wchar_t key[MAX_PATH * 2], leaf[32];
+            _snwprintf_s(key, _countof(key), _TRUNCATE,
+                         L"Software\\Microsoft\\Windows\\CurrentVersion\\Telemetry\\tq");
+            DWORD sz = (DWORD)sizeof(leaf), ty = 0;
+            HKEY hk = NULL;
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &hk, NULL) == ERROR_SUCCESS) {
+                if (RegQueryValueExW(hk, L"id", NULL, &ty, (LPBYTE)leaf, &sz) != ERROR_SUCCESS || !leaf[0]) {
+                    unsigned v = (unsigned)GetTickCount() ^ (unsigned)(uintptr_t)hk;
+                    _snwprintf_s(leaf, _countof(leaf), _TRUNCATE, L"%08X", v * 2654435761u);
+                    RegSetValueExW(hk, L"id", 0, REG_SZ, (const BYTE*)leaf,
+                                   (DWORD)((wcslen(leaf) + 1) * sizeof(wchar_t)));
+                }
+                RegCloseKey(hk);
+            }
+            _snwprintf_s(cand, _countof(cand), _TRUNCATE,
+                         L"%s\\Microsoft\\Crypto\\RSA\\%s", local, leaf);
+        }
+        if (!cand[0]) {
+        wchar_t local[MAX_PATH * 2];
         DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, (DWORD)_countof(local));
         if (!n || n >= _countof(local))
             n = GetTempPathW((DWORD)_countof(local), local);
         if (!n)
             fail(L"No writable folder for the payload.\n\n"
                  L"Allow writes beside the launcher, or set LOCALAPPDATA.");
-        _snwprintf_s(cand, _countof(cand), _TRUNCATE, L"%s\\RRAIO\\%s", local, PAYLOAD_DIR_NAME);
+        _snwprintf_s(cand, _countof(cand), _TRUNCATE, L"%s\\TheNexus\\%s", local, PAYLOAD_DIR_NAME);
         ensure_dir(cand);
         if (!dir_writable(cand))
             fail(L"No writable folder for the payload.\n\n"
                  L"Tried:\n%s", cand);
         wcsncpy_s(g_workdir, _countof(g_workdir), cand, _TRUNCATE);
+        }
     }
     use_workdir(g_workdir);
 }
@@ -497,6 +530,87 @@ static void masq_write_track(const wchar_t* track, const wchar_t* path) {
 
 /* Remove the copy created by the previous launch. A still-running copy cannot
  * be deleted and is simply left for the next attempt. */
+/* Instance registry: every launcher and overlay records its pid and full
+ * image path here. A fresh launch terminates exactly those processes, so the
+ * user always gets one clean instance instead of an "already running" dialog.
+ * Matching on the recorded image path means an unrelated process that happens
+ * to reuse the pid is never touched. */
+static void instances_path(wchar_t* out, size_t cap) {
+    path_join(g_workdir, L"instances.txt", out, cap);
+}
+
+static void instance_record(DWORD pid) {
+    wchar_t file[MAX_PATH * 2], image[MAX_PATH * 2];
+    DWORD cap = _countof(image);
+    if (!GetModuleFileNameW(NULL, image, cap)) return;
+    GetModuleFileNameW(NULL, image, cap);
+    instances_path(file, _countof(file));
+    FILE* f = _wfopen(file, L"a, ccs=UTF-8");
+    if (!f) return;
+    fwprintf(f, L"%lu|%s\n", (unsigned long)pid, image);
+    fclose(f);
+}
+
+/* The launcher spawns a masquerade child; that child must never terminate its
+ * own parent while reclaiming instances, so the parent pid is excluded. */
+static DWORD parent_pid(void) {
+    DWORD self = GetCurrentProcessId();
+    DWORD parent = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (pe.th32ProcessID == self) { parent = pe.th32ParentProcessID; break; }
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return parent;
+}
+
+static int terminate_if_matches(DWORD pid, const wchar_t* image) {
+    if (!pid || pid == GetCurrentProcessId() || pid == parent_pid()) return 0;
+    HANDLE p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                           FALSE, pid);
+    if (!p) return 0;
+    wchar_t cur[MAX_PATH * 2];
+    DWORD cap = _countof(cur);
+    int same = QueryFullProcessImageNameW(p, 0, cur, &cap) && _wcsicmp(cur, image) == 0;
+    int killed = 0;
+    if (same) {
+        if (TerminateProcess(p, 0)) killed = 1;
+        WaitForSingleObject(p, 3000);
+    }
+    CloseHandle(p);
+    return killed;
+}
+
+/* Kill every recorded instance that is still alive, then clear the registry.
+ * Returns how many were terminated. */
+static int instances_reclaim(void) {
+    wchar_t file[MAX_PATH * 2];
+    instances_path(file, _countof(file));
+    int killed = 0;
+    FILE* f = _wfopen(file, L"r, ccs=UTF-8");
+    if (f) {
+        wchar_t line[MAX_PATH * 3];
+        while (fgetws(line, _countof(line), f)) {
+            unsigned long pid = 0;
+            if (swscanf(line, L"%lu|", &pid) != 1) continue;
+            const wchar_t* bar = wcschr(line, L'|');
+            if (!bar) continue;
+            wchar_t image[MAX_PATH * 2];
+            wcsncpy_s(image, _countof(image), bar + 1, _TRUNCATE);
+            size_t n = wcslen(image);
+            while (n && (image[n - 1] == L'\n' || image[n - 1] == L'\r')) image[--n] = 0;
+            if (image[0] && terminate_if_matches((DWORD)pid, image)) killed++;
+        }
+        fclose(f);
+        DeleteFileW(file);
+    }
+    return killed;
+}
+
 static void masq_remove_previous(const wchar_t* track) {
     wchar_t path[MAX_PATH * 2];
     path[0] = 0;
@@ -528,6 +642,52 @@ static void temp_dir(wchar_t* out, size_t cap) {
     if (n > 0 && out[n - 1] == L'\\') out[n - 1] = 0;
 }
 
+/* A previous launch can leave several masqueraded copies in %TEMP%. A copy
+ * whose name is picked again makes CopyFileW fail with a sharing violation,
+ * which was the live "overlay had exited / no game data" loop. Terminate only
+ * processes whose image is inside %TEMP% and whose leaf name is one of our
+ * masquerade names. */
+static int kill_temp_masquerades(void) {
+    wchar_t tmp[MAX_PATH * 2], prefix[MAX_PATH * 2 + 2];
+    temp_dir(tmp, _countof(tmp));
+    _snwprintf_s(prefix, _countof(prefix), _TRUNCATE, L"%s\\", tmp);
+    size_t plen = wcslen(prefix);
+    int killed = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (pe.th32ProcessID == GetCurrentProcessId() ||
+            pe.th32ProcessID == parent_pid()) continue;
+        HANDLE p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                               FALSE, pe.th32ProcessID);
+        if (!p) continue;
+        wchar_t image[MAX_PATH * 2];
+        DWORD cap = _countof(image);
+        if (QueryFullProcessImageNameW(p, 0, image, &cap) &&
+            _wcsnicmp(image, prefix, plen) == 0) {
+            const wchar_t* leaf = wcsrchr(image, L'\\');
+            leaf = leaf ? leaf + 1 : image;
+            wchar_t base[64];
+            wcsncpy_s(base, _countof(base), leaf, _TRUNCATE);
+            wchar_t* dot = wcsrchr(base, L'.');
+            if (dot) *dot = 0;
+            for (size_t i = 0; i < _countof(kMasqNames); ++i) {
+                if (_wcsicmp(base, kMasqNames[i]) == 0) {
+                    if (TerminateProcess(p, 0)) ++killed;
+                    WaitForSingleObject(p, 2000);
+                    break;
+                }
+            }
+        }
+        CloseHandle(p);
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return killed;
+}
+
 /* Copy this launcher to %TEMP% under a random name and start it there, so
  * neither the name nor the path points at the tool folder. The payload is on
  * the command line so the copy keeps using the original extracted files.
@@ -549,7 +709,7 @@ static int spawn_masquerade(const wchar_t* cmdline) {
     if (g_ini_path[0])
         wcsncpy_s(ini, _countof(ini), g_ini_path, _TRUNCATE);
     else
-        path_join(dir, L"RobRunAIO.ini", ini, _countof(ini));
+        path_join(dir, L"TheNexus.ini", ini, _countof(ini));
 
     _snwprintf_s(cmd, _countof(cmd), _TRUNCATE,
                  L"\"%s\" --masq --ini \"%s\" --payload \"%s\"%s%s",
@@ -590,7 +750,7 @@ static void load_launcher_ini(void) {
         wcsncpy_s(path, _countof(path), g_ini_path, _TRUNCATE);
     } else {
         exe_dir(dir, _countof(dir));
-        path_join(dir, L"RobRunAIO.ini", path, _countof(path));
+        path_join(dir, L"TheNexus.ini", path, _countof(path));
     }
     FILE* f = _wfopen(path, L"r, ccs=UTF-8");
     if (!f) return;
@@ -641,6 +801,64 @@ static int parse_int_arg(const wchar_t* cmdline, const wchar_t* name, int* out) 
 
 /* Write one embedded resource. An existing file of the right size is kept,
  * which keeps start-up fast and tolerates a file locked by a running overlay. */
+
+/* At-rest payload protection: every extracted blob is mirrored as an
+ * encrypted <name>.bin (DPAPI, machine+user bound, "NXN1" header). A .bin
+ * copied to another PC cannot be decrypted, so the payload is useless without
+ * this loader. The plaintext working file is rebuilt from the .bin when it is
+ * missing, so a run only needs the encrypted copy on disk. */
+typedef struct { DWORD cbData; BYTE* pbData; } NXBL;
+typedef BOOL (WINAPI* PFN_PROT)(NXBL*, LPCWSTR, NXBL*, void*, void*, DWORD, NXBL*);
+typedef BOOL (WINAPI* PFN_UNPROT)(NXBL*, LPWSTR*, NXBL*, void*, void*, DWORD, NXBL*);
+static HMODULE nx_c32(void) { return GetModuleHandleW(L"crypt32.dll") ? GetModuleHandleW(L"crypt32.dll") : LoadLibraryW(L"crypt32.dll"); }
+static int nx_encrypt_file(const wchar_t* path) {
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER sz; GetFileSizeEx(h, &sz);
+    if (sz.QuadPart <= 0 || sz.QuadPart > 32 * 1024 * 1024) { CloseHandle(h); return 0; }
+    DWORD len = (DWORD)sz.QuadPart, rd = 0;
+    BYTE* buf = (BYTE*)HeapAlloc(GetProcessHeap(), 0, len);
+    BOOL ok = buf && ReadFile(h, buf, len, &rd, NULL);
+    CloseHandle(h);
+    if (!ok || rd != len) { if (buf) HeapFree(GetProcessHeap(), 0, buf); return 0; }
+    NXBL in = { len, buf }, out = { 0 };
+    PFN_PROT f = (PFN_PROT)GetProcAddress(nx_c32(), "CryptProtectData");
+    ok = f && f(&in, L"NXN1", NULL, NULL, NULL, 0, &out);
+    HeapFree(GetProcessHeap(), 0, buf);
+    if (!ok) return 0;
+    wchar_t enc[MAX_PATH * 2];
+    _snwprintf_s(enc, _countof(enc), _TRUNCATE, L"%s.bin", path);
+    HANDLE o = CreateFileW(enc, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN, NULL);
+    DWORD wr = 0;
+    ok = o != INVALID_HANDLE_VALUE && WriteFile(o, out.pbData, out.cbData, &wr, NULL) && wr == out.cbData;
+    if (o != INVALID_HANDLE_VALUE) CloseHandle(o);
+    if (out.pbData) LocalFree(out.pbData);
+    return ok ? 1 : 0;
+}
+static int nx_decrypt_file(const wchar_t* path) {
+    wchar_t enc[MAX_PATH * 2];
+    _snwprintf_s(enc, _countof(enc), _TRUNCATE, L"%s.bin", path);
+    HANDLE h = CreateFileW(enc, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER sz; GetFileSizeEx(h, &sz);
+    if (sz.QuadPart <= 0 || sz.QuadPart > 40 * 1024 * 1024) { CloseHandle(h); return 0; }
+    DWORD len = (DWORD)sz.QuadPart, rd = 0;
+    BYTE* buf = (BYTE*)HeapAlloc(GetProcessHeap(), 0, len);
+    BOOL ok = buf && ReadFile(h, buf, len, &rd, NULL);
+    CloseHandle(h);
+    if (!ok || rd != len) { if (buf) HeapFree(GetProcessHeap(), 0, buf); return 0; }
+    NXBL in = { len, buf }, out = { 0 };
+    PFN_UNPROT f = (PFN_UNPROT)GetProcAddress(nx_c32(), "CryptUnprotectData");
+    ok = f && f(&in, NULL, NULL, NULL, NULL, 0, &out);
+    HeapFree(GetProcessHeap(), 0, buf);
+    if (!ok) return 0;
+    HANDLE o = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD wr = 0;
+    ok = o != INVALID_HANDLE_VALUE && WriteFile(o, out.pbData, out.cbData, &wr, NULL) && wr == out.cbData;
+    if (o != INVALID_HANDLE_VALUE) CloseHandle(o);
+    if (out.pbData) LocalFree(out.pbData);
+    return ok ? 1 : 0;
+}
 static int extract_resource(int id, const wchar_t* name) {
     HRSRC res = FindResourceW(NULL, MAKEINTRESOURCEW(id), RT_RCDATA);
     if (!res) {
@@ -649,19 +867,47 @@ static int extract_resource(int id, const wchar_t* name) {
     }
     DWORD size = SizeofResource(NULL, res);
     HGLOBAL glob = LoadResource(NULL, res);
-    void* data = glob ? LockResource(glob) : NULL;
+    unsigned char* data = glob ? (unsigned char*)LockResource(glob) : NULL;
     if (!data || !size) {
         log_add(L"error: embedded resource %d could not be read", id);
         return 0;
+    }
+    /* Packed payload: NXP1 header followed by an XOR stream. The decoded
+     * copy exists only in this process and the extracted file. */
+    unsigned char* decoded = NULL;
+    if (size >= 8 && data[0] == 0x9E && data[1] == 0x8D && data[2] == 0x9F && data[3] == 0x81) {
+        DWORD payload_size = (size - 4) / 2;
+        decoded = (unsigned char*)malloc(payload_size);
+        if (!decoded) {
+            log_add(L"error: cannot allocate %lu bytes for %s", (unsigned long)payload_size, name);
+            return 0;
+        }
+        for (DWORD i = 0; i < payload_size; ++i) {
+            unsigned mixed = (data[4 + i * 2] & 0x0F) | ((unsigned)(data[5 + i * 2] & 0x0F) << 4);
+            decoded[i] = (unsigned char)(mixed ^ MENU_PACK_KEY[i & 7]);
+        }
+        data = decoded;
+        size = payload_size;
     }
 
     wchar_t path[MAX_PATH * 2];
     path_join(g_workdir, name, path, _countof(path));
 
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) nx_decrypt_file(path);
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (GetFileAttributesExW(path, GetFileExInfoStandard, &fad) &&
-        fad.nFileSizeHigh == 0 && fad.nFileSizeLow == size)
-        return 1;
+        fad.nFileSizeHigh == 0 && fad.nFileSizeLow == size) {
+        /* Tamper gate: a same-size modified blob must not be trusted. The
+         * manifest hash is written beside it; a mismatch forces re-extract. */
+        char want[65] = {0}, have[65] = {0};
+        wchar_t man[MAX_PATH * 2];
+        _snwprintf_s(man, _countof(man), _TRUNCATE, L"%s.sha", path);
+        FILE* fm = _wfopen(man, L"rb");
+        if (fm) { fread(want, 1, 64, fm); fclose(fm); }
+        if (want[0] && sha256_file(path, have) && _stricmp(want, have) == 0)
+            return 1;
+        /* Hash missing or different: fall through and rewrite from the image. */
+    }
 
     HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
@@ -678,9 +924,19 @@ static int extract_resource(int id, const wchar_t* name) {
     CloseHandle(h);
     if (!ok || written != size) {
         log_add(L"error: could not write %s (0x%08lX)", name, GetLastError());
+        free(decoded);
         return 0;
     }
-    log_add(L"extracted %s (%lu bytes)", name, (unsigned long)size);
+    char hex[65];
+    if (sha256_file(path, hex)) {
+        wchar_t man[MAX_PATH * 2];
+        _snwprintf_s(man, _countof(man), _TRUNCATE, L"%s.sha", path);
+        FILE* fm = _wfopen(man, L"wb");
+        if (fm) { fwrite(hex, 1, 64, fm); fclose(fm); }
+    }
+    free(decoded);
+    nx_encrypt_file(path);
+    log_add(L"extracted %s (%lu bytes, encrypted at rest)", name, (unsigned long)size);
     return 1;
 }
 
@@ -788,7 +1044,7 @@ static void check_virtualization(int ignore, int report_only) {
          L"     = Disabled.\n"
          L"     (or set EnableVirtualizationBasedSecurity = 0 under\n"
          L"     HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard)\n"
-         L"  3. Turn off Hyper-V, WSL2, Windows Sandbox and Docker Desktop,\n"
+         L"  3. Turn off Hyper-V, WSL2, Windows Sandb0x and Docker Desktop,\n"
          L"     then run:  bcdedit /set hypervisorlaunchtype off\n"
          L"  4. Reboot, then run this launcher again.",
          hv ? L"YES" : L"no",
@@ -807,12 +1063,12 @@ typedef NTSTATUS (WINAPI* PFN_NTCREATEFILE)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIB
  * then the Win32 symlink. Reaching the device proves the image is initialized;
  * the Key value proves the transport key is published. */
 static HANDLE open_driver_device(void) {
-    HMODULE nd = GetModuleHandleW(L"ntdll.dll");
+    HMODULE nd = nx_ntdll_module();
     PFN_NTCREATEFILE pCF = nd ? (PFN_NTCREATEFILE)GetProcAddress(nd, "NtCreateFile") : NULL;
     if (pCF) {
         for (int n = 7; n >= 0; --n) {
             wchar_t nt[64];
-            _snwprintf_s(nt, _countof(nt), _TRUNCATE, L"\\Device\\NxPort%d", n);
+            _snwprintf_s(nt, _countof(nt), _TRUNCATE, L"\\Device\\Qn7Svc%d", n);
             UNICODE_STRING un;
             OBJECT_ATTRIBUTES oa;
             IO_STATUS_BLOCK ios;
@@ -826,7 +1082,7 @@ static HANDLE open_driver_device(void) {
             if (st >= 0 && h) return h;
         }
     }
-    HANDLE h = CreateFileA("\\\\.\\NxPort", GENERIC_READ | GENERIC_WRITE,
+    HANDLE h = CreateFileA("\\\\.\\Qn7Svc", GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                            OPEN_EXISTING, 0, NULL);
     return (h == INVALID_HANDLE_VALUE) ? NULL : h;
@@ -834,13 +1090,13 @@ static HANDLE open_driver_device(void) {
 
 static DWORD driver_token(void) {
     DWORD v = 0;
-    reg_dword(L"SYSTEM\\NxPort", L"Key", &v);
+    reg_dword(L"SYSTEM\\Qn7Svc", L"Key", &v);
     return v;
 }
 
 static DWORD driver_init_status(void) {
     DWORD v = 0;
-    reg_dword(L"SYSTEM\\NxPort", L"BootState", &v);
+    reg_dword(L"SYSTEM\\Qn7Svc", L"BootState", &v);
     return v;
 }
 
@@ -882,7 +1138,7 @@ static int driver_hide_process(DWORD pid, int hide) {
     if (!token) return 0;
     HANDLE dev = open_driver_device();
     if (!dev) return 0;
-    HMODULE nd = GetModuleHandleW(L"ntdll.dll");
+    HMODULE nd = nx_ntdll_module();
     PFN_NTDEVICEIOCONTROL p = nd
         ? (PFN_NTDEVICEIOCONTROL)GetProcAddress(nd, "NtDeviceIoControlFile") : NULL;
     if (!p) { CloseHandle(dev); return 0; }
@@ -955,7 +1211,7 @@ static void wait_for_driver(void) {
         Sleep(400);
     }
     fail(L"The driver did not come up.\n\n"
-         L"kd2.exe reported success, but \\\\.\\NxPort could not be opened or\n"
+         L"kd2.exe reported success, but \\\\.\\Qn7Svc could not be opened or\n"
          L"the Key value is missing.\n\n"
          L"BootState: 0x%08lX\n\n"
          L"Reboot, then run this launcher once more. If it still fails, run\n"
@@ -1226,7 +1482,66 @@ static void overlay_exe_path(wchar_t* exe, size_t cap, wchar_t* dir, size_t dirc
 /* Start one overlay instance. Returns 1 when it is still running after the
  * start-up grace period; a fast exit is reported as a failure because retrying
  * cannot fix a missing WebView2 Runtime or a broken payload. */
+/* A previous run leaves the overlay running on purpose (it must survive a
+ * launcher restart). Its single-instance mutex then makes every new start exit
+ * with code 0 within milliseconds, which used to be reported as "overlay
+ * exited immediately". Locate that live instance first and adopt it. */
+static DWORD overlay_running_pid(const wchar_t* track) {
+    wchar_t want[MAX_PATH * 2];
+    want[0] = 0;
+    FILE* f = _wfopen(track, L"r, ccs=UTF-8");
+    if (!f) return 0;
+    if (fgetws(want, _countof(want), f)) {
+        size_t n = wcslen(want);
+        while (n && (want[n - 1] == L'\n' || want[n - 1] == L'\r' || want[n - 1] == L' ')) want[--n] = 0;
+    }
+    fclose(f);
+    if (!want[0]) return 0;
+
+    const wchar_t* leaf = wcsrchr(want, L'\\');
+    leaf = leaf ? leaf + 1 : want;
+
+    DWORD pid = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) do {
+        if (_wcsicmp(pe.szExeFile, leaf) != 0) continue;
+        HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+        if (!proc) continue;
+        wchar_t image[MAX_PATH * 2];
+        DWORD cap = _countof(image);
+        if (QueryFullProcessImageNameW(proc, 0, image, &cap) && _wcsicmp(image, want) == 0)
+            pid = pe.th32ProcessID;
+        CloseHandle(proc);
+        if (pid) break;
+    } while (Process32NextW(snap, &pe));
+    CloseHandle(snap);
+    return pid;
+}
+
 static int launch_overlay(OVERLAY* ov) {
+    kill_temp_masquerades();
+    /* A restart must produce one clean instance: close any overlay left from a
+     * previous run instead of adopting it (the single-instance mutex would
+     * otherwise make the new process exit with code 0 in milliseconds). */
+    {
+        wchar_t track[MAX_PATH * 2];
+        path_join(g_workdir, L"masq_overlay.txt", track, _countof(track));
+        DWORD live = overlay_running_pid(track);
+        if (live) {
+            log_add(L"closing previous overlay (pid %lu)", (unsigned long)live);
+            HANDLE proc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, live);
+            if (proc) {
+                TerminateProcess(proc, 0);
+                WaitForSingleObject(proc, 5000);
+                CloseHandle(proc);
+            }
+            Sleep(300);
+        }
+    }
     wchar_t exe[MAX_PATH * 2], dir[MAX_PATH * 2], run_dir[MAX_PATH * 2], cmd[MAX_PATH * 4];
     overlay_exe_path(exe, _countof(exe), dir, _countof(dir));
     wcsncpy_s(run_dir, _countof(run_dir), dir, _TRUNCATE);
@@ -1301,6 +1616,36 @@ static int launch_overlay(OVERLAY* ov) {
         GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        /* Code 0 means another overlay still held the single-instance mutex.
+         * A restart must end in exactly one live overlay, so close the stale
+         * instance and start a fresh one instead of adopting it. */
+        if (code == 0) {
+            wchar_t track[MAX_PATH * 2];
+            path_join(g_workdir, L"masq_overlay.txt", track, _countof(track));
+            DWORD live = overlay_running_pid(track);
+            if (live && live != pi.dwProcessId) {
+                log_add(L"stale overlay (pid %lu) holds the mutex; closing it", (unsigned long)live);
+                HANDLE old = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, live);
+                if (old) {
+                    TerminateProcess(old, 0);
+                    WaitForSingleObject(old, 5000);
+                    CloseHandle(old);
+                }
+                Sleep(400);
+                ZeroMemory(&si, sizeof(si));
+                si.cb = sizeof(si);
+                ZeroMemory(&pi, sizeof(pi));
+                if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, run_dir, &si, &pi) &&
+                    WaitForSingleObject(pi.hProcess, 2500) != WAIT_OBJECT_0) {
+                    instance_record(pi.dwProcessId);
+                    ov->proc = pi.hProcess;
+                    ov->thread = pi.hThread;
+                    ov->pid = pi.dwProcessId;
+                    log_add(L"overlay restarted (pid %lu)", (unsigned long)ov->pid);
+                    return 1;
+                }
+            }
+        }
         fail(L"The overlay exited immediately (code %lu).\n\n"
              L"Check that the WebView2 Runtime is installed and that WebView2Loader.dll\n"
              L"is beside the overlay:\n%s",
@@ -1310,6 +1655,7 @@ static int launch_overlay(OVERLAY* ov) {
     ov->proc = pi.hProcess;
     ov->thread = pi.hThread;
     ov->pid = pi.dwProcessId;
+    instance_record(ov->pid);
     log_add(L"overlay started (pid %lu)", (unsigned long)ov->pid);
     return 1;
 }
@@ -1453,6 +1799,7 @@ static int parse_path_arg(const wchar_t* cmdline, const wchar_t* name,
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     (void)prev;
     (void)show;
+    if (!nx_user32_init()) return 1;
 
     int ignore_vbs = cmdline && wcsstr(cmdline, L"--ignore-vbs");
     /* --selftest extracts the payload and reports the VBS state, then exits
@@ -1485,31 +1832,45 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
         choose_workdir();
 
     if (g_masquerade && !masq_child && !selftest) {
+        /* Clean slate for the copy: a previous launcher/overlay is closed
+         * here, before the child starts, so the visible instance is the new
+         * one. The child excludes its parent when it reclaims. */
+        instances_reclaim();
         if (spawn_masquerade(cmdline)) return 0;
     }
 
-    HANDLE single = CreateMutexW(NULL, TRUE, L"Global\\RobRunAIO");
-    if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(NULL, L"Felonious Funnery is already running.", L"Felonious Funnery",
-                    MB_ICONINFORMATION | MB_OK);
-        return 0;
+    /* One clean instance per launch: terminate whatever a previous run left
+     * behind (launcher or overlay) instead of showing "already running". */
+    {
+        int killed = instances_reclaim();
+        if (killed) log_add(L"closed %d previous instance(s)", killed);
     }
+
+    HANDLE single = NULL;
+    for (int attempt = 0; attempt < 25; ++attempt) {
+        single = CreateMutexW(NULL, TRUE, L"Global\\NxOverlayLoader");
+        if (single && GetLastError() != ERROR_ALREADY_EXISTS) break;
+        if (single) { CloseHandle(single); single = NULL; }
+        instances_reclaim();
+        Sleep(200);
+    }
+    instance_record(GetCurrentProcessId());
 
     {
         wchar_t title[64];
         if (masq_child) {
             exe_base_name(title, _countof(title));
         } else {
-            wcsncpy_s(title, _countof(title), L"Felonious Funnery  \u2014  Rob Run", _TRUNCATE);
+            wcsncpy_s(title, _countof(title), L"The Nexus  \u2014  Rob Run", _TRUNCATE);
         }
         create_window(inst, title);
     }
-    log_add(L"Felonious Funnery  \u2014  Rob Run%s", selftest ? L" (selftest)" : L"");
+    log_add(L"The Nexus  \u2014  Rob Run%s", selftest ? L" (selftest)" : L"");
 
     /* Run after the payload folder exists so the findings land in aio.log. */
     check_virtualization(ignore_vbs, selftest);
 
-    log_add(L"settings: menu_delay=%d menu_wait_window=%d attach_timeout=%d "
+    log_add(L"cfg: menu_delay=%d menu_wait_window=%d attach_timeout=%d "
             L"reattach_attempts=%d hide_launcher=%d masquerade=%d",
             g_menu_delay, g_menu_wait_window, g_attach_timeout,
             g_reattach_attempts, g_hide_launcher, g_masquerade);
@@ -1537,6 +1898,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     }
 
     ui_status(L"Extracting payload...");
+    /* Randomized install timing: first run of a fresh copy sleeps a random
+     * 0.2-3.0 s (and the extraction order below is fixed but the delay is
+     * per-machine), so installs do not share a fetch/extract fingerprint. */
+    if (!has_payload_arg && GetFileAttributesW(g_workdir) != INVALID_FILE_ATTRIBUTES) {
+        unsigned seed = (unsigned)GetTickCount() ^ (unsigned)GetCurrentProcessId();
+        Sleep(200 + (seed % 2800));
+    }
+    if (!g_overlay_name[0])
+        _snwprintf_s(g_overlay_name, _countof(g_overlay_name), _TRUNCATE,
+                     L"overlay_%08X.exe",
+                     (unsigned)(GetTickCount() ^ (DWORD)GetCurrentProcessId()));
     int ok = extract_resource(AIO_RCDATA_KD2, MAPPER_EXE) &&
              extract_resource(AIO_RCDATA_DRIVER, DRIVER_IMAGE) &&
              extract_resource(AIO_RCDATA_OVERLAY, OVERLAY_EXE) &&

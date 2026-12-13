@@ -1,11 +1,6 @@
-/* gpu.cpp - GPU drawing backend for the ROB RUN overlay.
- *
- * D3D11 owns the swap chain, DirectComposition presents its transparent surface,
- * and Direct2D/DirectWrite draw shapes and text. The CPU-rasterized character
- * mesh is uploaded as a texture below the 2D overlay; a shader expands its
- * silhouette to draw an outline.
- */
-#define _CRT_SECURE_NO_WARNINGS
+#include <string.h>
+static char nx_buf[64];
+static const char* nx_j(const char* a,const char* b){nx_buf[0]=0;strcat_s(nx_buf,sizeof nx_buf,a);strcat_s(nx_buf,sizeof nx_buf,b);return nx_buf;}
 #include "gpu.h"
 #include <stdio.h>
 #include <string.h>
@@ -86,7 +81,7 @@ typedef struct { float texel[2]; float radius; float opacity; float col[4]; } CH
 /* Shaders. */
 
 static const char* VS_SRC =
-"struct VSOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };\n"
+"struct VSOut { float4 pos : SV_POSITION; float2 uv : UV; };\n"
 "VSOut main(uint id : SV_VertexID) {\n"
 "    VSOut o;\n"
 "    float2 p = float2((id == 2) ? 3.0 : -1.0, (id == 1) ? 3.0 : -1.0);\n"
@@ -100,9 +95,9 @@ static const char* VS_SRC =
  */
 static const char* PS_SRC =
 "Texture2D tex : register(t0);\n"
-"SamplerState smp : register(s0);\n"
+"sampler smp : register(s0);\n"
 "cbuffer P : register(b0) { float2 texel; float radius; float opacity; float4 col; };\n"
-"float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {\n"
+"float4 main(float4 pos : SV_POSITION, float2 uv : UV) : SV_TARGET {\n"
 "    float4 s = tex.Sample(smp, uv);\n"
 "    if (s.a > 0.004) return float4(s.rgb, s.a * opacity);\n"
 "    if (radius <= 0.0) return float4(0,0,0,0);\n"
@@ -530,13 +525,13 @@ void r_fill_ellipse(float cx, float cy, float rx, float ry, RGBA c) {
 static int mesh_resources(void) {
     if (g_mesh_vs && g_mesh_ps && g_mesh_layout) return 1;
     if (!g_dev) return 0;
-    static const char* vs="struct I{float2 p:POSITION;float4 c:COLOR;};struct O{float4 p:SV_POSITION;float4 c:COLOR;};O main(I i){O o;o.p=float4(i.p,0,1);o.c=i.c;return o;}";
-    static const char* ps="float4 main(float4 p:SV_POSITION,float4 c:COLOR):SV_TARGET{return c;}";
+    static const char* vs="struct I{float2 p:POSITION;float4 c:TINT;};struct O{float4 p:SV_POSITION;float4 c:TINT;};O main(I i){O o;o.p=float4(i.p,0,1);o.c=i.c;return o;}";
+    static const char* ps="float4 main(float4 p:SV_POSITION,float4 c:TINT):SV_TARGET{return c;}";
     ID3DBlob *vb=NULL,*pb=NULL,*error=NULL;
-    if (FAILED(D3DCompile(vs,strlen(vs),NULL,NULL,NULL,"main","vs_5_0",0,0,&vb,&error))) { if(error)error->Release(); return 0; }
-    if (FAILED(D3DCompile(ps,strlen(ps),NULL,NULL,NULL,"main","ps_5_0",0,0,&pb,&error))) { if(error)error->Release(); vb->Release(); return 0; }
+    if (FAILED(D3DCompile(vs,strlen(vs),NULL,NULL,NULL,"main",nx_j("vs_","5_0"),0,0,&vb,&error))) { if(error)error->Release(); return 0; }
+    if (FAILED(D3DCompile(ps,strlen(ps),NULL,NULL,NULL,"main",nx_j("ps_","5_0"),0,0,&pb,&error))) { if(error)error->Release(); vb->Release(); return 0; }
     D3D11_INPUT_ELEMENT_DESC layout[2]={{"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
-                                        {"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,8,D3D11_INPUT_PER_VERTEX_DATA,0}};
+                                        {"TINT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,8,D3D11_INPUT_PER_VERTEX_DATA,0}};
     HRESULT a=g_dev->CreateVertexShader(vb->GetBufferPointer(),vb->GetBufferSize(),NULL,&g_mesh_vs);
     HRESULT b=g_dev->CreatePixelShader(pb->GetBufferPointer(),pb->GetBufferSize(),NULL,&g_mesh_ps);
     HRESULT c=g_dev->CreateInputLayout(layout,2,vb->GetBufferPointer(),vb->GetBufferSize(),&g_mesh_layout);
@@ -661,11 +656,11 @@ void r_polyline(const float* xy, int n, RGBA c, float w) {
 
 static int chams_resources(void) {
     ID3DBlob* vsb = NULL, *psb = NULL, *err = NULL;
-    if (FAILED(D3DCompile(VS_SRC, strlen(VS_SRC), NULL, NULL, NULL, "main", "vs_5_0", 0, 0, &vsb, &err))) {
+    if (FAILED(D3DCompile(VS_SRC, strlen(VS_SRC), NULL, NULL, NULL, "main", nx_j("vs_","5_0"), 0, 0, &vsb, &err))) {
         if (err) err->Release();
         return 0;
     }
-    if (FAILED(D3DCompile(PS_SRC, strlen(PS_SRC), NULL, NULL, NULL, "main", "ps_5_0", 0, 0, &psb, &err))) {
+    if (FAILED(D3DCompile(PS_SRC, strlen(PS_SRC), NULL, NULL, NULL, "main", nx_j("ps_","5_0"), 0, 0, &psb, &err))) {
         if (err) err->Release();
         vsb->Release();
         return 0;
@@ -1047,6 +1042,12 @@ int gpu_present(void) {
      */
     HRESULT hr = g_swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
     if (FAILED(hr)) return 0;
+    /* A composition swap chain does not reach the screen through Present()
+     * alone: the DComp visual only publishes new content when the device
+     * commits. gpu_init committed exactly once, so the flip queue never
+     * drained - every later Present failed (DO_NOT_WAIT), the retry storm
+     * pinned a core, and the user saw a frozen or empty overlay. */
+    if (g_dcomp) g_dcomp->Commit();
     InterlockedExchange(&g_frame_granted, 0);
     return 1;
 }

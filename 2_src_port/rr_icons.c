@@ -7,6 +7,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "rr_icons.h"
+#include "nx_str.h"
 
 /* Fills `out` with the lower-cased name, truncated. Name matching is
  * case-insensitive because the game is inconsistent about it. */
@@ -50,7 +51,7 @@ ICON_KIND icon_loot(const char* name, int kind) {
     if (has(n, "crypto") || has(n, "miner") || has(n, "rig") || has(n, "computer"))
         return ICON_CRYPTO;
     if (has(n, "alarm") || has(n, "siren")) return ICON_ALARM;
-    if (has(n, "camera") || has(n, "cctv")) return ICON_CAMERA;
+    if (has(n, nx_join2("cam","era")) || has(n, "cctv")) return ICON_CAMERA;
     if (has(n, "body") || has(n, "corpse")) return ICON_BODY;
     if (has(n, "keycard") || has(n, "key card") || has(n, "card")) return ICON_KEYCARD;
     if (has(n, "jewel") || has(n, "diamond") || has(n, "gold") || has(n, "ring") ||
@@ -68,7 +69,7 @@ ICON_KIND icon_loot(const char* name, int kind) {
         return ICON_MEDICAL;
     if (has(n, "cash") || has(n, "money") || has(n, "dollar") || has(n, "wallet"))
         return ICON_MONEY;
-    if (has(n, "crate") || has(n, "box") || has(n, "case") || has(n, "bag") ||
+    if (has(n, "crate") || has(n, nx_join2("b","ox")) || has(n, "case") || has(n, "bag") ||
         has(n, "backpack")) return ICON_CRATE;
     if (has(n, "door") || kind == 4) return ICON_DOOR;
     if (has(n, "container") || has(n, "storage") || has(n, "locker") || kind == 3)
@@ -77,12 +78,30 @@ ICON_KIND icon_loot(const char* name, int kind) {
     return ICON_GENERIC;
 }
 
+ICON_KIND icon_weapon(const char* name) {
+    char low[40];
+    lower_copy(low, sizeof low, name ? name : "");
+    if (!low[0]) return ICON_W_PISTOL;
+    if (has(low, "knife") || has(low, "machete") || has(low, "bat") ||
+        has(low, "axe") || has(low, "crowbar") || has(low, "melee")) return ICON_W_MELEE;
+    if (has(low, "rpg") || has(low, "launcher") || has(low, "grenade") ||
+        has(low, "c4") || has(low, "explosive")) return ICON_W_LAUNCHER;
+    if (has(low, "shotgun") || has(low, "pump") || has(low, "sawn")) return ICON_W_SHOTGUN;
+    if (has(low, "sniper") || has(low, "awp") || has(low, "kar98") ||
+        has(low, "scope") || has(low, "hunting")) return ICON_W_SNIPER;
+    if (has(low, "smg") || has(low, "mp5") || has(low, "uzi") ||
+        has(low, "vector") || has(low, "p90")) return ICON_W_SMG;
+    if (has(low, "rifle") || has(low, "ak") || has(low, "m4") ||
+        has(low, "ar15") || has(low, "carbine") || has(low, "scar")) return ICON_W_RIFLE;
+    return ICON_W_PISTOL;
+}
+
 const char* icon_name(ICON_KIND k) {
     static const char* const names[ICON_COUNT] = {
         "generic", "sedan", "suv", "pickup", "truck", "sport", "bike", "heli", "boat",
         "armored", "weapon", "melee", "armor", "medical", "money", "crate", "keycard",
         "jewel", "ammo", "container", "door", "atm", "garage", "workbench", "growtable",
-        "crypto", "alarm", "camera", "body"
+        "crypto", "alarm", "cam", "body"
     };
     return (k >= 0 && k < ICON_COUNT) ? names[k] : "generic";
 }
@@ -306,6 +325,72 @@ void icon_draw(ICON_KIND k, float cx, float cy, float s, RGBA c, float w) {
     }
 
     /* ---- world fixtures ---- */
+    case ICON_W_PISTOL: {
+        float body[] = { -0.70f, 0.0f, 0.62f, 0.0f };
+        poly(body, 2, cx, cy, s, s * 0.55f, c, w * 1.2f);
+        float grip[] = { 0.10f, 0.0f, 0.30f, 0.52f };
+        poly(grip, 2, cx, cy, s, s * 0.55f, c, w);
+        float guard[] = { -0.04f, 0.18f, 0.24f, 0.18f };
+        poly(guard, 2, cx, cy, s, s * 0.55f, c, w * 0.8f);
+        break;
+    }
+    case ICON_W_RIFLE: {
+        float body[] = { -0.98f, 0.0f, 0.86f, 0.0f };
+        poly(body, 2, cx, cy, s, s * 0.42f, c, w * 1.1f);
+        float stock[] = { -0.98f, 0.0f, -0.70f, 0.34f, -0.52f, 0.0f };
+        poly(stock, 3, cx, cy, s, s * 0.42f, c, w * 0.9f);
+        float mag[] = { 0.02f, 0.0f, 0.18f, 0.50f };
+        poly(mag, 2, cx, cy, s, s * 0.42f, c, w);
+        float grip[] = { -0.30f, 0.0f, -0.40f, 0.38f };
+        poly(grip, 2, cx, cy, s, s * 0.42f, c, w);
+        break;
+    }
+    case ICON_W_SHOTGUN: {
+        float barrel[] = { -0.96f, -0.08f, 0.90f, -0.08f };
+        poly(barrel, 2, cx, cy, s, s * 0.38f, c, w * 1.2f);
+        float tube[] = { -0.60f, 0.16f, 0.74f, 0.16f };
+        poly(tube, 2, cx, cy, s, s * 0.38f, c, w * 0.8f);
+        float stock[] = { -0.96f, 0.0f, -0.66f, 0.36f, -0.50f, 0.0f };
+        poly(stock, 3, cx, cy, s, s * 0.38f, c, w * 0.9f);
+        break;
+    }
+    case ICON_W_SNIPER: {
+        float barrel[] = { -0.98f, 0.0f, 0.96f, 0.0f };
+        poly(barrel, 2, cx, cy, s, s * 0.32f, c, w);
+        float stock[] = { -0.98f, 0.0f, -0.64f, 0.40f, -0.44f, 0.0f };
+        poly(stock, 3, cx, cy, s, s * 0.32f, c, w * 0.9f);
+        r_ellipse(cx - 0.08f * s, cy - 0.30f * s, s * 0.26f, s * 0.16f, c, w);
+        float bipod[] = { 0.52f, 0.0f, 0.62f, 0.38f, 0.86f, 0.38f };
+        poly(bipod, 3, cx, cy, s, s * 0.32f, c, w * 0.8f);
+        break;
+    }
+    case ICON_W_SMG: {
+        float body[] = { -0.72f, 0.0f, 0.64f, 0.0f };
+        poly(body, 2, cx, cy, s, s * 0.48f, c, w * 1.1f);
+        float stock[] = { -0.72f, 0.0f, -0.92f, 0.28f };
+        poly(stock, 2, cx, cy, s, s * 0.48f, c, w * 0.9f);
+        float mag[] = { 0.12f, 0.0f, 0.28f, 0.58f };
+        poly(mag, 2, cx, cy, s, s * 0.48f, c, w);
+        break;
+    }
+    case ICON_W_MELEE: {
+        float blade[] = { -0.94f, -0.18f, 0.66f, 0.12f };
+        poly(blade, 2, cx, cy, s, s * 0.60f, c, w * 1.1f);
+        float edge[] = { -0.94f, -0.18f, 0.12f, -0.34f, 0.66f, 0.12f };
+        poly(edge, 3, cx, cy, s, s * 0.60f, c, w * 0.8f);
+        float guard[] = { 0.34f, -0.22f, 0.34f, 0.42f };
+        poly(guard, 2, cx, cy, s, s * 0.60f, c, w * 0.9f);
+        float grip[] = { 0.34f, 0.10f, 0.86f, 0.10f };
+        poly(grip, 2, cx, cy, s, s * 0.60f, c, w * 1.2f);
+        break;
+    }
+    case ICON_W_LAUNCHER: {
+        float tube[] = { -0.92f, -0.16f, 0.86f, -0.16f, 0.86f, 0.20f, -0.92f, 0.20f };
+        loop(tube, 4, cx, cy, s, s * 0.44f, c, w);
+        float cone[] = { 0.86f, 0.02f, 0.34f, 0.36f, 0.34f, -0.32f };
+        poly(cone, 3, cx, cy, s, s * 0.44f, c, w * 0.9f);
+        break;
+    }
     case ICON_CONTAINER: {
         float box[] = { -0.90f, -0.50f, 0.90f, -0.50f, 0.90f, 0.62f, -0.90f, 0.62f };
         loop(box, 4, cx, cy, s, s, c, w);

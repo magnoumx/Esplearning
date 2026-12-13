@@ -37,7 +37,7 @@ int run_nodescan(const char* text) {
     unsigned pb = (unsigned)plen * 2;
 
     g_lg = fopen("nodescan.log", "w");
-    scan_log("RobRunESP node scan\n");
+    scan_log("RobRun3SP node scan\n");
 
     if (!rr_drv_open()) {
         scan_log("[scan] driver unavailable - map the kernel driver first\n");

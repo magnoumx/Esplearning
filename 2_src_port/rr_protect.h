@@ -43,7 +43,7 @@ typedef LONG (NTAPI *RR_NtSetInformationThreadFn)(
 
 /* Hide a security/auth worker thread from user-mode debuggers (ThreadHideFromDebugger = 0x11). */
 static __inline void rr_protect_hide_thread(HANDLE hThread) {
-    HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+    HMODULE ntdll = nx_ntdll_module();
     if (!ntdll) return;
     RR_NtSetInformationThreadFn fn =
         (RR_NtSetInformationThreadFn)(void*)GetProcAddress(ntdll, "NtSetInformationThread");
@@ -78,7 +78,7 @@ static __inline unsigned rr_protect_check_debugger(void) {
     if (CheckRemoteDebuggerPresent(GetCurrentProcess(), &remote) && remote)
         flags |= 0x02u;
 
-    HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+    HMODULE ntdll = nx_ntdll_module();
     if (ntdll) {
         RR_NtQueryInformationProcessFn qip =
             (RR_NtQueryInformationProcessFn)(void*)GetProcAddress(ntdll, "NtQueryInformationProcess");

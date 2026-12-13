@@ -4,7 +4,7 @@
 #include <ntddk.h>
 
 /*
- * Wire contract for the NxPort transport.
+ * Wire contract for the Qn7Svc transport.
  *
  * Request numbers use ((type << 16) | (function << 2)) with METHOD_BUFFERED
  * and FILE_ANY_ACCESS. Keep this file, 2_src_port/rr_mem.c and

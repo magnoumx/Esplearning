@@ -1,0 +1,1 @@
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c "C:\podkladka\podkladka\2_src_port\drvtest2.bat > C:\podkladka\podkladka\2_src_port\drv2.txt 2>&1"' -WorkingDirectory 'C:\podkladka\podkladka\2_src_port' -Verb RunAs -Wait -PassThru
