@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXUS / HUD Layout Editor</title>
+<style>
+:root{
+  --green-200:#A6F5AD;--green-300:#5CE86A;--green-400:#1FCC2C;--green-500:#00B501;
+  --green-600:#008F01;--green-700:#006300;--green-900:#002500;
+  --ink-950:#040805;--ink-900:#08100A;--ink-800:#0E1911;
+  --text:#EEF5EF;--text-2:#A9B8AC;--text-3:#7F9084;
+  --line:rgba(190,255,198,.13);--line-strong:rgba(190,255,198,.27);
+  --accent:var(--green-400);--accent-wash:rgba(31,204,44,.14);
+  --panel:rgba(14,25,17,.78);--panel-strong:rgba(9,16,11,.96);
+  --font-display:"Chakra Petch","Barlow",system-ui,sans-serif;
+  --font-text:"Barlow",system-ui,"Segoe UI",sans-serif;
+  --focus:#F2F6F3;--danger:#FF5A52;--warn:#FFB224;
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#050906;color:var(--text);font:400 13px/1.45 var(--font-text);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;background:radial-gradient(120% 55% at 18% 0%,rgba(0,181,1,.09),transparent 58%),rgba(9,16,11,.96);overflow:hidden}
+#app::before{content:"";position:absolute;inset:-35%;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 25% 25%,rgba(0,181,1,.10),transparent 35%),radial-gradient(ellipse at 75% 65%,rgba(31,204,44,.05),transparent 42%);animation:hudAmbient 20s ease-in-out infinite alternate}
+@keyframes hudAmbient{to{transform:translate3d(4%,2%,0)}}
+header{position:relative;z-index:2;height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:linear-gradient(105deg,rgba(14,27,17,.98),rgba(7,13,9,.95) 72%);box-shadow:inset 0 -1px 0 var(--line)}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.mark{width:30px;height:30px;flex:none;border-radius:7px;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#54ff64,#00a800 42%,#003f00 78%);box-shadow:0 0 0 1px rgba(92,232,106,.30),0 0 14px rgba(0,181,1,.25);font:700 15px/1 var(--font-display);color:#021503}
+.brand b{font:700 13px/1.1 var(--font-display);letter-spacing:.11em}
+.brand small{display:block;margin-top:3px;color:var(--text-3);font-size:10.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spacer{margin-left:auto}
+.status{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 9px;border-radius:6px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line);color:var(--green-200);font-size:10.5px;white-space:nowrap}
+.status i{width:6px;height:6px;border-radius:50%;background:var(--green-400);box-shadow:0 0 6px rgba(92,232,106,.5)}
+.tabs{position:relative;z-index:2;display:flex;gap:2px;padding:6px 10px;background:rgba(6,12,8,.86);box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{height:0}
+.tabs button{height:30px;padding:0 12px;border-radius:7px;font:600 11.5px/1 var(--font-display);letter-spacing:.035em;color:var(--text-2);white-space:nowrap}
+.tabs button:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.tabs button[aria-selected="true"]{background:var(--accent-wash);color:var(--green-200);box-shadow:inset 0 0 0 1px rgba(92,232,106,.22)}
+.workspace{position:relative;z-index:1;flex:1;min-height:0;display:grid;grid-template-columns:200px minmax(0,1fr);gap:10px;padding:10px;overflow:hidden}
+.inspector{min-height:0;overflow-y:auto;padding:0 10px 10px;border-radius:10px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+.filter{position:sticky;top:0;z-index:2;padding:8px 0 7px;background:linear-gradient(var(--panel-strong),rgba(9,16,11,.86))}
+.filter input{width:100%;max-width:none;height:27px;font-size:11px}
+.inspector h2{margin:0;padding:10px 0 7px;font:600 10.5px/1 var(--font-display);letter-spacing:.09em;text-transform:uppercase;color:var(--green-300)}
+.inspector .sub{margin:0 0 6px;color:var(--text-3);font-size:10.5px;line-height:1.35}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:35px;padding:5px 0;box-shadow:inset 0 1px 0 rgba(190,255,198,.06)}
+.row>span,.row>label{font-size:12px;color:var(--text)}
+.row small{display:block;color:var(--text-3);font-size:10.5px;margin-top:2px}
+select,input[type=text],input[type=number]{height:26px;max-width:104px;border:0;border-radius:6px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px var(--line);padding:0 7px;font-size:11.5px}
+input[type=range]{width:96px;accent-color:var(--green-400)}
+input[type=color]{width:29px;height:24px;padding:1px;border:0;border-radius:5px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px var(--line)}
+output{font-size:10.5px;color:var(--text-3);min-width:30px;text-align:right}
+.switch{position:relative;display:inline-flex;width:38px;height:21px;flex:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch i{position:absolute;inset:0;border-radius:99px;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px var(--line-strong);transition:background .14s}
+.switch i::after{content:"";position:absolute;width:15px;height:15px;left:3px;top:3px;border-radius:50%;background:#d7e4d9;transition:transform .14s}
+.switch input:checked + i{background:var(--green-500);box-shadow:inset 0 0 0 1px rgba(92,232,106,.35)}
+.switch input:checked + i::after{transform:translateX(17px);background:#021503}
+.switch input:focus-visible + i{outline:2px solid var(--focus);outline-offset:2px}
+.actions{display:flex;gap:6px;flex-wrap:wrap;padding-top:9px}
+.btn{height:28px;padding:0 10px;border-radius:6px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font:600 11px/1 var(--font-display);letter-spacing:.03em}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--green-500);color:#021503}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.preview{min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.toolbar{flex:none;display:flex;align-items:center;gap:6px;min-width:0}
+.toolbar .hint{margin-left:auto;color:var(--text-3);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage-wrap{position:relative;flex:1;min-height:0;border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.stage{position:absolute;inset:0;overflow:hidden;background:#07110b;transition:background .2s}
+.stage[data-bg="dark"]{background:radial-gradient(circle at 50% 40%,#10251a,#040806 70%)}
+.stage[data-bg="night"]{background:radial-gradient(circle at 50% 40%,#0a1430,#02040a 70%)}
+.stage[data-bg="light"]{background:radial-gradient(circle at 50% 40%,#d8e4d8,#93a597 70%)}
+.stage[data-bg="green"]{background:radial-gradient(circle at 50% 40%,#0d2b10,#021003 70%)}
+.character{position:absolute;left:50%;bottom:8%;width:118px;height:260px;transform:translateX(-50%);opacity:.9}
+.character svg{width:100%;height:100%}
+.label{position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;background:rgba(4,8,5,.72);box-shadow:inset 0 0 0 1px rgba(190,255,198,.15);white-space:nowrap;cursor:grab;user-select:none;touch-action:none;font:600 var(--label-size,13px)/1.2 var(--font-display);letter-spacing:var(--label-track,.02em);color:var(--label-color,#EEF5EF)}
+.label:active{cursor:grabbing}
+.label[data-role="distance"]{color:var(--distance-color,#A9B8AC);font-family:var(--font-text);font-weight:500}
+.label[data-role="weapon"]{color:var(--weapon-color,#5CE86A);font-size:calc(var(--label-size,13px) - 2px)}
+.label[data-role="tag"]{color:var(--tag-color,#FFB224);font-size:calc(var(--label-size,13px) - 3px);letter-spacing:.05em}
+.label.sel{box-shadow:inset 0 0 0 1px var(--green-300),0 0 0 1px rgba(4,8,5,.7)}
+.guide{position:absolute;pointer-events:none;background:rgba(92,232,106,.45);display:none}
+.guide.v{top:0;bottom:0;width:1px}
+.guide.h{left:0;right:0;height:1px}
+.guide.on{display:block}
+.stage-note{position:absolute;left:9px;bottom:8px;color:rgba(238,245,239,.5);font-size:10px;letter-spacing:.03em}
+.stage .corner{position:absolute;right:8px;bottom:7px;color:rgba(238,245,239,.38);font-size:10px}
+.stage[data-grid="1"]::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(190,255,198,.10) 1px,transparent 1px),linear-gradient(90deg,rgba(190,255,198,.10) 1px,transparent 1px);background-size:10% 10%}
+.toast{position:fixed;right:12px;bottom:42px;z-index:70;padding:8px 11px;border-radius:7px;background:rgba(9,16,11,.97);box-shadow:inset 0 0 0 1px var(--line-strong),0 8px 20px rgba(0,0,0,.5);font-size:11.5px;color:var(--text);opacity:0;transform:translateY(6px);transition:opacity .16s,transform .16s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.contrast{flex:none;display:flex;align-items:center;gap:6px;min-width:0;overflow-x:auto}
+.contrast span{color:var(--text-3);font-size:10.5px;white-space:nowrap}
+.contrast button{height:24px;padding:0 8px;border-radius:5px;font-size:10.5px;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line);display:inline-flex;align-items:center;gap:5px}
+.contrast button i{width:9px;height:9px;border-radius:2px;display:block}
+.contrast button[aria-pressed="true"]{color:var(--text);box-shadow:inset 0 0 0 1px var(--green-400)}
+footer{position:relative;z-index:2;height:29px;flex:none;display:flex;align-items:center;gap:8px;padding:0 11px;background:rgba(7,13,9,.96);box-shadow:inset 0 1px 0 var(--line);color:var(--text-3);font-size:10.5px}
+footer .keys{margin-left:auto;display:flex;gap:8px;white-space:nowrap}
+kbd{background:#18231a;border:1px solid #334637;border-radius:4px;padding:1px 5px;color:#dce9de;font-size:10px}
+.tip{position:fixed;z-index:80;left:0;top:0;pointer-events:none;padding:4px 7px;border-radius:5px;background:#040805;box-shadow:inset 0 0 0 1px rgba(190,255,198,.28),0 6px 16px rgba(0,0,0,.55);font-size:10.5px;opacity:0;transform:translate3d(var(--tx,0),var(--ty,0),0)}
+.tip.on{opacity:1}
+@media(max-width:640px){
+ header{height:49px;padding:0 8px}
+ .brand small{max-width:150px}
+ .status{max-width:38%;overflow:hidden;text-overflow:ellipsis}
+ .workspace{grid-template-columns:1fr;overflow-y:auto;padding:8px}
+ .inspector{max-height:300px}
+ .preview{min-height:460px}
+ .character{width:96px;height:220px}
+ .toolbar .hint{display:none}
+ footer .keys span:nth-child(n+2){display:none}
+}
+@media(prefers-reduced-motion:reduce){#app::before{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <span class="mark">N</span>
+      <div><b>NEXUS / HUD LAB</b><small>Owned game-development fixture · no runtime connection</small></div>
+    </div>
+    <span class="spacer"></span>
+    <span class="status"><i></i>Sample character</span>
+  </header>
+
+  <nav class="tabs" aria-label="HUD editor categories">
+    <button type="button" data-tab="layout" aria-selected="true">Layout</button>
+    <button type="button" data-tab="labels" aria-selected="false">Labels</button>
+    <button type="button" data-tab="type" aria-selected="false">Typography</button>
+    <button type="button" data-tab="color" aria-selected="false">Colour</button>
+    <button type="button" data-tab="presets" aria-selected="false">Presets</button>
+  </nav>
+
+  <main class="workspace">
+    <section class="inspector" aria-label="Property inspector">
+      <div class="filter"><input id="filter" type="search" placeholder="Filter properties…" aria-label="Filter properties"></div>
+      <div data-panel="layout">
+        <h2>Layout</h2>
+        <p class="sub">Drag labels in the preview. Snaps to thirds and centre.</p>
+        <div class="row"><span>Snap guides</span><label class="switch"><input type="checkbox" id="snap" checked aria-label="Snap guides"><i></i></label></div>
+        <div class="row"><span>Grid</span><label class="switch"><input type="checkbox" id="grid" aria-label="Show grid"><i></i></label></div>
+        <div class="row"><span>Preview contrast</span></div>
+        <div class="contrast" id="contrastRow" style="padding-bottom:4px"></div>
+        <div class="actions"><button class="btn" id="resetLayout" type="button">Reset layout</button></div>
+      </div>
+
+      <div data-panel="labels" hidden>
+        <h2>Labels</h2>
+        <p class="sub">Toggle and rename the sample annotations.</p>
+        <div class="row"><span>Name</span><label class="switch"><input type="checkbox" data-label-toggle="name" checked aria-label="Show name"><i></i></label></div>
+        <div class="row"><span>Distance</span><label class="switch"><input type="checkbox" data-label-toggle="distance" checked aria-label="Show distance"><i></i></label></div>
+        <div class="row"><span>Weapon</span><label class="switch"><input type="checkbox" data-label-toggle="weapon" checked aria-label="Show weapon"><i></i></label></div>
+        <div class="row"><span>Tag</span><label class="switch"><input type="checkbox" data-label-toggle="tag" checked aria-label="Show tag"><i></i></label></div>
+        <div class="row"><span>Name text</span><input type="text" id="nameText" maxlength="24" aria-label="Name text"></div>
+        <div class="row"><span>Tag text</span><input type="text" id="tagText" maxlength="16" aria-label="Tag text"></div>
+      </div>
+
+      <div data-panel="type" hidden>
+        <h2>Typography</h2>
+        <div class="row"><span>Size</span><input type="range" id="fontSize" min="10" max="20" step="1"><output id="fontSizeOut"></output></div>
+        <div class="row"><span>Weight</span><select id="fontWeight"><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></div>
+        <div class="row"><span>Tracking</span><input type="range" id="tracking" min="0" max="8" step="1"><output id="trackingOut"></output></div>
+      </div>
+
+      <div data-panel="color" hidden>
+        <h2>Colour</h2>
+        <div class="row"><span>Name</span><input type="color" id="colorName"></div>
+        <div class="row"><span>Distance</span><input type="color" id="colorDistance"></div>
+        <div class="row"><span>Weapon</span><input type="color" id="colorWeapon"></div>
+        <div class="row"><span>Tag</span><input type="color" id="colorTag"></div>
+        <div class="row"><span>Accent</span><input type="color" id="colorAccent"></div>
+      </div>
+
+      <div data-panel="presets" hidden>
+        <h2>Presets</h2>
+        <p class="sub">Appearance presets apply in one undoable step.</p>
+        <div class="actions">
+          <button class="btn primary" data-preset="compact" type="button">Compact</button>
+          <button class="btn" data-preset="classic" type="button">Classic</button>
+          <button class="btn" data-preset="minimal" type="button">Minimal</button>
+        </div>
+        <div class="actions">
+          <button class="btn" id="savePreset" type="button">Save profile</button>
+          <button class="btn" id="loadPreset" type="button">Load profile</button>
+        </div>
+        <p class="sub" id="presetState" style="margin-top:9px">No saved profile.</p>
+      </div>
+    </section>
+
+    <section class="preview" aria-label="HUD preview">
+      <div class="toolbar">
+        <button class="btn" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+        <button class="btn" id="resetAll" type="button">Reset</button>
+        <span class="hint">Arrow keys nudge selected label · snap on</span>
+      </div>
+      <div class="stage-wrap">
+        <div class="stage" id="stage" data-bg="dark">
+          <div class="character" aria-hidden="true">
+            <svg viewBox="0 0 120 260" fill="none" stroke="currentColor" stroke-width="2" opacity=".82">
+              <circle cx="60" cy="28" r="15" fill="rgba(92,232,106,.12)" stroke="#5CE86A"/>
+              <path d="M60 44v72M60 66l-26 24M60 66l26 24M60 116l-20 54M60 116l20 54" stroke="#A6F5AD" stroke-opacity=".65"/>
+              <path d="M38 90h44" stroke="#5CE86A" stroke-opacity=".28"/>
+            </svg>
+          </div>
+          <div class="label" data-role="name" id="lblName">NEXUS_DEV</div>
+          <div class="label" data-role="distance" id="lblDistance">24 m</div>
+          <div class="label" data-role="weapon" id="lblWeapon">RIFLE</div>
+          <div class="label" data-role="tag" id="lblTag">CLAN</div>
+          <div class="guide v" id="guideV"></div>
+          <div class="guide h" id="guideH"></div>
+          <div class="stage-note">Owned fixture · sample character</div>
+          <div class="corner" id="gridState">grid off</div>
+        </div>
+      </div>
+      <div class="contrast" id="contrastRow2"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>HUD layout editor</span>
+    <span class="keys"><span><kbd>Ctrl Z</kbd> undo</span><span><kbd>Ctrl Y</kbd> redo</span><span><kbd>Del</kbd> reset label</span></span>
+  </footer>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const all = (s, r = document) => [...r.querySelectorAll(s)];
+const STORE = "nx.hudEditor.v1";
+const ROLES = ["name", "distance", "weapon", "tag"];
+const BG = [
+  { id: "dark", label: "Dark", color: "#07110b" },
+  { id: "night", label: "Night", color: "#0a1430" },
+  { id: "light", label: "Light", color: "#c8d5c9" },
+  { id: "green", label: "Green", color: "#0d2b10" }
+];
+const DEFAULTS = {
+  bg: "dark",
+  snap: true,
+  grid: false,
+  labels: {
+    name: { x: 0.5, y: 0.17, text: "NEXUS_DEV", visible: true },
+    distance: { x: 0.5, y: 0.27, text: "24 m", visible: true },
+    weapon: { x: 0.62, y: 0.68, text: "RIFLE", visible: true },
+    tag: { x: 0.36, y: 0.79, text: "CLAN", visible: true }
+  },
+  type: { size: 13, weight: 600, tracking: 2 },
+  colors: { name: "#EEF5EF", distance: "#A9B8AC", weapon: "#5CE86A", tag: "#FFB224", accent: "#1FCC2C" }
+};
+const clone = v => JSON.parse(JSON.stringify(v));
+let toastTimer = 0;
+function toast(text) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = text; el.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("on"), 1800);
+}
+let state = clone(DEFAULTS);
+let undoStack = [], redoStack = [], drag = null, selected = null, lastCommit = 0;
+
+function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+function snapshot() {
+  const next = clone(state);
+  next.labels = state.labels;
+  next.type = state.type;
+  next.colors = state.colors;
+  return next;
+}
+function commit(next, key) {
+  const now = performance.now();
+  if (key && now - lastCommit < 180 && undoStack.length) {
+    state = next;
+  } else {
+    undoStack.push(clone(state));
+    if (undoStack.length > 80) undoStack.shift();
+    redoStack = [];
+    state = next;
+  }
+  lastCommit = now;
+  sync();
+  saveProfile();
+}
+function sync() {
+  const stage = $("stage");
+  stage.dataset.bg = state.bg;
+  const root = document.documentElement.style;
+  root.setProperty("--label-size", state.type.size + "px");
+  root.setProperty("--label-track", (state.type.tracking / 100).toFixed(3) + "em");
+  root.setProperty("--label-color", state.colors.name);
+  root.setProperty("--distance-color", state.colors.distance);
+  root.setProperty("--weapon-color", state.colors.weapon);
+  root.setProperty("--tag-color", state.colors.tag);
+  root.setProperty("--accent", state.colors.accent);
+  for (const role of ROLES) {
+    const el = $("lbl" + role[0].toUpperCase() + role.slice(1));
+    const v = state.labels[role];
+    el.hidden = !v.visible;
+    el.style.left = (v.x * 100) + "%";
+    el.style.top = (v.y * 100) + "%";
+    el.style.fontWeight = state.type.weight;
+    if (role === "name") el.textContent = v.text;
+  }
+  $("nameText").value = state.labels.name.text;
+  $("tagText").value = state.labels.tag.text;
+  $("fontSize").value = state.type.size;
+  $("fontSizeOut").value = state.type.size + "px";
+  $("fontWeight").value = String(state.type.weight);
+  $("tracking").value = state.type.tracking;
+  $("trackingOut").value = (state.type.tracking / 100).toFixed(2) + "em";
+  $("colorName").value = state.colors.name;
+  $("colorDistance").value = state.colors.distance;
+  $("colorWeapon").value = state.colors.weapon;
+  $("colorTag").value = state.colors.tag;
+  $("colorAccent").value = state.colors.accent;
+  $("snap").checked = state.snap;
+  $("grid").checked = state.grid;
+  $("gridState").textContent = state.grid ? "grid on" : "grid off";
+  for (const r of ROLES) all('[data-label-toggle="' + r + '"]').forEach(c => c.checked = state.labels[r].visible);
+  $("undo").disabled = undoStack.length === 0;
+  $("redo").disabled = redoStack.length === 0;
+  for (const b of all("#contrastRow button, #contrastRow2 button")) b.setAttribute("aria-pressed", String(b.dataset.bg === state.bg));
+  document.querySelector(".hint").textContent = state.snap ? "Arrow keys nudge selected label · snap on" : "Arrow keys nudge selected label · snap off";
+  $("stage").dataset.grid = state.grid ? "1" : "0";
+}
+function set(key, fn) { const next = clone(state); fn(next); commit(next, key); }
+function renderContrast() {
+  for (const host of [$("contrastRow"), $("contrastRow2")]) {
+    host.innerHTML = '<span>Contrast</span>';
+    for (const b of BG) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.bg = b.id;
+      btn.innerHTML = '<i style="background:' + b.color + '"></i>' + b.label;
+      btn.title = b.label + " preview background";
+      btn.addEventListener("click", () => set("bg", s => { s.bg = b.id; }));
+      host.append(btn);
+    }
+  }
+}
+function saveProfile() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (_) {}
+  try {
+    const saved = localStorage.getItem(STORE);
+    $("presetState").textContent = saved ? "Profile saved locally." : "No saved profile.";
+  } catch (_) { $("presetState").textContent = "Storage unavailable."; }
+}
+function loadProfile() {
+  try {
+    const raw = localStorage.getItem(STORE);
+    if (!raw) { $("presetState").textContent = "No saved profile."; return; }
+    const v = JSON.parse(raw);
+    const next = clone(DEFAULTS);
+    if (v && typeof v === "object") {
+      if (BG.some(b => b.id === v.bg)) next.bg = v.bg;
+      next.snap = typeof v.snap === "boolean" ? v.snap : next.snap;
+      next.grid = typeof v.grid === "boolean" ? v.grid : next.grid;
+      for (const r of ROLES) {
+        const l = v.labels && v.labels[r];
+        if (l && typeof l === "object") {
+          next.labels[r].x = clamp(Number(l.x) || next.labels[r].x, 0.04, 0.96);
+          next.labels[r].y = clamp(Number(l.y) || next.labels[r].y, 0.04, 0.96);
+          next.labels[r].text = String(l.text || next.labels[r].text).slice(0, 24);
+          next.labels[r].visible = l.visible !== false;
+        }
+      }
+      for (const k of ["size", "weight", "tracking"]) if (Number.isFinite(Number(v.type && v.type[k]))) next.type[k] = Number(v.type[k]);
+      for (const [k, c] of Object.entries(next.colors)) {
+        if (v.colors && /^#[0-9a-f]{6}$/i.test(v.colors[k] || "")) next.colors[k] = v.colors[k];
+      }
+    }
+    commit(next);
+    $("presetState").textContent = "Loaded saved profile.";
+  } catch (_) { $("presetState").textContent = "Saved profile is invalid."; }
+}
+function startDrag(e, role) {
+  if (e.button !== undefined && e.button !== 0) return;
+  selected = role;
+  all(".label").forEach(el => el.classList.toggle("sel", el.dataset.role === role));
+  const stage = $("stage");
+  const rect = stage.getBoundingClientRect();
+  drag = { role, rect, moved: false, startX: e.clientX, startY: e.clientY, before: clone(state) };
+  e.currentTarget.setPointerCapture?.(e.pointerId);
+  e.preventDefault();
+}
+function moveDrag(e) {
+  if (!drag) return;
+  const { rect, role } = drag;
+  let x = (e.clientX - rect.left) / rect.width;
+  let y = (e.clientY - rect.top) / rect.height;
+  x = clamp(x, 0.04, 0.96); y = clamp(y, 0.04, 0.96);
+  const vx = [0.1, 0.25, 0.5, 0.75, 0.9], vy = [0.1, 0.25, 0.5, 0.75, 0.9];
+  let gx = null, gy = null;
+  if (state.snap) {
+    for (const g of vx) if (Math.abs(x - g) < 0.018) { x = g; gx = g; }
+    for (const g of vy) if (Math.abs(y - g) < 0.018) { y = g; gy = g; }
+  }
+  const next = clone(state);
+  next.labels[role].x = x; next.labels[role].y = y;
+  state = next;
+  $("guideV").classList.toggle("on", !!gx);
+  $("guideH").classList.toggle("on", !!gy);
+  if (gx !== null) $("guideV").style.left = (gx * 100) + "%";
+  if (gy !== null) $("guideH").style.top = (gy * 100) + "%";
+  drag.moved = true;
+  syncPositions();
+}
+function syncPositions() {
+  for (const r of ROLES) {
+    const el = $("lbl" + r[0].toUpperCase() + r.slice(1));
+    el.style.left = (state.labels[r].x * 100) + "%";
+    el.style.top = (state.labels[r].y * 100) + "%";
+  }
+}
+function endDrag() {
+  if (!drag) return;
+  $("guideV").classList.remove("on");
+  $("guideH").classList.remove("on");
+  if (drag.moved) {
+    undoStack.push(drag.before);
+    if (undoStack.length > 80) undoStack.shift();
+    redoStack = [];
+  }
+  drag = null;
+  sync();
+}
+function nudge(dx, dy) {
+  if (!selected) return;
+  const next = clone(state);
+  next.labels[selected].x = clamp(next.labels[selected].x + dx, 0.04, 0.96);
+  next.labels[selected].y = clamp(next.labels[selected].y + dy, 0.04, 0.96);
+  commit(next);
+}
+function applyPreset(name) {
+  const next = clone(DEFAULTS);
+  if (name === "classic") {
+    next.bg = "dark"; next.type = { size: 14, weight: 600, tracking: 2 };
+    next.colors = { name: "#EEF5EF", distance: "#C9D3CB", weapon: "#5CE86A", tag: "#FFB224", accent: "#1FCC2C" };
+    next.labels.name = { x: 0.5, y: 0.16, text: "NEXUS_DEV", visible: true };
+    next.labels.distance = { x: 0.5, y: 0.26, text: "24 m", visible: true };
+    next.labels.weapon = { x: 0.63, y: 0.69, text: "RIFLE", visible: true };
+    next.labels.tag = { x: 0.36, y: 0.80, text: "CLAN", visible: true };
+  } else if (name === "minimal") {
+    next.bg = "night"; next.type = { size: 11, weight: 500, tracking: 1 };
+    next.colors = { name: "#F2F6F3", distance: "#A9B8AC", weapon: "#A6F5AD", tag: "#93A096", accent: "#5CE86A" };
+    next.labels.tag.visible = false; next.labels.weapon.visible = false;
+    next.labels.name = { x: 0.5, y: 0.15, text: "DEV_01", visible: true };
+    next.labels.distance = { x: 0.5, y: 0.24, text: "12 m", visible: true };
+  }
+  commit(next);
+}
+/* Tabs */
+const tabs = all(".tabs button");
+function activateTab(btn) {
+  for (const b of tabs) b.setAttribute("aria-selected", String(b === btn));
+  for (const p of all("[data-panel]")) p.hidden = p.dataset.panel !== btn.dataset.tab;
+  $("filter").value = "";
+  filterRows();
+}
+function filterRows() {
+  const q = $("filter").value.trim().toLowerCase();
+  const panel = document.querySelector("[data-panel]:not([hidden])");
+  if (!panel) return;
+  for (const row of panel.querySelectorAll(".row")) {
+    row.style.display = !q || row.textContent.toLowerCase().includes(q) ? "" : "none";
+  }
+}
+tabs.forEach((b, i) => {
+  b.addEventListener("click", () => activateTab(b));
+  b.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const n = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      activateTab(n); n.focus();
+    }
+  });
+});
+/* Controls */
+all("[data-label-toggle]").forEach(c => c.addEventListener("change", e => {
+  const r = e.target.dataset.labelToggle;
+  set("label", s => { s.labels[r].visible = e.target.checked; });
+}));
+$("nameText").addEventListener("input", e => set("nameText", s => { s.labels.name.text = e.target.value.slice(0, 24); }));
+$("tagText").addEventListener("input", e => set("tagText", s => { s.labels.tag.text = e.target.value.slice(0, 16); }));
+$("fontSize").addEventListener("input", e => set("size", s => { s.type.size = Number(e.target.value); }));
+$("fontWeight").addEventListener("change", e => set("weight", s => { s.type.weight = Number(e.target.value); }));
+$("tracking").addEventListener("input", e => set("tracking", s => { s.type.tracking = Number(e.target.value); }));
+for (const key of ["name", "distance", "weapon", "tag", "accent"]) {
+  const el = $("color" + key[0].toUpperCase() + key.slice(1));
+  el.addEventListener("input", e => set("color", s => { s.colors[key] = e.target.value; }));
+}
+$("snap").addEventListener("change", e => set("snap", s => { s.snap = e.target.checked; }));
+$("grid").addEventListener("change", e => set("grid", s => { s.grid = e.target.checked; }));
+$("undo").addEventListener("click", () => {
+  if (!undoStack.length) return;
+  redoStack.push(clone(state)); state = undoStack.pop(); sync(); saveProfile();
+});
+$("redo").addEventListener("click", () => {
+  if (!redoStack.length) return;
+  undoStack.push(clone(state)); state = redoStack.pop(); sync(); saveProfile();
+});
+$("resetAll").addEventListener("click", () => commit(clone(DEFAULTS)));
+$("resetLayout").addEventListener("click", () => {
+  const next = clone(state);
+  next.labels = clone(DEFAULTS.labels); next.snap = true; next.grid = false;
+  commit(next);
+});
+$("filter").addEventListener("input", filterRows);
+$("savePreset").addEventListener("click", () => { saveProfile(); toast("Profile saved"); });
+$("loadPreset").addEventListener("click", () => { loadProfile(); toast("Profile loaded"); });
+all("[data-preset]").forEach(b => b.addEventListener("click", () => { applyPreset(b.dataset.preset); toast("Preset applied"); }));
+/* Labels and drag */
+for (const r of ROLES) {
+  const el = $("lbl" + r[0].toUpperCase() + r.slice(1));
+  el.dataset.role = r;
+  el.addEventListener("pointerdown", e => startDrag(e, r));
+  el.addEventListener("dblclick", () => {
+    selected = r;
+    activateTab(tabs.find(t => t.dataset.tab === "labels"));
+    $("nameText").focus();
+  });
+}
+$("stage").addEventListener("pointermove", moveDrag);
+$("stage").addEventListener("pointerup", endDrag);
+$("stage").addEventListener("pointercancel", endDrag);
+/* Keyboard */
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input,select,textarea")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).click(); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); $("redo").click(); return; }
+  if (!selected) return;
+  const step = e.shiftKey ? 0.05 : 0.01;
+  if (e.key === "ArrowLeft") { e.preventDefault(); nudge(-step, 0); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); nudge(step, 0); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); nudge(0, -step); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); nudge(0, step); }
+  else if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault(); set("resetLabel", s => { s.labels[selected] = clone(DEFAULTS.labels[selected]); });
+  }
+});
+/* Tooltip */
+const tip = $("tip");
+document.addEventListener("pointerenter", e => {
+  const t = e.target.closest && e.target.closest("[title]");
+  if (!t) return;
+  tip.textContent = t.getAttribute("title");
+  const r = t.getBoundingClientRect();
+  tip.classList.add("on");
+  tip.style.setProperty("--tx", Math.max(6, Math.min(innerWidth - 160, r.left)) + "px");
+  tip.style.setProperty("--ty", (r.bottom + 6) + "px");
+}, true);
+document.addEventListener("pointerleave", e => { if (e.target.closest && e.target.closest("[title]")) tip.classList.remove("on"); }, true);
+/* Boot */
+renderContrast();
+activateTab(tabs[0]);
+sync();
+</script>
+</body>
+</html>
