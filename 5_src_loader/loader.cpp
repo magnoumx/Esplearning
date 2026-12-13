@@ -761,6 +761,86 @@ static void reset_transport_registry(void) {
     RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\NxPort");
 }
 
+/* Stored-ZIP extractor. The pack is built with method 0 so the loader needs
+ * no tar.exe child, no temp zip and no inflate dependency. Local headers are
+ * walked in order; a compressed entry is rejected instead of silently writing
+ * a corrupt PNG.
+ */
+static bool read_bytes_w(const std::wstring& path, std::vector<unsigned char>& out) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= 0 || size.QuadPart > (24u << 20)) {
+        CloseHandle(h); return false;
+    }
+    out.resize((size_t)size.QuadPart);
+    DWORD got = 0;
+    bool ok = ReadFile(h, out.data(), (DWORD)out.size(), &got, nullptr) && got == out.size();
+    CloseHandle(h);
+    return ok;
+}
+
+static bool write_bytes_w(const std::wstring& path, const unsigned char* data, size_t size) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD wrote = 0;
+    bool ok = WriteFile(h, data, (DWORD)size, &wrote, nullptr) && wrote == size;
+    CloseHandle(h);
+    return ok;
+}
+
+static bool ensure_dir_tree(const std::wstring& path) {
+    if (path.empty()) return false;
+    for (size_t i = 0; i < path.size(); ++i) {
+        if (path[i] != L'\\' && path[i] != L'/') continue;
+        if (i < 3) continue;                    /* drive root / UNC prefix */
+        std::wstring part = path.substr(0, i);
+        if (!CreateDirectoryW(part.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
+            return false;
+    }
+    return CreateDirectoryW(path.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+static unsigned rd32(const unsigned char* p) {
+    return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24);
+}
+static unsigned rd16(const unsigned char* p) {
+    return (unsigned)p[0] | ((unsigned)p[1] << 8);
+}
+
+static bool unzip_store(const unsigned char* data, size_t size, const std::wstring& outdir) {
+    if (!data || size < 30 || !ensure_dir_tree(outdir)) return false;
+    size_t off = 0;
+    int files = 0;
+    while (off + 30 <= size) {
+        const unsigned char* h = data + off;
+        if (rd32(h) != 0x04034b50u) break;
+        unsigned method = rd16(h + 8);
+        unsigned comp = rd32(h + 18);
+        unsigned name_len = rd16(h + 26);
+        unsigned extra_len = rd16(h + 28);
+        if (method != 0 || name_len == 0 || name_len > 260 ||
+            off + 30 + name_len + extra_len + comp > size)
+            return false;
+        std::string name((const char*)h + 30, name_len);
+        if (name.find("..") != std::string::npos || name[0] == '/' ||
+            name[0] == '\\' || name.find(':') != std::string::npos)
+            return false;
+        for (char& c : name) if (c == '/') c = '\\';
+        std::wstring target = outdir + L"\\" + utf8_to_wide(name);
+        size_t slash = target.find_last_of(L"\\/");
+        if (slash != std::wstring::npos && !ensure_dir_tree(target.substr(0, slash)))
+            return false;
+        const unsigned char* body = h + 30 + name_len + extra_len;
+        if (!write_bytes_w(target, body, comp)) return false;
+        ++files;
+        off += 30 + name_len + extra_len + comp;
+    }
+    return files > 0;
+}
+
 /* Install the sprite pack that ships inside this executable. The overlay
  * reads <home>\icons\*.png; a missing pack only downgrades icons to vector
  * glyphs, so a failure here is a warning, not an abort.
@@ -775,21 +855,10 @@ static int install_icons(const std::vector<unsigned char>& blob) {
     char probe[MAX_PATH];
     snprintf(probe, sizeof probe, "%s\\car_longhorn_wild_1.png", dir);
     if (GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES) return 1;
-    const std::wstring tmp = make_temp_dir();
-    const std::wstring zip = tmp + L"\\icons.zip";
-    bool ok = false;
-    if (write_blob(zip, blob)) {
-        wchar_t args[600];
-        swprintf_s(args, L"-xf \"%ls\" -C \"%hs\"", zip.c_str(), dir);
-        HANDLE proc = nullptr;
-        if (spawn(L"C:\\Windows\\System32\\tar.exe", args, tmp, &proc)) {
-            WaitForSingleObject(proc, 30000);
-            CloseHandle(proc);
-            ok = GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES;
-        }
-    }
-    DeleteFileW(zip.c_str());
-    RemoveDirectoryW(tmp.c_str());
+    std::wstring dirw = utf8_to_wide(dir);
+    bool ok = unzip_store(blob.data(), blob.size(), dirw) &&
+              GetFileAttributesW((dirw + L"\\icons.index").c_str()) != INVALID_FILE_ATTRIBUTES &&
+              GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES;
     return ok ? 2 : 0;
 }
 
@@ -1354,16 +1423,11 @@ static bool sync_icons(void) {
 
     std::wstring target = icons + L"\\" + utf8_to_wide(sha);
     if (!make_dir(target)) { DeleteFileW(zip_path.c_str()); return false; }
-    wchar_t args[1024];
-    swprintf_s(args, L"-xf \"%ls\" -C \"%ls\"", zip_path.c_str(), target.c_str());
-    bool extracted = false;
-    HANDLE proc = nullptr;
-    if (spawn(L"C:\\Windows\\System32\\tar.exe", args, staging, &proc)) {
-        WaitForSingleObject(proc, 30000);
-        CloseHandle(proc);
-        extracted = GetFileAttributesW((target + L"\\icons.index").c_str()) != INVALID_FILE_ATTRIBUTES &&
-                    count_pngs(target) > 100;
-    }
+    std::vector<unsigned char> zip_bytes;
+    bool extracted = read_bytes_w(zip_path, zip_bytes) &&
+                     unzip_store(zip_bytes.data(), zip_bytes.size(), target) &&
+                     GetFileAttributesW((target + L"\\icons.index").c_str()) != INVALID_FILE_ATTRIBUTES &&
+                     count_pngs(target) > 100;
     DeleteFileW(zip_path.c_str());
     if (!extracted) { RemoveDirectoryW(target.c_str()); return false; }
 
@@ -1516,9 +1580,18 @@ int wmain(int argc, wchar_t** argv) {
     con_init();
     banner();
 
-    /* Refuse a debugger unless the operator asked for one. Cheap, and it stops
-     * the usual "open it in x64dbg and patch the branch" first attempt.
-     */
+    /* Headless icon sync for the UD/install check: no key, no driver, no
+     * game. Returns 0 only when the live pack is extracted in-process and
+     * current.txt points at it. */
+    for (int i = 1; i < argc; ++i) {
+        if (!wcscmp(argv[i], L"--sync-icons")) {
+            bool ok = sync_icons();
+            if (ok) out("ICON_SYNC_OK\n"); else fail("icon sync failed");
+            return ok ? 0 : 1;
+        }
+    }
+
+    /* Debug check */
     bool allow_debug = false;
     for (int i = 1; i < argc; ++i)
         if (!wcscmp(argv[i], L"--allow-debug")) allow_debug = true;

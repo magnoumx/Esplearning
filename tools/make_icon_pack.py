@@ -63,10 +63,13 @@ def main() -> int:
     entries = sorted(set(entries))
 
     fixed_date = (2026, 1, 1, 0, 0, 0)
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    # Stored entries let the loader extract the pack in-process without a
+    # tar.exe child or an inflate dependency. The sprite set is ~2 MB, well
+    # inside the worker's 24 MB cap.
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
         def add(arcname, data):
             info = zipfile.ZipInfo(arcname, date_time=fixed_date)
-            info.compress_type = zipfile.ZIP_DEFLATED
+            info.compress_type = zipfile.ZIP_STORED
             info.external_attr = (0o644 & 0xFFFF) << 16
             zf.writestr(info, data)
 

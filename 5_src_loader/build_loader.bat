@@ -50,7 +50,9 @@ pack_payload.exe "%SRC%\driver.sys"          payload\driver.enc  || goto fail
 pack_payload.exe "%SRC%\WebView2Loader.dll"  payload\wv2.enc     || goto fail
 pack_payload.exe "%SRC%\RTCore64.sys"       payload\\carrier.enc  || goto fail
 if not exist "..\2_src_port\icons" ( echo [ERROR] icon pack missing - run tools\extract_icons.py & exit /b 1 )
-tar -a -c -f payload\icons.zip -C "..\2_src_port\icons" . || goto fail
+if exist "..\dist\iconpack_embed" rmdir /s /q "..\dist\iconpack_embed"
+python ..\tools\make_icon_pack.py --out ..\dist\iconpack_embed --version embed || goto fail
+copy /Y "..\dist\iconpack_embed\robrun-icons-embed.zip" payload\icons.zip >nul || goto fail
 pack_payload.exe payload\icons.zip           payload\icons.enc   || goto fail
 
 REM NEXUS_ALLOW_UNSIGNED=1: the deployed auth backend does not sign replies yet
