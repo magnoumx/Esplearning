@@ -6,10 +6,10 @@
 # which means an identical image. Regenerate only after an intended change to
 # what is drawn:
 #     powershell -File tools/verify_render.ps1 -Update
-all,crowd,471debbb206ea725,14186
+all,crowd,dc80c853ddff3f88,11972
 boxes,crowd,b83f5ba8018856f3,8908
-skeleton,crowd,ae2727cb87dc03c1,5884
-labels,crowd,76acdd2073af2b8d,6228
+skeleton,crowd,ba304d0ecf04efb9,4156
+labels,crowd,6be2d594bba6b3e0,5742
 head,crowd,f396e7be302b5b31,4156
 oof,crowd,2e108f5cfe516d85,4340
 radar,crowd,63f72aaa0e77eda3,4770
