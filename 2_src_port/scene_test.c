@@ -956,7 +956,7 @@ int main(int argc, char** argv) {
         gpu_digest_off();
     }
     int result_ok = st.frames == ticks - st.dropped;
-    if (perf_gate && p95 > 50.0) result_ok = 0;
+    if (perf_gate && p95 > 2.0) result_ok = 0;
     printf("RESULT %s\n", result_ok ? "OK" : "MISMATCH");
     return result_ok ? 0 : 1;
 }
