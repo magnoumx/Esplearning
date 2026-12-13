@@ -98,7 +98,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             /* Name sits one row higher so the weapon line above the head has
              * room; the plate and weapon never overlap. */
             float lx = fx;
-            float ty = label_place(fx, by - th - (b->show_weapon ? 17.0f : 4.0f), tw, th, &lx);
+            float ty = label_place(fx, by - th - 4.0f, tw, th, &lx);
             /* Role bar only, no slab behind the text: an outline keeps the
              * glyphs readable and the scene stays visible through them. */
             if (b->name_plate) {
@@ -134,7 +134,7 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             if (wsize < 6.0f) wsize = 6.0f;
             if (wsize > (float)b->weapon_icon_size * 0.75f)
                 wsize = (float)b->weapon_icon_size * 0.75f;
-            float wx = fx, wy = label_place(fx, by - wsize * 2.0f - 4.0f,
+            float wx = fx, wy = label_place(fx, by - wsize * 2.0f - (b->show_name ? 20.0f : 4.0f),
                                             wsize * 2.0f + 8.0f, wsize * 2.0f + 6.0f, &wx);
             ICON_KIND wk = icon_weapon(p->weapon);
             RGBA wcol = style_contrast(style_slot(7));

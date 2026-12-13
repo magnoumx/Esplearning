@@ -24,7 +24,7 @@ extern "C" {
     X(streamproof, 1, 0, 1) \
     X(show_box, 1, 0, 1) \
     X(show_skeleton, 1, 0, 1) \
-    X(show_name, 1, 0, 1) \
+    X(show_name, 0, 0, 1) \
     X(show_armor, 1, 0, 1) \
     X(show_distance, 1, 0, 1) \
     X(show_weapon, 1, 0, 1) \
@@ -147,8 +147,8 @@ extern "C" {
     X(radar_cone, 1, 0, 1) \
     X(fade_start, 2500, 0, 200000) \
     X(show_box_fill, 0, 0, 1) \
-    X(name_plate, 1, 0, 1) \
-    X(show_role_tag, 1, 0, 1) \
+    X(name_plate, 0, 0, 1) \
+    X(show_role_tag, 0, 0, 1) \
     X(show_radar_local, 1, 0, 1) \
     X(skel_style, 0, 0, 2) \
     X(skel_joints, 1, 0, 1) \

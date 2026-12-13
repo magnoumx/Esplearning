@@ -217,10 +217,10 @@ static int role_has(const char* role, const char* fragment) {
 
 RGBA style_role(const char* role) {
     if (!role) return 0;
-    if (role_has(role, "cop") || role_has(role, "police")) return style_slot(2);
-    if (role_has(role, "robber")) return style_slot(1);
-    if (role_has(role, "hubber") || role_has(role, "civilian")) return style_slot(3);
-    if (role_has(role, "citizen")) return style_slot(3);
+    if (role_has(role, "cop") || role_has(role, "police")) return RRGB(80, 150, 255);
+    if (role_has(role, "robber")) return RRGB(255, 85, 85);
+    if (role_has(role, "hubber") || role_has(role, "civilian")) return RRGB(110, 225, 175);
+    if (role_has(role, "citizen")) return RRGB(110, 225, 175);
     return 0;
 }
 

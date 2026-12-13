@@ -141,15 +141,15 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
             unsigned a = (unsigned)(b->bar_opacity * 255 / 100);
             RGBA track = NX_RGBA(a > 120 ? (a / 2) : 60, NX_INK);
             RGBA hfill = (fill & 0x00FFFFFFu) | (a << 24);
-            float hx = bx - barw - 4.0f;
+            float hx = bx - barw;
             float filled = bh * (float)hp / 100.0f;
             r_fill(hx, by, barw, bh, track);
             r_fill(hx, by + bh - filled, barw, filled, hfill);
             int ar = rr_armor_pct(p);
-            if (b->show_armor && ar >= 0) {
+            if (b->show_armor && ar > 0) {
                 RGBA afill = style_slot(9);
                 afill = (afill & 0x00FFFFFFu) | (a << 24);
-                float ax = bx + bw + 4.0f;
+                float ax = bx + bw;
                 float afilled = bh * (float)ar / 100.0f;
                 r_fill(ax, by, barw, bh, track);
                 r_fill(ax, by + bh - afilled, barw, afilled, afill);

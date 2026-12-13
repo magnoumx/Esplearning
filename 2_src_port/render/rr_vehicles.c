@@ -213,7 +213,8 @@ void draw_vehicle_marker(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int v
 
     BR_Config* b = br_get();
     if (!b) return;
-    RGBA color = style_slot(10);
+    RGBA color = (p->occupants_known && p->occupants > 0)
+        ? RRGB(255, 80, 80) : style_slot(10);
     int mode = b->vehicle_label;
     int shape = b->vehicle_shape;
     if (shape) draw_vehicle_outline(p, cam, vw, vh, color, 1.6f);
