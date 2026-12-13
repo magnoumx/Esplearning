@@ -132,21 +132,27 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
                        k < lit ? fill : NX_RGBA(120, NX_INK));
             }
         } else {
-            /* Spec: 6 px rail on the left edge. The track is a translucent
-             * column so the unfilled part still reads as a bar, and the
-             * armour rail sits beside it in blue when the state is known. */
-            float bw3 = 6.0f;
-            float bx3 = bx - bw3 - 4.0f;
+            /* Full-height left health rail and right armor rail, no numbers.
+             * Both use the same width and bounding-box span so the pair reads
+             * as one clean silhouette. */
+            float barw = (float)b->bar_width;
+            if (barw < 2.0f) barw = 2.0f;
+            if (barw > 10.0f) barw = 10.0f;
+            unsigned a = (unsigned)(b->bar_opacity * 255 / 100);
+            RGBA track = NX_RGBA(a > 120 ? (a / 2) : 60, NX_INK);
+            RGBA hfill = (fill & 0x00FFFFFFu) | (a << 24);
+            float hx = bx - barw - 4.0f;
             float filled = bh * (float)hp / 100.0f;
-            r_fill(bx3, by, bw3, bh, NX_RGBA(110, NX_INK));
-            r_fill(bx3, by + bh - filled, bw3, filled, fill);
+            r_fill(hx, by, barw, bh, track);
+            r_fill(hx, by + bh - filled, barw, filled, hfill);
             int ar = rr_armor_pct(p);
             if (b->show_armor && ar >= 0) {
-                float aw3 = 3.0f;
-                float ax3 = bx3 - aw3 - 2.0f;
+                RGBA afill = style_slot(9);
+                afill = (afill & 0x00FFFFFFu) | (a << 24);
+                float ax = bx + bw + 4.0f;
                 float afilled = bh * (float)ar / 100.0f;
-                r_fill(ax3, by, aw3, bh, NX_RGBA(90, NX_INK));
-                r_fill(ax3, by + bh - afilled, aw3, afilled, style_slot(9));
+                r_fill(ax, by, barw, bh, track);
+                r_fill(ax, by + bh - afilled, barw, afilled, afill);
             }
             if (b->health_numbers && bw > 26.0f) {
                 char hbuf[8];
@@ -154,7 +160,7 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
                 if (p->max_health > 0 && shown > p->max_health) shown = p->max_health;
                 snprintf(hbuf, sizeof hbuf, "%d", shown);
                 gpu_font(9.0f);
-                r_text(bx3 - 2.0f, by + bh * 0.5f - 4.5f, hbuf, fill, RT_RIGHT | RT_OUTLINE);
+                r_text(hx - 2.0f, by + bh * 0.5f - 4.5f, hbuf, hfill, RT_RIGHT | RT_OUTLINE);
             }
         }
     }

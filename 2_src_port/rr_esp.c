@@ -2160,10 +2160,10 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all", SCENE_CROWD, "b7107a05df8f5078", 11950 },
-        { "b0xes", SCENE_CROWD, "bc98873fa71bc0a1",  8908 },
+        { "all", SCENE_CROWD, "84bcb29d015c75a4", 11288 },
+        { "b0xes", SCENE_CROWD, "b3ffdfad399e1917",  7828 },
         { "skeleton", SCENE_CROWD, "f8dbd59cb8fe4d23", 4156 },
-        { "labels", SCENE_CROWD, "c8ec8ee295422d3e", 5720 },
+        { "labels", SCENE_CROWD, "a68bfeedf32a752c", 6138 },
         { "head", SCENE_CROWD, "f8ca0b6d6a6b668f", 4156 },
         { "oof", SCENE_CROWD, "02e6cf120ebb0c63", 4340 },
         { "r4dar", SCENE_CROWD, "d0b12d838dc33e7b", 4770 },

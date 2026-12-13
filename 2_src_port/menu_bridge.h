@@ -81,7 +81,7 @@ extern "C" {
     X(loot_tier_epic, 1, 0, 1) \
     X(loot_tier_legendary, 1, 0, 1) \
     X(loot_tier_exotic, 1, 0, 1) \
-    X(vehicle_chams, 1, 0, 1) \
+    X(vehicle_chams, 0, 0, 1) \
     X(show_containers, 0, 0, 1) \
     X(show_doors, 0, 0, 1) \
     X(show_dropped_loot, 0, 0, 1) \
@@ -136,7 +136,7 @@ extern "C" {
     X(image_filter, 0, 0, 1) \
     /* Quality and per-element toggles. Every visual the renderer draws that a
      * user may want gone has a switch here rather than a fixed decision. */ \
-    X(box_style, 1, 0, 3) \
+    X(box_style, 0, 0, 3) \
     /* Fade the box and name toward the far end of the range: near contacts stay
      * solid, distant ones recede, which is what makes a busy screen readable. */ \
     X(box_fade, 1, 0, 1) \
@@ -150,10 +150,12 @@ extern "C" {
     X(name_plate, 1, 0, 1) \
     X(show_role_tag, 1, 0, 1) \
     X(show_radar_local, 1, 0, 1) \
-    X(skel_style, 1, 0, 2) \
-    X(skel_joints, 0, 0, 1) \
-    X(health_style, 1, 0, 2) \
+    X(skel_style, 0, 0, 2) \
+    X(skel_joints, 1, 0, 1) \
+    X(health_style, 0, 0, 2) \
     X(health_numbers, 0, 0, 1) \
+    X(bar_width, 6, 2, 10) \
+    X(bar_opacity, 90, 10, 100) \
     X(show_fps_warn, 1, 0, 1) \
     X(name_distance, 35000, 0, 200000) \
     X(detail_distance, 35000, 0, 200000) \

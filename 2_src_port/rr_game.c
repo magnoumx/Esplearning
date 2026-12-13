@@ -9435,7 +9435,11 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->vel = track_velocity(snap[i].obj, sampled_pos, tnow);
         p->vel_at = tnow;
         if (snap[i].cham_ready) p->cham_rig = snap[i].cham_native[0];
-        p->health = (snap[i].health >= 0) ? snap[i].health : -1;
+        /* Remote battle models frequently expose -1 while max health is
+         * present. A full rail is the only honest default before damage is
+         * replicated; the fill then follows the live value when it appears. */
+        p->health = (snap[i].health >= 0) ? snap[i].health
+                  : (snap[i].max_health > 0 ? snap[i].max_health : -1);
         if (snap[i].max_health > 0) p->max_health = snap[i].max_health;
         /* Health fallback: Data 0x40 -> PrivateData 0x28 -> Health 0x38.
          * The simulated model carries the private data for the drawn pose when
@@ -9645,6 +9649,30 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         p->valid = 1;
         written++;
     }
+
+    /* The roster can expose the same character through two models while a
+     * respawn/slot swap settles. Two plates with the same name and nearly the
+     * same screen position looked like one label printed twice. Keep one row
+     * per id; the local row is never dropped. */
+    for (int i = 0; i < written; ++i) {
+        if (!out[i].valid || out[i].is_vehicle || out[i].is_loot || out[i].local) continue;
+        for (int j = i + 1; j < written; ++j) {
+            if (!out[j].valid || out[j].is_vehicle || out[j].is_loot || out[j].local) continue;
+            int same_id = out[i].id && out[j].id && out[i].id == out[j].id;
+            int same_name = out[i].name[0] && strcmp(out[i].name, out[j].name) == 0;
+            float dx = out[i].pos.x - out[j].pos.x;
+            float dy = out[i].pos.y - out[j].pos.y;
+            float dz = out[i].pos.z - out[j].pos.z;
+            int close = (dx * dx + dy * dy + dz * dz) < 0.7f;
+            if (same_id || (same_name && close)) out[j].valid = 0;
+        }
+    }
+    int compact = 0;
+    for (int i = 0; i < written; ++i) if (out[i].valid) {
+        if (compact != i) out[compact] = out[i];
+        ++compact;
+    }
+    written = compact;
 
     written=apply_hide_signals(out,written,max,vehicle_world,hide_slots,nhide_slots,hide_slots_known,hide_snap,nhide);
     written = update_hide_guesses(out, written, max, vehicle_world, hide_snap, nhide, tnow);

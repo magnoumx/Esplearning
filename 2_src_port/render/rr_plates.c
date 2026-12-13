@@ -189,14 +189,6 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
         float cy2 = label_place(fx, by + bh + 15.0f, cw2, 11.0f, &cx2);
         r_text(cx2, cy2, "CRCH", style_slot(7), RT_CENTER | RT_OUTLINE);
     }
-    if (b->show_armor && p->armor > 0) {
-        /* Armour is a status glyph now, not a second word competing with the
-         * name and weapon. One shield above the head reads at a glance. */
-        float asz = 12.0f;
-        float ax = fx, ay = label_place(fx, by - 27.0f, asz, asz, &ax);
-        if (!icon_pack_draw("ui_Armor_Unbroken", ICON_ARMOR, ax, ay, asz, style_slot(9)))
-            icon_draw(ICON_ARMOR, ax, ay, asz, style_slot(9), 1.1f);
-    }
     if (p->dead) {
         gpu_font(10.0f);
         r_text(fx, by + bh * 0.5f, "DOWN", style_slot(5), RT_CENTER | RT_OUTLINE);
