@@ -75,3 +75,11 @@ icon_draw(cell, x, y, size, color, alpha)
 - Images are decoded lazily by path and released on shutdown/device-generation change. Missing entries fall back to the category sprite, then the vector glyph, then text.
 - `NX_ICON_DIR` overrides the directory for diagnostics and the offline harness.
 - Encrypted/memory-only pack mode is planned but not shipped; the current UD posture is hash-named install directories, no `%TEMP%` zip, no `tar.exe` child, and owner ACLs.
+
+## 7. Endpoints and rollback
+
+- `GET /api/assets/icons/manifest` — public manifest: `schema`, `version`, `sha256`, `size`, `count`, `zip`, `sig`.
+- `GET|HEAD /api/assets/icons/pack/<sha>.zip` — immutable archive; `X-File-SHA256` must match the manifest.
+- `POST /api/admin/assets/icons` — owner-only upload (`Authorization: Bearer <ADMIN_KEY>`); the worker stores the archive in `AUTH_KV` and writes the manifest only after the archive exists.
+- Installed layout: `<root>\assets\icons\<sha>\` plus `current.txt` (`schema`, `sha256`, `dir`, `count`).
+- Rollback: keep the previous `<sha>` directory; on a failed verify/extract, do not move `current.txt`. Delete only temporary staging after success. The embedded `icons.enc` remains the offline fallback.
