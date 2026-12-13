@@ -1424,11 +1424,16 @@ BR_Config* br_get(void){
      * a live probe can verify world/skeleton/health paths without driving the
      * menu. The exit path skips br_config_save() under the same switch. */
     static int forced = -1;
+    static int force_applied = 0;
     if (forced < 0) {
         const char* e = getenv("NX_QA_VIS");
         forced = (e && *e && *e != '0') ? 1 : 0;
     }
-    if (forced) {
+    /* Apply the probe defaults ONCE. Re-applying every br_get() call made
+     * every menu toggle look dead under NX_QA_VIS=1: the render thread
+     * overwrote cham_on/show_skeleton/show_box back to 1 before each frame. */
+    if (forced && !force_applied) {
+        force_applied = 1;
         BR_Config* c = &g_br_inst;
         c->master_player = c->master_loot = c->master_world = 1;
         c->show_box = c->show_skeleton = c->show_name = c->show_health = 1;
