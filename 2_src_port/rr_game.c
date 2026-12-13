@@ -9490,6 +9490,14 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
             if (g_pose_diag_enabled && !p->local) { if (mesh_ok) ++g_pose_diag.success; else ++g_pose_diag.failed; }
         }
         else if (g_pose_diag_enabled && !p->local && !p->hidden_in_object && !snap[i].mesh_h) ++g_pose_diag.missing_rig;
+        if (p->inveh) {
+            static LONG sl;
+            if (InterlockedIncrement(&sl) <= 24)
+                dlog("[seated] id=%d mesh_h=%llX ok=%d full=%d cham=%d nb=%d skel=%llX",
+                     p->id, (unsigned long long)snap[i].mesh_h, mesh_ok,
+                     p->full_rig, p->cham_valid, p->nbones,
+                     (unsigned long long)snap[i].skel);
+        }
         if ((!mesh_ok || !p->full_rig) && !p->hidden_in_object &&
 #ifndef RR_INTERNAL
             !p->local &&

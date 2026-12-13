@@ -302,21 +302,42 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
             float shoulder = sw * 0.28f;
             float hip_w = sw * 0.18f;
             gpu_pen(col, pen);
-            r_line(cx, neck_y, cx, hip_y);
-            r_line(cx, neck_y, cx - shoulder, neck_y + bh * 0.10f);
-            r_line(cx, neck_y, cx + shoulder, neck_y + bh * 0.10f);
-            r_line(cx - shoulder, neck_y + bh * 0.10f, cx - shoulder * 1.25f, hip_y);
-            r_line(cx + shoulder, neck_y + bh * 0.10f, cx + shoulder * 1.25f, hip_y);
-            r_line(cx, hip_y, cx - hip_w, knee_y);
-            r_line(cx, hip_y, cx + hip_w, knee_y);
-            r_line(cx - hip_w, knee_y, cx - hip_w, foot_y);
-            r_line(cx + hip_w, knee_y, cx + hip_w, foot_y);
-            r_fill_ellipse(cx, head_y, 4.0f, 4.0f, col);
-            if (b->skel_joints) {
-                r_fill_ellipse(cx, neck_y, 2.5f, 2.5f, col);
-                r_fill_ellipse(cx, hip_y, 2.5f, 2.5f, col);
-                r_fill_ellipse(cx - hip_w, knee_y, 2.5f, 2.5f, col);
-                r_fill_ellipse(cx + hip_w, knee_y, 2.5f, 2.5f, col);
+            if (p->inveh) {
+                float knee_fwd = sw * 0.42f;
+                float wheel_y = neck_y + bh * 0.22f;
+                r_line(cx, neck_y, cx, hip_y);
+                r_line(cx, neck_y, cx - shoulder, neck_y + bh * 0.08f);
+                r_line(cx, neck_y, cx + shoulder, neck_y + bh * 0.08f);
+                r_line(cx - shoulder, neck_y + bh * 0.08f, cx - shoulder * 1.55f, wheel_y);
+                r_line(cx + shoulder, neck_y + bh * 0.08f, cx + shoulder * 1.55f, wheel_y);
+                r_line(cx, hip_y, cx - knee_fwd, knee_y);
+                r_line(cx, hip_y, cx + knee_fwd, knee_y);
+                r_line(cx - knee_fwd, knee_y, cx - knee_fwd * 1.15f, foot_y);
+                r_line(cx + knee_fwd, knee_y, cx + knee_fwd * 1.15f, foot_y);
+                r_fill_ellipse(cx, head_y, 4.0f, 4.0f, col);
+                if (b->skel_joints) {
+                    r_fill_ellipse(cx, neck_y, 2.5f, 2.5f, col);
+                    r_fill_ellipse(cx, hip_y, 2.5f, 2.5f, col);
+                    r_fill_ellipse(cx - knee_fwd, knee_y, 2.5f, 2.5f, col);
+                    r_fill_ellipse(cx + knee_fwd, knee_y, 2.5f, 2.5f, col);
+                }
+            } else {
+                r_line(cx, neck_y, cx, hip_y);
+                r_line(cx, neck_y, cx - shoulder, neck_y + bh * 0.10f);
+                r_line(cx, neck_y, cx + shoulder, neck_y + bh * 0.10f);
+                r_line(cx - shoulder, neck_y + bh * 0.10f, cx - shoulder * 1.25f, hip_y);
+                r_line(cx + shoulder, neck_y + bh * 0.10f, cx + shoulder * 1.25f, hip_y);
+                r_line(cx, hip_y, cx - hip_w, knee_y);
+                r_line(cx, hip_y, cx + hip_w, knee_y);
+                r_line(cx - hip_w, knee_y, cx - hip_w, foot_y);
+                r_line(cx + hip_w, knee_y, cx + hip_w, foot_y);
+                r_fill_ellipse(cx, head_y, 4.0f, 4.0f, col);
+                if (b->skel_joints) {
+                    r_fill_ellipse(cx, neck_y, 2.5f, 2.5f, col);
+                    r_fill_ellipse(cx, hip_y, 2.5f, 2.5f, col);
+                    r_fill_ellipse(cx - hip_w, knee_y, 2.5f, 2.5f, col);
+                    r_fill_ellipse(cx + hip_w, knee_y, 2.5f, 2.5f, col);
+                }
             }
         }
     }
