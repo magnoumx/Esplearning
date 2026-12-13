@@ -51,3 +51,10 @@ NX_ICONS=1 scene_test.exe --digest --scene=vehicles --png=<dir>
 `Nexus.exe` extracts the zip to `<home>\icons` when the probe file is absent
 (`install_icons`), so a fresh machine gets the pack with no extra step. The
 overlay only needs the directory; a missing pack degrades to vector glyphs.
+
+## 2026-12-13 update
+
+- Preferred pack: 374 entries, SHA-256 `735745ba92db8a5d1322c32ee16914fc35ccc06589d4de9a4ac1c200bd1d3059`, 912657 bytes.
+- Live manifest and pack HEAD return 200 with a matching `X-File-SHA256`.
+- Install root on this PC: `%LOCALAPPDATA%\Nexus\assets\icons`; `C:\Nexus` requires elevation.
+- `scene_test.exe --assets-test --icon-dir=...` verifies exact sprite resolution, aspect, category fallback, missing pack, invalid PNG and cache hit.

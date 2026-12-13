@@ -23,6 +23,13 @@
 #include "rr_replay.h"
 #include "rr_frame.h"
 #include "rr_render.h"
+#include "rr_icon_pack.h"
+void br_render_test_defaults(BR_Config* b);
+
+static int cmp_double(const void* a, const void* b) {
+    double x = *(const double*)a, y = *(const double*)b;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
 
 typedef struct {
     int frames;
@@ -86,6 +93,137 @@ static void pace_wait(LARGE_INTEGER start, LARGE_INTEGER freq, int fps, int tick
     }
 }
 
+static const char* default_icon_dir(const char* dir) {
+    if (dir && *dir) return dir;
+    if (GetFileAttributesA("icons") != INVALID_FILE_ATTRIBUTES) return "icons";
+    return "2_src_port\\icons";
+}
+
+static int run_assets_test(const char* dir) {
+    int fail = 0;
+    icon_pack_enable(1);
+    const char* use = (dir && !strcmp(dir, "home")) ? NULL : default_icon_dir(dir);
+    int n = icon_pack_set_dir(use);
+    printf("assets entries=%d dir=%s\n", n, use ? use : "home");
+    if (n <= 0) { printf("RESULT FAIL\n"); return 1; }
+
+    float w = 0.0f, h = 0.0f;
+    void* car = icon_pack_image("Buletti Soltempra", ICON_SEDAN, &w, &h);
+    printf("buletti image=%p size=%.0fx%.0f\n", car, w, h);
+    if (!car || w <= 0.0f || h <= 0.0f || fabsf(w / h - 96.0f / 46.0f) > 0.02f) ++fail;
+
+    void* money = icon_pack_image("NoSuchModel", ICON_MONEY, &w, &h);
+    printf("category fallback image=%p\n", money);
+    if (!money) ++fail;
+
+    void* generic = icon_pack_image("NoSuchModel", ICON_GENERIC, &w, &h);
+    printf("unknown no-category image=%p\n", generic);
+    if (generic) ++fail;
+
+    ICON_PACK_METRICS m;
+    icon_pack_metrics(&m);
+    printf("metrics decodes=%d hits=%d misses=%d bytes=%zu\n", m.decodes, m.hits, m.misses, m.bytes);
+    if (m.decodes < 2 || m.bytes == 0) ++fail;
+
+    /* A second lookup must come from the cache, not a new WIC decode. */
+    int before = m.decodes;
+    (void)icon_pack_image("Buletti Soltempra", ICON_SEDAN, &w, &h);
+    icon_pack_metrics(&m);
+    printf("cache second_lookup decodes=%d (was %d)\n", m.decodes, before);
+    if (m.decodes != before) ++fail;
+
+    /* Missing pack: no crash, no stale image. */
+    icon_pack_shutdown();
+    if (icon_pack_set_dir("Z:\\Nexus-no-such-icons") != 0) ++fail;
+    if (icon_pack_image("Buletti Soltempra", ICON_SEDAN, &w, &h) != NULL) ++fail;
+    printf("missing pack path ok\n");
+
+    /* Invalid PNG bytes must be rejected by the WIC path. */
+    unsigned char bad[16] = { 0x89, 'P', 'N', 'G', 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+    void* broken = r_image_load_mem(bad, sizeof bad);
+    printf("invalid png image=%p\n", broken);
+    if (broken) { r_image_release(broken); ++fail; }
+
+    /* Restore the real pack for any following draw. */
+    icon_pack_enable(1);
+    icon_pack_set_dir(use);
+    printf("RESULT %s\n", fail == 0 ? "OK" : "FAIL");
+    return fail == 0 ? 0 : 1;
+}
+
+static int run_preview(HWND hwnd, SCENE_ID scene, const char* dir) {
+    BR_Config* b = br_get();
+    br_render_test_defaults(b);
+    icon_pack_enable(1);
+    icon_pack_set_dir((dir && !strcmp(dir, "home")) ? NULL : default_icon_dir(dir));
+    b->enabled = 1;
+    b->master_player = b->master_world = b->master_loot = 1;
+    b->show_vehicle_markers = 1;
+    b->vehicle_shape = 0;
+    b->vehicle_label = 2;
+    b->vehicle_name = 1;
+    b->vehicle_distance = 1;
+    b->vehicle_icon_size = 64;
+    b->loot_label = 2;
+    b->show_loot = 1;
+    b->loot_distance = 1;
+    b->show_containers = b->show_doors = 1;
+    b->line_w = 1;
+    ShowWindow(hwnd, SW_SHOW);
+    SetWindowPos(hwnd, HWND_TOP, 60, 60, 1280, 720, SWP_SHOWWINDOW);
+    printf("preview: V=content D=distance N=name +/-sprite [ ]opacity C=card A=accent S=png ESC\n");
+    uint32_t tick = 0;
+    for (;;) {
+        MSG msg;
+        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) return 0;
+            if (msg.message == WM_KEYDOWN) {
+                int vk = (int)msg.wParam;
+                if (vk == VK_ESCAPE) return 0;
+                if (vk == 'V') b->vehicle_label = (b->vehicle_label + 1) % 3;
+                if (vk == 'D') b->vehicle_distance = !b->vehicle_distance;
+                if (vk == 'N') b->vehicle_name = !b->vehicle_name;
+                if (vk == 'C') b->vehicle_card = (b->vehicle_card + 1) % 3;
+                if (vk == 'A') b->vehicle_accent_bar = (b->vehicle_accent_bar + 1) % 3;
+                if (vk == VK_OEM_PLUS || vk == VK_ADD) b->vehicle_icon_size += 4;
+                if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) b->vehicle_icon_size -= 4;
+                if (b->vehicle_icon_size < 16) b->vehicle_icon_size = 16;
+                if (b->vehicle_icon_size > 160) b->vehicle_icon_size = 160;
+                if (vk == VK_OEM_4) b->vehicle_icon_opacity -= 10;
+                if (vk == VK_OEM_6) b->vehicle_icon_opacity += 10;
+                if (b->vehicle_icon_opacity < 0) b->vehicle_icon_opacity = 0;
+                if (b->vehicle_icon_opacity > 100) b->vehicle_icon_opacity = 100;
+                if (vk == 'S') {
+                    char path[128];
+                    snprintf(path, sizeof path, "preview-%u.png", tick);
+                    gpu_capture(path);
+                    printf("saved %s\n", path);
+                }
+            }
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        int vw = rc.right - rc.left, vh = rc.bottom - rc.top;
+        if (vw < 64 || vh < 64) { vw = 1280; vh = 720; }
+        static RR_PLAYER players[RR_MAX_PLAYERS];
+        RR_CAMERA cam;
+        SCENE_INPUT in = { 0 };
+        in.id = scene;
+        in.tick = tick++;
+        in.fps = 60;
+        in.fov = 70.0f;
+        in.width = vw;
+        in.height = vh;
+        int n = scene_build(&in, players, RR_MAX_PLAYERS, &cam);
+        gpu_begin();
+        draw_esp(players, n, &cam, vw, vh);
+        gpu_present();
+        Sleep(16);
+    }
+}
+
 int main(int argc, char** argv) {
     SCENE_ID scene = SCENE_STAND;
     REPLAY_MODE mode = REPLAY_IDENTITY;
@@ -104,6 +242,13 @@ int main(int argc, char** argv) {
     int proj_suite = 0;
     int motion_suite = 0;
     int ui_test = 0;
+    int assets_test = 0;
+    int perf_gate = 0;
+    int preview = 0;
+    int capture = 0;
+    const char* icon_dir = NULL;
+    char set_key[64] = "";
+    int set_value = 0;
     int gen_switch = 0;
     uint64_t gen_val = 1;
     for (int i = 1; i < argc; ++i) {
@@ -117,6 +262,20 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--proj-suite")) proj_suite = 1;
         else if (!strcmp(a, "--motion-suite")) motion_suite = 1;
         else if (!strcmp(a, "--ui-test")) ui_test = 1;
+        else if (!strcmp(a, "--assets-test")) assets_test = 1;
+        else if (!strcmp(a, "--perf-gate")) perf_gate = 1;
+        else if (!strcmp(a, "--preview")) preview = 1;
+        else if (!strcmp(a, "--capture")) capture = 1;
+        else if (!strncmp(a, "--icon-dir=", 11)) icon_dir = a + 11;
+        else if (!strncmp(a, "--set=", 6)) {
+            const char* eq = strchr(a + 6, '=');
+            if (eq) {
+                size_t n = (size_t)(eq - (a + 6));
+                if (n >= sizeof set_key) n = sizeof set_key - 1;
+                memcpy(set_key, a + 6, n); set_key[n] = 0;
+                set_value = atoi(eq + 1);
+            }
+        }
         else if (!strncmp(a, "--png=", 6)) png_dir = a + 6;
         else if (!strncmp(a, "--gen-switch=", 13)) gen_switch = atoi(a + 13);
         else if (!strncmp(a, "--size=", 7)) sscanf(a + 7, "%dx%d", &width, &height);
@@ -147,6 +306,43 @@ int main(int argc, char** argv) {
                                 NULL, NULL, wc.hInstance, NULL);
     if (!hwnd) { printf("FAIL: no window\n"); return 2; }
     if (!gpu_init(hwnd, width, height)) { printf("FAIL: gpu_init\n"); return 3; }
+    if (set_key[0]) br_config_set(br_get(), set_key, set_value);
+    if (capture) {
+        BR_Config* b = br_get();
+        br_render_test_defaults(b);
+        if (set_key[0]) br_config_set(b, set_key, set_value);
+        icon_pack_enable(1);
+        icon_pack_set_dir(default_icon_dir(icon_dir));
+        static RR_PLAYER cap_players[RR_MAX_PLAYERS];
+        RR_CAMERA cap_cam;
+        SCENE_INPUT in = { 0 };
+        in.id = scene; in.tick = 0; in.fps = 60; in.fov = 70.0f;
+        in.width = width; in.height = height;
+        int n = scene_build(&in, cap_players, RR_MAX_PLAYERS, &cap_cam);
+        gpu_begin();
+        draw_esp(cap_players, n, &cap_cam, width, height);
+        char path[512];
+        snprintf(path, sizeof path, "%s/capture.png", png_dir && *png_dir ? png_dir : ".");
+        gpu_capture(path);
+        icon_pack_shutdown();
+        gpu_shutdown();
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    if (assets_test) {
+        int rc = run_assets_test(icon_dir);
+        icon_pack_shutdown();
+        gpu_shutdown();
+        DestroyWindow(hwnd);
+        return rc;
+    }
+    if (preview) {
+        int rc = run_preview(hwnd, scene, icon_dir);
+        icon_pack_shutdown();
+        gpu_shutdown();
+        DestroyWindow(hwnd);
+        return rc;
+    }
 
     REPLAY_PLAN plan;
     replay_init(&plan, mode);
@@ -162,6 +358,8 @@ int main(int argc, char** argv) {
 
     STATS st;
     memset(&st, 0, sizeof st);
+    double draw_samples[4096];
+    int sample_count = 0;
     unsigned long long prev_sig = 0;
     double last_t_ms = 0.0;
     FILE* out = csv ? fopen(csv, "w") : NULL;
@@ -714,6 +912,8 @@ int main(int argc, char** argv) {
         frame_render(&fs, &fst, (uint32_t)(msd < 0 ? 0 : (uint32_t)msd), 16, now_ms + 16, 90);
         st.draw_ms_sum += ms;
         if (ms > st.draw_ms_max) st.draw_ms_max = ms;
+        if (tick > 0 && sample_count < (int)(sizeof draw_samples / sizeof draw_samples[0]))
+            draw_samples[sample_count++] = ms;
         ++st.frames;
 
         LARGE_INTEGER after;
@@ -727,15 +927,22 @@ int main(int argc, char** argv) {
     }
 
     if (out) fclose(out);
+    icon_pack_shutdown();
     gpu_shutdown();
 
     double avg = st.frames ? st.draw_ms_sum / st.frames : 0.0;
+    double p95 = 0.0;
+    if (sample_count) {
+        qsort(draw_samples, (size_t)sample_count, sizeof draw_samples[0], cmp_double);
+        int at = (int)((sample_count - 1) * 0.95);
+        p95 = draw_samples[at];
+    }
     printf("scene=%s replay=%s fps=%d size=%dx%d ticks=%d\n",
            scene_name(scene), replay_mode_name(mode), fps, width, height, ticks);
     printf("frames=%d dropped=%d repeated=%d out_of_order=%d dirty=%d\n",
            st.frames, st.dropped, st.repeated, st.out_of_order, st.dirty_frames);
     printf("entities_projected=%d culled=%d\n", st.projected, st.culled);
-    printf("draw_ms_avg=%.3f draw_ms_max=%.3f\n", avg, st.draw_ms_max);
+    printf("draw_ms_avg=%.3f draw_ms_p95=%.3f draw_ms_max=%.3f\n", avg, p95, st.draw_ms_max);
     printf("published=%u rejected=%u stale=%u repeated=%u missing=%u\n",
            fst.published, fst.rejected, fst.stale, fst.repeated, fst.missing);
     printf("acquire=%u/%u age=%u/%u render=%u/%u interval=%u/%u (last/max ms)\n",
@@ -748,6 +955,8 @@ int main(int argc, char** argv) {
                (unsigned long long)gpu_digest_value(), gpu_digest_commands());
         gpu_digest_off();
     }
-    printf("RESULT %s\n", (st.frames == ticks - st.dropped) ? "OK" : "MISMATCH");
-    return 0;
+    int result_ok = st.frames == ticks - st.dropped;
+    if (perf_gate && p95 > 50.0) result_ok = 0;
+    printf("RESULT %s\n", result_ok ? "OK" : "MISMATCH");
+    return result_ok ? 0 : 1;
 }

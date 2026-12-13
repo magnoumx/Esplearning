@@ -65,3 +65,13 @@ icon_draw(cell, x, y, size, color, alpha)
 - Every loot/vehicle/weapon category renders an icon; zero raw class names on screen.
 - Unknown ids render the category glyph, never nothing.
 - Atlas is not readable outside the loader (encrypted at rest).
+
+## 6. Current PNG pack delivery (2026-12-13)
+
+- Preferred sprites are per-entity PNGs, not the old atlas. The overlay resolves a model name to `car_*`, `weapon_*`, `ui_*` or a category fallback through `icons.index`.
+- `C:\Nexus\assets\icons\<sha256>\` is the canonical install; when that volume is not writable the loader uses `%LOCALAPPDATA%\Nexus\assets\icons\<sha256>\`.
+- `current.txt` records `schema`, `sha256`, resolved `dir` and `count`; the overlay reads it before scanning.
+- The loader downloads `/api/assets/icons/manifest`, verifies SHA-256, downloads the immutable zip, extracts it atomically, and keeps the previous pack for rollback.
+- Images are decoded lazily by path and released on shutdown/device-generation change. Missing entries fall back to the category sprite, then the vector glyph, then text.
+- `NX_ICON_DIR` overrides the directory for diagnostics and the offline harness.
+- Encrypted/memory-only pack mode is planned but not shipped; the current UD posture is hash-named install directories, no `%TEMP%` zip, no `tar.exe` child, and owner ACLs.
