@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 #include <time.h>
+#include <bcrypt.h>
 
 #include "menu_bridge.h"
 #include "gpu.h"
@@ -59,6 +60,7 @@ static int game_focused(void);   /* defined below; the hooks use it early */
 #include "robrun_offsets.h"
 
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 #ifndef MOD_NOREPEAT
 #define MOD_NOREPEAT 0x4000
@@ -140,6 +142,80 @@ static volatile LONG g_present_retry;
 static int       g_nrender = 0;
 static RR_PLAYER g_render[RR_MAX_PLAYERS];
 
+/* The aim thread owns this copy. The render thread publishes g_render for the
+ * painter; aim must not read a snapshot while the render thread is copying it.
+ * The aim thread copies the raw publication (g_buf/g_cam) under g_cs and then
+ * runs at its own rate, independent of the 20-60 Hz reader. */
+static RR_PLAYER g_aim_players[RR_MAX_PLAYERS];
+static int       g_aim_n;
+static RR_CAMERA g_aim_cam;
+static int       g_aim_vw, g_aim_vh;
+static unsigned  g_aim_seq;
+static DWORD     g_aim_at;
+static volatile LONG g_aim_thread_stop;
+static HANDLE    g_aim_thread;
+
+/* Session random seed: one CSPRNG seed per process, then a fast xorshift for
+ * per-tick noise. The old `rand()` path was never seeded in the overlay. */
+static uint64_t g_aim_seed;
+static float    g_aim_ou;            /* filtered hand-tremor state */
+static float    g_aim_gauss_spare;
+static int      g_aim_gauss_have;
+
+static void aim_seed_init(void) {
+    if (g_aim_seed) return;
+    uint64_t seed = 0;
+    if (BCryptGenRandom(NULL, (PUCHAR)&seed, sizeof(seed),
+                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0 || !seed) {
+        LARGE_INTEGER qpc;
+        QueryPerformanceCounter(&qpc);
+        seed = (uint64_t)qpc.QuadPart ^ ((uint64_t)GetCurrentProcessId() << 32) ^
+               (uint64_t)GetTickCount64();
+    }
+    g_aim_seed = seed ? seed : 0x9E3779B97F4A7C15ULL;
+}
+
+static uint32_t aim_rand_u32(void) {
+    aim_seed_init();
+    uint64_t x = g_aim_seed;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    g_aim_seed = x;
+    return (uint32_t)((x * 0x2545F4914F6CDD1DULL) >> 32);
+}
+
+static float aim_rand_unit(void) {
+    return (float)(aim_rand_u32() & 0xFFFFFFu) / 16777215.0f;
+}
+
+/* Box-Muller, with one cached sample. */
+static float aim_rand_gauss(void) {
+    if (g_aim_gauss_have) {
+        g_aim_gauss_have = 0;
+        return g_aim_gauss_spare;
+    }
+    float u1 = aim_rand_unit();
+    float u2 = aim_rand_unit();
+    if (u1 < 1e-6f) u1 = 1e-6f;
+    float r = sqrtf(-2.0f * logf(u1));
+    float a = 6.28318530718f * u2;
+    g_aim_gauss_spare = r * sinf(a);
+    g_aim_gauss_have = 1;
+    return r * cosf(a);
+}
+
+/* Ornstein-Uhlenbeck hand tremor: correlated noise, not per-tick white noise. */
+static float aim_noise_step(float amplitude, float dt_s) {
+    if (dt_s <= 0.0f) dt_s = 0.002f;
+    if (dt_s > 0.05f) dt_s = 0.05f;
+    const float tau = 0.18f;
+    float decay = expf(-dt_s / tau);
+    float sigma = amplitude * sqrtf(fmaxf(0.0f, 1.0f - decay * decay));
+    g_aim_ou = g_aim_ou * decay + sigma * aim_rand_gauss();
+    return g_aim_ou;
+}
+
 /* Motion smoothing. The worker publishes snapshots at 15-50 ms and every
  * entity carries a smoothed velocity (RR_PLAYER.vel/vel_at, computed from the
  * transform delta). Drawing the raw snapshot makes a fast mover step between
@@ -202,7 +278,6 @@ static int g_show_footer = 1;   /* status line: useful while probing, hide once 
  * duplicate deliveries into one action.
  */
 static int g_hk_menu = 0, g_hk_esp = 0, g_hk_quit = 0, g_hk_fight = 0;
-static HHOOK g_kb_hook = NULL;
 static DWORD g_hk_last[6] = { 0, 0, 0, 0, 0, 0 };
 /* 1 while the physical key is held. Set when a press is acted on, cleared by
  * the release. This is what makes a held key one action instead of a stream. */
@@ -360,63 +435,6 @@ static void hk_deliver(int id, const char* src) {
     InterlockedExchange(&g_hk_down[id], 1);
     hklogf("key id=%d src=%s act (age=%lu)", id, src, (unsigned long)age);
     hk_action(id);
-}
-
-/* Low-level hook: catches the key even when another process (the game) owns
- * the foreground and even when RegisterHotKey was refused. */
-
-static LRESULT CALLBACK kb_hook_proc(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION) {
-        const KBDLLHOOKSTRUCT* k = (const KBDLLHOOKSTRUCT*)l;
-        if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) {
-            int id = vk_to_id((int)k->vkCode);
-            if (id) PostMessageA(g_hwnd, WM_APP + 2, (WPARAM)id, 0);
-        } else if (w == WM_KEYUP || w == WM_SYSKEYUP) {
-            /* The release is what separates a real second press from the
-             * auto-repeat stream a held key produces. Without it, holding
-             * INSERT flips the ESP on and off for as long as it is held. */
-            int id = vk_to_id((int)k->vkCode);
-            if (id) PostMessageA(g_hwnd, WM_APP + 3, (WPARAM)id, 0);
-        }
-    }
-    return CallNextHookEx(NULL, code, w, l);
-}
-
-
-/* Silent aim. The click is delivered to the game with the cursor already on the
- * target, so the shot uses that ray without waiting for the camera to turn. The
- * cursor is put back on release, which keeps the desktop usable.
- */
-static HHOOK g_mouse_hook;
-static POINT g_saved_cursor;
-static volatile LONG g_cursor_moved;
-
-static LRESULT CALLBACK mouse_hook_proc(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION) {
-        BR_Config* b = br_get();
-        if (w == WM_LBUTTONDOWN && b->aa_mode == 2 && b->aa_on &&
-            InterlockedCompareExchange(&g_aim_valid, 0, 0) &&
-            (GetAsyncKeyState(b->aa_key) & 0x8000) && game_focused()) {
-            GetCursorPos(&g_saved_cursor);
-            SetCursorPos((int)InterlockedCompareExchange(&g_aim_sx, 0, 0),
-                         (int)InterlockedCompareExchange(&g_aim_sy, 0, 0));
-            /* The cursor is absolute, but a raw-input game reads deltas: nudge
-             * one count and back so the engine also sees movement.
-             */
-            INPUT nudge;
-            memset(&nudge, 0, sizeof nudge);
-            nudge.type = INPUT_MOUSE;
-            nudge.mi.dx = 1;
-            nudge.mi.dwFlags = MOUSEEVENTF_MOVE;
-            SendInput(1, &nudge, sizeof nudge);
-            nudge.mi.dx = -1;
-            SendInput(1, &nudge, sizeof nudge);
-            InterlockedExchange(&g_cursor_moved, 1);
-        } else if (w == WM_LBUTTONUP && InterlockedExchange(&g_cursor_moved, 0)) {
-            SetCursorPos(g_saved_cursor.x, g_saved_cursor.y);
-        }
-    }
-    return CallNextHookEx(g_mouse_hook, code, w, l);
 }
 
 typedef struct { DWORD pid; HWND window; long area; } GAME_WINDOW_SEARCH;
@@ -801,24 +819,11 @@ int br_config_load(void) {
  */
 static void aa_move_mouse(int dx, int dy) {
     if (!dx && !dy) return;
-    /* Prefer the kernel path: packets pushed through the mouse class driver are
-     * indistinguishable from hardware, which is what a title that filters
-     * synthetic input requires. SendInput is the fallback.
-     */
-    if (rr_drv_mouse_move(dx, dy, 0, 0)) return;
-
-    /* Relative movement. Setting an absolute cursor position made the game see
-     * one enormous delta (the distance from wherever the pointer was to the new
-     * spot), which is why a correction landed far from the target and looked
-     * down at the floor. A relative delta is what the engine expects.
-     */
-    INPUT in;
-    memset(&in, 0, sizeof(in));
-    in.type = INPUT_MOUSE;
-    in.mi.dx = dx;
-    in.mi.dy = dy;
-    in.mi.dwFlags = MOUSEEVENTF_MOVE;
-    SendInput(1, &in, sizeof(in));
+    /* Kernel path only in UD mode. A packet pushed through the mouse class
+     * driver does not carry LLMHF_INJECTED, which is what a title that filters
+     * synthetic input requires. SendInput is intentionally not a fallback here:
+     * if the driver is absent, aim is unavailable rather than detectable. */
+    rr_drv_mouse_move(dx, dy, 0, 0);
 }
 
 /* ---- input calibration -------------------------------------------------
@@ -917,13 +922,13 @@ static void rcs_tick(void) {
     DWORD now = timeGetTime();
     if (g_rcs_last && now - g_rcs_last < 8) return;
     g_rcs_last = now ? now : 1;
-    if (!g_rcam.valid) return;
+    if (!g_aim_cam.valid) return;
 
     /* Measured counter-move: the climb since the previous tick, in counts. */
     static float prev_pitch, prev_yaw;
     static int have_prev;
-    float pitch = cam_pitch_of(&g_rcam);
-    float yaw = cam_yaw_of(&g_rcam);
+    float pitch = cam_pitch_of(&g_aim_cam);
+    float yaw = cam_yaw_of(&g_aim_cam);
     if (!have_prev) { prev_pitch = pitch; prev_yaw = yaw; have_prev = 1; return; }
 
     float climb = pitch - prev_pitch;
@@ -978,11 +983,9 @@ const RR_PLOT_INFO* rr_plot_current(void) { return &g_plot; }
 
 static void trigger_release(void) {
     if (!g_trigger_firing) return;
-    INPUT up;
-    memset(&up, 0, sizeof up);
-    up.type = INPUT_MOUSE;
-    up.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-    SendInput(1, &up, sizeof up);
+    /* Button-up through the same Mouclass packet path as movement. SendInput
+     * carries LLMHF_INJECTED and is filtered by the game. */
+    rr_drv_mouse_move(0, 0, RR_MOUSE_LEFT_UP, 0);
     g_trigger_firing = 0;
     g_trigger_armed_at = 0;
 }
@@ -996,9 +999,9 @@ static void trigger_tick(void) {
         g_trigger_armed_at = 0;
         return;
     }
-    if (!g_rcam.valid || g_nrender <= 0) { trigger_release(); return; }
+    if (!g_aim_cam.valid || g_aim_n <= 0) { trigger_release(); return; }
 
-    int vw = g_sw, vh = g_sh;
+    int vw = g_aim_vw, vh = g_aim_vh;
     if (vw < 16 || vh < 16) { trigger_release(); return; }
     float cx = (float)vw * 0.5f, cy = (float)vh * 0.5f;
     float fov = (float)(b->trigger_fov_px > 0 ? b->trigger_fov_px : 60);
@@ -1006,17 +1009,17 @@ static void trigger_tick(void) {
     int best = -1;
     float best_d = fov * fov;
     RR_V3 best_point = { 0 };
-    for (int i = 0; i < g_nrender; ++i) {
-        const RR_PLAYER* p = &g_render[i];
+    for (int i = 0; i < g_aim_n; ++i) {
+        const RR_PLAYER* p = &g_aim_players[i];
         if (!p->valid || p->local || p->is_loot || p->is_vehicle) continue;
         if (b->hide_local_vehicle && p->inveh) {
-            int lid = rr_local_vehicle_id(g_render, g_nrender);
+            int lid = rr_local_vehicle_id(g_aim_players, g_aim_n);
             if (lid >= 0 && p->vehicle_id == lid) continue;
         }
         if (b->friends_on && rr_friend_matches(p->name)) continue;
         if (!rr_relationship_allowed3(p->relationships, b->show_clan, b->show_police, b->show_party)) continue;
         RR_V3 point;
-        if (!rr_aim_visible_point(p, b->aa_bone, &g_rcam, vw, vh, &point,
+        if (!rr_aim_visible_point(p, b->aa_bone, &g_aim_cam, vw, vh, &point,
                                   b->aa_los_on ? aa_clear_path : 0)) continue;
         if (b->aa_prediction) {
             float lead_s = ((float)b->pred_network_ms / 1000.0f) * ((float)b->pred_scale / 100.0f);
@@ -1025,7 +1028,7 @@ static void trigger_tick(void) {
             if (lead_s > 0.0f && rr_aim_lead_point(p, point, lead_s, &leadpt)) point = leadpt;
         }
         float sx, sy;
-        if (!game_w2s(&g_rcam, &point, vw, vh, &sx, &sy)) continue;
+        if (!game_w2s(&g_aim_cam, &point, vw, vh, &sx, &sy)) continue;
         float dx = sx - cx, dy = sy - cy;
         float d = dx * dx + dy * dy;
         if (d > best_d) continue;
@@ -1047,19 +1050,11 @@ static void trigger_tick(void) {
     }
 
     if (!g_trigger_firing) {
-        INPUT down;
-        memset(&down, 0, sizeof down);
-        down.type = INPUT_MOUSE;
-        down.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-        SendInput(1, &down, sizeof down);
+        rr_drv_mouse_move(0, 0, RR_MOUSE_LEFT_DOWN, 0);
         g_trigger_firing = 1;
-        hklogf("trigger: fire dist=%.1f fov=%.0f", g_render[best].dist, fov);
+        hklogf("trigger: fire dist=%.1f fov=%.0f", g_aim_players[best].dist, fov);
         if (!b->trigger_hold) {
-            INPUT up;
-            memset(&up, 0, sizeof up);
-            up.type = INPUT_MOUSE;
-            up.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-            SendInput(1, &up, sizeof up);
+            rr_drv_mouse_move(0, 0, RR_MOUSE_LEFT_UP, 0);
             g_trigger_firing = 0;
             g_trigger_armed_at = 0;
         }
@@ -1067,29 +1062,28 @@ static void trigger_tick(void) {
     (void)best_point;
 }
 
-static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
-    static unsigned last_snapshot;
+static void aa_tick_frame(void) {
+    static unsigned last_lead_seq;
     static DWORD last_update;
     static uint64_t locked_addr;
     static int32_t locked_id;
     static int last_group;
-    static RR_V3 last_position;
-    static DWORD last_position_at;
-    static RR_AIM_STEER steer;
     static DWORD last_diag;
+    static DWORD acquire_at;
+    static RR_AIM_STEER steer;
     BR_Config* b = br_get();
     DWORD now = timeGetTime();
     /* Both switches must agree: the master kills the whole subsystem even when
      * the per-feature toggle is still on.
      */
     int held = b->aa_on && b->master_aim && (GetAsyncKeyState(b->aa_key) & 0x8000);
-    if (!held) locked_addr = 0;
+    if (!held) { locked_addr = 0; acquire_at = 0; }
 
     /* Keep the aim's notion of the weapon current so range and bone choice
      * follow what is actually equipped.
      */
-    for (int i = 0; i < g_nrender; ++i) {
-        if (g_render[i].local) { rr_aim_set_weapon(g_render[i].weapon); break; }
+    for (int i = 0; i < g_aim_n; ++i) {
+        if (g_aim_players[i].local) { rr_aim_set_weapon(g_aim_players[i].weapon); break; }
     }
 
     /* Log aim-worker gating decisions twice per second while enabled: hold
@@ -1100,120 +1094,108 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
         hklogf("aim: held=%d key=0x%02X menu=%d focused=%d cam=%d n=%d age=%lu keydown=%d "
                "cpr=%.0f/%.0f cal=%d",
                held, b->aa_key, b->menu_open, game_focused(),
-               g_rcam.valid, g_nrender, (unsigned long)(now - snapshot_at),
+               g_aim_cam.valid, g_aim_n, (unsigned long)(now - g_aim_at),
                (GetAsyncKeyState(b->aa_key) & 0x8000) ? 1 : 0,
                rr_aim_counts_per_rad_yaw(), rr_aim_counts_per_rad_pitch(),
                rr_aim_calibrated());
     }
 
-    /* 50 ms of staleness at 20 fps dropped every other frame; 90 ms still
-     * rejects a dead reader but never stalls a live one. */
     if (!held || b->menu_open ||
-        !game_focused() || !g_rcam.valid || !g_nrender || now - snapshot_at > 90) {
+        !game_focused() || !g_aim_cam.valid || !g_aim_n || now - g_aim_at > 90) {
         steer = (RR_AIM_STEER){0};
-        last_position_at = 0;
         return;
     }
-    /* Let the game apply the previous input before issuing a new correction. */
+
+    /* Run the controller at the aim thread rate, not once per reader snapshot.
+     * The target state is re-picked every tick; the lead table only advances
+     * when a new publication arrives. */
     DWORD elapsed = now - last_update;
-    if (snapshot_seq == last_snapshot || elapsed < 8) return;
-    last_snapshot = snapshot_seq;
+    if (elapsed < 2) return;
     last_update = now;
+    if (g_aim_seq != last_lead_seq) {
+        for (int i = 0; i < g_aim_n; ++i) rr_aim_lead_update(&g_aim_players[i], now);
+        last_lead_seq = g_aim_seq;
+    }
+
     int group = b->aa_bone;
     RECT rc;
-    int vw = g_sw, vh = g_sh;
+    int vw = g_aim_vw, vh = g_aim_vh;
     if (g_hwnd && GetClientRect(g_hwnd, &rc)) { vw = rc.right; vh = rc.bottom; }
     float cx = vw * 0.5f, cy = vh * 0.5f;
-    RR_AIM_PICK pick = rr_aim_pick(g_render, g_nrender, &g_rcam, vw, vh, b,
-                                  locked_addr, locked_id, b->aa_los_on ? aa_clear_path : NULL);
+    RR_AIM_PICK pick = rr_aim_pick(g_aim_players, g_aim_n, &g_aim_cam, vw, vh, b,
+                                  locked_addr, locked_id,
+                                  b->aa_los_on ? aa_clear_path : NULL);
     if (!pick.player) {
         steer = (RR_AIM_STEER){0};
-        last_position_at = 0;
         return;
     }
     const RR_PLAYER* p = pick.player;
-    if (!locked_addr || locked_addr != p->addr || last_group != group) {
+    int new_lock = (!locked_addr || locked_addr != p->addr || last_group != group);
+    if (new_lock) {
         steer = (RR_AIM_STEER){0};
         rr_aim_reset_sticky();
-        /* Adaptive gain: measure how far the crosshair actually moved last tick
-         * against what was asked, and correct. This removes the dependence on a
-         * hand-tuned `aa_aim_cal` for the running sensitivity.
-         */
-    } else {
-        RR_V3 predicted;
-        float sx, sy;
+        locked_addr = p->addr;
+        locked_id = p->id;
+        acquire_at = now ? now : 1;
+    } else if (b->aa_prediction) {
         /* WP-03: velocity lead from the measured per-target velocity. The lead
          * time is the configured network buffer plus, optionally, the measured
          * snapshot age (camera/entity skew) - scaled by pred_scale.
          */
-        if (b->aa_prediction) {
-            float lead_s = ((float)b->pred_network_ms / 1000.0f) *
-                           ((float)b->pred_scale / 100.0f);
-            if (b->pred_camera) lead_s += (float)rr_frame_timing(1) / 1000.0f;
-            int type_ok = p->inveh ? (b->pred_vehicle != 0) : 1;
-            RR_V3 leadpt;
-            if (type_ok && lead_s > 0.0f && rr_aim_lead_point(p, pick.point, lead_s, &leadpt)) {
-                float lx, ly;
-                if (game_w2s(&g_rcam, &leadpt, vw, vh, &lx, &ly) &&
-                    (!b->aa_los_on || aa_clear_path(g_rcam.pos, leadpt))) {
-                    pick.point = leadpt;
-                }
-            }
-        }
-        if (b->aa_prediction && last_position_at && p->addr == locked_addr && !p->inveh &&
-            rr_aim_motion_point(pick.point, p->pos, last_position,
-                                            snapshot_at - last_position_at, now - snapshot_at,
-                                            b->aa_smooth, &predicted) &&
-            game_w2s(&g_rcam, &predicted, vw, vh, &sx, &sy)) {
-            float dx = sx - cx, dy = sy - cy;
-            if (isfinite(dx) && isfinite(dy) &&
-                (!b->aa_los_on || aa_clear_path(g_rcam.pos, predicted))) {
-                pick.dx = dx;
-                pick.dy = dy;
+        float lead_s = ((float)b->pred_network_ms / 1000.0f) *
+                       ((float)b->pred_scale / 100.0f);
+        if (b->pred_camera) lead_s += (float)rr_frame_timing(1) / 1000.0f;
+        int type_ok = p->inveh ? (b->pred_vehicle != 0) : 1;
+        RR_V3 leadpt;
+        if (type_ok && lead_s > 0.0f && rr_aim_lead_point(p, pick.point, lead_s, &leadpt)) {
+            float lx, ly;
+            if (game_w2s(&g_aim_cam, &leadpt, vw, vh, &lx, &ly) &&
+                (!b->aa_los_on || aa_clear_path(g_aim_cam.pos, leadpt))) {
+                pick.point = leadpt;
             }
         }
     }
-    locked_addr = p->addr;
-    locked_id = p->id;
     last_group = group;
-    last_position = p->pos;
-    last_position_at = snapshot_at;
-    /* Humanization: a small random wobble on the emitted counts. Real hands are
-     * not exact, and a perfectly straight path is the easiest thing to spot.
-     * Scaled by the setting and by the remaining error so a converged aim does
-     * not keep shaking.
+
+    /* Reaction delay only on acquisition. Continuous tracking has no artificial
+     * pause; a new target waits like a hand moving to it. */
+    int reaction_hold = new_lock && b->aa_reaction_ms > 0 &&
+                        (int)(now - acquire_at) < b->aa_reaction_ms;
+
+    /* Humanization: filtered hand tremor plus a small lateral curve. Scaled by
+     * the setting, reduced by skill, and only while the error is meaningful so
+     * a settled crosshair does not vibrate. The old path used unseeded white
+     * noise in integer counts only when the error was already large.
      */
-    if (b->aa_humanize > 0) {
-        float amp = (float)b->aa_humanize / 100.0f;
+    if (b->aa_humanize > 0 && !reaction_hold) {
+        float skill = b->aa_skill > 0 ? (float)b->aa_skill / 100.0f : 0.6f;
+        float amp = (0.25f + 1.4f * (float)b->aa_humanize / 100.0f) *
+                    (1.25f - 0.55f * skill);
+        float dt = (float)(elapsed > 24 ? 24 : elapsed) * 0.001f;
         float err = fabsf(pick.dx) + fabsf(pick.dy);
-        if (err > 6.0f) {
-            int jx = (int)lroundf(((rand() % 2001) - 1000) / 1000.0f * amp * 2.0f);
-            int jy = (int)lroundf(((rand() % 2001) - 1000) / 1000.0f * amp * 2.0f);
-            pick.dx += (float)jx;
-            pick.dy += (float)jy;
+        if (err > 2.0f) {
+            float n = aim_noise_step(amp, dt);
+            static float curve_phase;
+            curve_phase += dt * 2.1f;
+            pick.dx += n + sinf(curve_phase) * amp * 0.30f;
+            pick.dy += n * 0.75f;
         }
     }
 
-    /* Deadzone: inside it the crosshair is close enough, so the mouse rests and
-     * the aim does not jitter on a stationary target. */
-    int mx, my;
-    if (b->aa_deadzone > 0 && fabsf(pick.dx) < (float)b->aa_deadzone &&
+    int mx = 0, my = 0;
+    if (reaction_hold) {
+        /* Publish the target line, but do not move the mouse yet. */
+    } else if (b->aa_deadzone > 0 && fabsf(pick.dx) < (float)b->aa_deadzone &&
         fabsf(pick.dy) < (float)b->aa_deadzone) {
         mx = my = 0;
     } else if (b->aa_mode == 1) {
         /* Instant lock: full correction in one tick, no easing and no per-step
          * clamp, which is what a snap looks like. */
         float s2 = (1080.0f / (float)vh) *
-                   (tanf(g_rcam.fov * 3.14159265f / 360.0f) / 0.57735027f) *
+                   (tanf(g_aim_cam.fov * 3.14159265f / 360.0f) / 0.57735027f) *
                    ((float)(b->aa_aim_cal ? b->aa_aim_cal : 100) / 100.0f);
-        /* 0.8 of the remaining error per tick: converges on an unknown
-         * sensitivity instead of overshooting in a single jump.
-         */
         mx = (int)lroundf(pick.dx * s2 * 0.8f);
         my = (int)lroundf(pick.dy * s2 * 0.8f);
-        /* A single step is bounded: an uncalibrated scale far off would else
-         * fling the view across the map in one tick.
-         */
         {
             int cap = vh / 3;
             if (cap < 120) cap = 120;
@@ -1227,7 +1209,7 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
          * tracking independent of the sensitivity slider, because the factor was
          * measured rather than assumed.
          */
-        float fov_rad = g_rcam.fov * 3.14159265f / 180.0f;
+        float fov_rad = g_aim_cam.fov * 3.14159265f / 180.0f;
         float per_px = fov_rad / (float)(vh > 0 ? vh : 1080);
         float kp = rr_aim_counts_per_rad_pitch();
         float ky = rr_aim_counts_per_rad_yaw();
@@ -1236,19 +1218,22 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
         float dt = (float)(elapsed > 24 ? 24 : elapsed);
         float gain = 1.0f - expf(-dt / response);
         mx = (int)lroundf(pick.dx * per_px * ky * gain);
-        my = (int)lroundf(pick.dy * per_px * kp * gain);
+        /* Screen +Y is down, pitch +Y is up: the measured pitch factor keeps
+         * the game's sign, so the error must be negated or the aim pulls away
+         * from a target above the crosshair. Yaw does not need this. */
+        my = (int)lroundf(-pick.dy * per_px * kp * gain);
         if (mx > 120) mx = 120;
         if (mx < -120) mx = -120;
         if (my > 120) my = 120;
         if (my < -120) my = -120;
     } else {
-        rr_aim_step(&steer, pick.dx, pick.dy, g_rcam.fov, vh, b->aa_smooth, b->aa_aim_cal,
-                    elapsed, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, &mx, &my);
+        rr_aim_step(&steer, pick.dx, pick.dy, g_aim_cam.fov, vh, b->aa_smooth,
+                    b->aa_aim_cal, elapsed,
+                    (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, &mx, &my);
     }
-    /* Silent aim. The fire hook reads this point and repositions the cursor for
-     * the click; hitchance makes a percent of shots use the real crosshair, so
-     * the aim looks human instead of snapping every single shot.
-     */
+
+    /* True silent aim (memory) stays a separate risky mode. The mouse-silent
+     * mode no longer depends on a low-level hook. */
     {
         static DWORD last_silent;
         int silent = b->silent_aim && !b->direct_aim;
@@ -1258,28 +1243,23 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
         else if (!silent) game_silent_aim(0, (RR_V3){0});
     }
 
-    /* Publish the absolute target for the fire hook before the shot can land. */
+    /* Publish the absolute target for the target line and for the optional
+     * shot-time path before the shot can land. */
     {
         float tx, ty;
-        if (g_hwnd && game_w2s(&g_rcam, &pick.point, vw, vh, &tx, &ty)) {
+        if (g_hwnd && game_w2s(&g_aim_cam, &pick.point, vw, vh, &tx, &ty)) {
             POINT origin = { 0, 0 };
             ClientToScreen(g_hwnd, &origin);
             InterlockedExchange(&g_aim_sx, origin.x + (LONG)tx);
             InterlockedExchange(&g_aim_sy, origin.y + (LONG)ty);
-            /* The ESP draws a target line from the crosshair to this point, so
-             * the client-space value is kept as well.
-             */
             InterlockedExchange(&g_aim_cx, (LONG)tx);
             InterlockedExchange(&g_aim_cy, (LONG)ty);
             InterlockedExchange(&g_aim_valid, 1);
         } else InterlockedExchange(&g_aim_valid, 0);
     }
-    /* Learn from the correction that was actually issued. */
-    cal_observe(&g_rcam, mx, my);
+    cal_observe(&g_aim_cam, mx, my);
 
     if (mx || my) {
-        /* Session gain from the server key. Unlicensed falls back to unity so
-         * aim is usable during setup; a session only nudges it 0.90..1.10. */
         float gain = rr_auth_gain();
         if (gain > 0.0f && gain != 1.0f) {
             mx = (int)((float)mx * gain);
@@ -1287,9 +1267,61 @@ static void aa_tick(unsigned snapshot_seq, DWORD snapshot_at) {
         }
         hklogf("aim: move mx=%d my=%d dist=%.1f g=%.2f", mx, my, p->dist, gain);
     }
-    /* Silent mode lets the hook place the cursor; a relative move as well would
-     * double the correction because the game reads both. */
     if ((mx || my) && b->aa_mode != 2) aa_move_mouse(mx, my);
+}
+
+/* Copies the latest raw publication into the aim thread's private frame. */
+static int aim_copy_frame(void) {
+    EnterCriticalSection(&g_cs);
+    int n = g_nbuf[g_front];
+    if (n < 0) n = 0;
+    if (n > RR_MAX_PLAYERS) n = RR_MAX_PLAYERS;
+    g_aim_n = n;
+    g_aim_cam = g_cam[g_front];
+    g_aim_seq = g_snapshot_seq;
+    g_aim_at = g_snapshot_at;
+    g_aim_vw = g_sw;
+    g_aim_vh = g_sh;
+    if (n > 0) memcpy(g_aim_players, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)n);
+    LeaveCriticalSection(&g_cs);
+    return n;
+}
+
+static DWORD WINAPI AimThread(LPVOID p) {
+    (void)p;
+    timeBeginPeriod(1);
+    for (;;) {
+        if (InterlockedCompareExchange(&g_quit, 0, 0) ||
+            InterlockedCompareExchange(&g_aim_thread_stop, 0, 0)) break;
+        BR_Config* b = br_get();
+        int need = (b->aa_on && b->master_aim) || b->triggerbot_on ||
+                   b->rcs_on || b->silent_aim;
+        if (!need || b->menu_open || !game_focused()) {
+            Sleep(4);
+            continue;
+        }
+        if (aim_copy_frame() <= 0 || !g_aim_cam.valid ||
+            (DWORD)(timeGetTime() - g_aim_at) > 90) {
+            Sleep(2);
+            continue;
+        }
+        __try { aa_tick_frame(); } __except (EXCEPTION_EXECUTE_HANDLER) {
+            hklogf("exception in aa_tick_frame");
+        }
+        __try { trigger_tick(); } __except (EXCEPTION_EXECUTE_HANDLER) {
+            hklogf("exception in trigger_tick");
+        }
+        __try { rcs_tick(); } __except (EXCEPTION_EXECUTE_HANDLER) {
+            hklogf("exception in rcs_tick");
+        }
+        int hz = b->aa_packet_hz;
+        if (hz < 100) hz = 100;
+        if (hz > 1000) hz = 1000;
+        int period = 1000 / hz;
+        if (period < 1) period = 1;
+        Sleep(period);
+    }
+    return 0;
 }
 
 /* Threads. */
@@ -1791,8 +1823,6 @@ static DWORD WINAPI RenderThread(LPVOID p) {
         memcpy(g_base, g_buf[g_front], sizeof(RR_PLAYER) * (size_t)g_nrender);
         memcpy(g_render, g_base, sizeof(RR_PLAYER) * (size_t)g_nrender);
         g_rcam = g_cam[g_front];
-        unsigned snapshot_seq = g_snapshot_seq;
-        DWORD snapshot_at = g_snapshot_at;
         g_status[sizeof(g_status) - 1] = 0;
         LeaveCriticalSection(&g_cs);
 
@@ -1815,11 +1845,9 @@ static DWORD WINAPI RenderThread(LPVOID p) {
                     else g_plot.found = 0;
                 } else g_plot.found = 0;
             }
-            DWORD lead_now = timeGetTime();
-            for (int i = 0; i < g_nrender; ++i) rr_aim_lead_update(&g_render[i], lead_now);
-            __try { aa_tick(snapshot_seq, snapshot_at); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in aa_tick"); }
+            /* Aim, triggerbot and RCS run on their own thread (AimThread)
+             * against the raw publication. The render thread only draws. */
         }
-        if (!g_demo) { __try { trigger_tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { hklogf("exception in trigger_tick"); } }
 
         /* Skip presenting an unchanged frame to reduce compositor work and leave
          * more time for window input and the WebView2 menu.
@@ -1859,7 +1887,6 @@ static DWORD WINAPI RenderThread(LPVOID p) {
          * costs nothing measurable. The snapshot signature already suppresses
          * duplicate presents, so this only decides how often it is evaluated.
          */
-        rcs_tick();
     /* Player list keybind: a UI toggle, so the host tells the page to show or
      * hide the roster window instead of drawing anything itself.
      */
@@ -3602,6 +3629,82 @@ static int find_game_threads(uint32_t pid, uint32_t* out, int max) {
 
 /* Driver write self-test. */
 
+/* --mousetest exercises the Mouclass callback without a game. It is the
+ * no-BSOD gate for the aim input path: single packets, a batch, and all six
+ * button transition bits are accepted by the driver.
+ */
+static int run_mousetest(void) {
+    POINT before = {0}, after = {0};
+    int pass = 0, fail = 0;
+
+    out("driver mouse test\n");
+    if (!rr_drv_open()) {
+        out("FAIL: driver not available (mapped? elevated? session key?)\n");
+        return 1;
+    }
+    GetCursorPos(&before);
+    for (int i = 0; i < 100; ++i) {
+        if (!rr_drv_mouse_move((i & 1) ? -8 : 8, 0, 0, 0)) ++fail;
+        else ++pass;
+        Sleep(1);
+    }
+    {
+        int packets[8][4];
+        for (int i = 0; i < 8; ++i) {
+            packets[i][0] = (i & 1) ? -4 : 4;
+            packets[i][1] = 0;
+            packets[i][2] = 0;
+            packets[i][3] = 0;
+        }
+        int got = rr_drv_mouse_batch((const int (*)[4])packets, 8);
+        if (got == 8) { pass += 8; out("batch: 8/8 accepted\n"); }
+        else { fail += 8; out("FAIL: batch accepted %d/8\n", got); }
+    }
+    /* Button transitions are queued through the same callback. Use the middle
+     * button so a stray click cannot press anything in a foreground app. */
+    if (rr_drv_mouse_move(0, 0, RR_MOUSE_MIDDLE_DOWN, 0) &&
+        rr_drv_mouse_move(0, 0, RR_MOUSE_MIDDLE_UP, 0)) pass += 2;
+    else fail += 2;
+    Sleep(100);
+    GetCursorPos(&after);
+    out("single: %d pass, %d fail\n", pass, fail);
+    out("cursor before=%ld,%ld after=%ld,%ld moved=%d\n",
+        (long)before.x, (long)before.y, (long)after.x, (long)after.y,
+        (before.x != after.x || before.y != after.y));
+    out("result: %d passed, %d failed\n", pass, fail);
+    rr_drv_close();
+    return fail ? 1 : 0;
+}
+
+/* --mousestress drives the queue with batches for the no-BSOD gate. */
+static int run_mousestress(int loops) {
+    int packets[16][4];
+    int done = 0, fail = 0;
+    if (!rr_drv_open()) {
+        out("FAIL: driver not available\n");
+        return 1;
+    }
+    if (loops < 16) loops = 16;
+    out("mouse stress: %d packets\n", loops);
+    while (done < loops) {
+        int n = loops - done;
+        if (n > 16) n = 16;
+        for (int i = 0; i < n; ++i) {
+            packets[i][0] = (((done + i) & 1) ? -1 : 1);
+            packets[i][1] = 0;
+            packets[i][2] = 0;
+            packets[i][3] = 0;
+        }
+        int got = rr_drv_mouse_batch((const int (*)[4])packets, n);
+        if (got != n) ++fail;
+        done += n;
+        if ((done % 20000) == 0) out("  %d/%d\n", done, loops);
+    }
+    out("mouse stress: done=%d fail=%d\n", done, fail);
+    rr_drv_close();
+    return fail ? 1 : 0;
+}
+
 /* --writetest checks driver reads and writes against a buffer owned by
  * this process, including rejection of an invalid address and split-batch
  * behavior. It requires the driver; it is separate from --selftest.
@@ -3725,7 +3828,9 @@ static int g_cli_no_pause;
 
 static void cli_pause(void) {
     if (g_cli_no_pause) return;
-    cli_pause();
+    out("press enter to continue...\n");
+    while (_kbhit()) (void)_getch();
+    (void)_getch();
 }
 
 /* Read-only, headless sample of the same pose filter used by the renderer. */
@@ -4146,8 +4251,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
      * them pays for its own reader.
      */
     if (!lpCmd || (!strstr(lpCmd, "--selftest") && !strstr(lpCmd, "--probe") &&
-                   !strstr(lpCmd, "--writetest") && !strstr(lpCmd, "--drvcheck") &&
-                   !strstr(lpCmd, "--inject="))) {
+                   !strstr(lpCmd, "--writetest") && !strstr(lpCmd, "--mousetest") &&
+                   !strstr(lpCmd, "--mousestress") &&
+                   !strstr(lpCmd, "--drvcheck") && !strstr(lpCmd, "--inject="))) {
         /* Per-build name so the public one is not a signature; same salt as the
          * window class keeps two builds from colliding by accident. */
 #ifdef NX_SALT
@@ -4210,6 +4316,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     int mode_test = lpCmd && strstr(lpCmd, "--selftest");
     int mode_input = lpCmd && strstr(lpCmd, "--inputtest");
     int mode_write = lpCmd && strstr(lpCmd, "--writetest");
+    int mode_mouse = lpCmd && strstr(lpCmd, "--mousetest");
+    int mode_mousestress = lpCmd && strstr(lpCmd, "--mousestress");
     int mode_drvcheck = lpCmd && strstr(lpCmd, "--drvcheck");
     int mode_nodescan = lpCmd && strstr(lpCmd, "--nodescan");
     int mode_classscan = lpCmd && strstr(lpCmd, "--classscan");
@@ -4467,6 +4575,21 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         out_close();
         return rc;
     }
+    if (mode_mouse) {
+        out_open("mousetest.log");
+        int rc = run_mousetest();
+        out_close();
+        return rc;
+    }
+    if (mode_mousestress) {
+        int loops = 100000;
+        const char* a = lpCmd ? strstr(lpCmd, "--mousestress ") : NULL;
+        if (a) { int v = atoi(a + 14); if (v > 0) loops = v; }
+        out_open("mousestress.log");
+        int rc = run_mousestress(loops);
+        out_close();
+        return rc;
+    }
     if (mode_xfprobe) {
         int ms = 2000;
         const char* a = lpCmd ? strstr(lpCmd, "--xfprobe ") : NULL;
@@ -4685,13 +4808,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     g_hk_esp  = RegisterHotKey(g_hwnd, 2, MOD_CONTROL | MOD_NOREPEAT, (UINT)br_get()->hk_overlay) ? 1 : 0;
     g_hk_quit = RegisterHotKey(g_hwnd, 3, MOD_CONTROL | MOD_NOREPEAT, (UINT)br_get()->hk_panic) ? 1 : 0;
     g_hk_fight = RegisterHotKey(g_hwnd, 4, MOD_CONTROL | MOD_NOREPEAT, (UINT)br_get()->hk_fight) ? 1 : 0;
-    g_kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, kb_hook_proc, GetModuleHandleW(NULL), 0);
-    g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(NULL), 0);
+    /* No SetWindowsHookEx: EAC inspects hook chains. Hotkeys arrive through
+     * RegisterHotKey, raw input and the polling loop. */
     if (!mode_menu && !mode_demo) { sync_game_window(); SetTimer(g_hwnd, 18, 60, NULL); }
     raw_input_on();
     if (!mode_menu && !mode_demo) rr_los_start();
     if (!mode_menu) CreateThread(NULL, 4u*1024u*1024u, ReadThread, NULL, 0, NULL);
     if (!mode_menu) CreateThread(NULL, 4u*1024u*1024u, RenderThread, NULL, 0, NULL);
+    if (!mode_menu && !mode_demo)
+        g_aim_thread = CreateThread(NULL, 0, AimThread, NULL, 0, NULL);
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {
@@ -4700,6 +4825,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     }
 
     InterlockedExchange(&g_quit, 1);
+    InterlockedExchange(&g_aim_thread_stop, 1);
+    if (g_aim_thread) {
+        WaitForSingleObject(g_aim_thread, 2000);
+        CloseHandle(g_aim_thread);
+        g_aim_thread = NULL;
+    }
     br_stop_menu();
     {
         const char* fe = getenv("NX_QA_VIS");
