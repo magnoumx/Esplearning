@@ -31,7 +31,7 @@ extern "C" {
     X(show_head, 1, 0, 1) \
     X(show_corpse_mark, 0, 0, 1) \
     X(show_knockout, 1, 0, 1) \
-    X(show_self, 0, 0, 1) \
+    X(show_self, 1, 0, 1) \
     X(show_clan, 1, 0, 1) \
     X(show_police, 1, 0, 1) \
     X(show_party, 1, 0, 1) \
@@ -94,16 +94,16 @@ extern "C" {
     X(show_vehicle_speed, 0, 0, 1) \
     /* 0 = text, 1 = icon, 2 = both. Applies to vehicles and ground loot, which
      * are the two categories where an icon carries more than the name alone. */ \
-    X(vehicle_label, 2, 0, 2) \
+    X(vehicle_label, 1, 0, 2) \
     X(vehicle_icons, 1, 0, 1) \
-    X(vehicle_shape, 0, 0, 2) \
-    X(vehicle_name, 1, 0, 1) \
+    X(vehicle_shape, 1, 0, 2) \
+    X(vehicle_name, 0, 0, 1) \
     X(vehicle_distance, 1, 0, 1) \
     X(vehicle_name_mode, 0, 0, 2) \
-    X(vehicle_icon_size, 56, 16, 160) \
+    X(vehicle_icon_size, 48, 16, 160) \
     X(vehicle_icon_opacity, 100, 0, 100) \
     X(vehicle_icon_tint, 0, 0, 2) \
-    X(vehicle_icon_falloff, 35, 10, 200) \
+    X(vehicle_icon_falloff, 45, 10, 200) \
     X(vehicle_range, 35000, 500, 100000) \
     X(vehicle_name_size, 16, 8, 24) \
     X(vehicle_name_weight, 2, 0, 2) \
@@ -130,7 +130,7 @@ extern "C" {
     X(world_icon_opacity, 100, 0, 100) \
     X(world_label_size, 12, 8, 20) \
     X(world_label_weight, 1, 0, 2) \
-    X(weapon_icon_size, 22, 8, 40) \
+    X(weapon_icon_size, 18, 8, 40) \
     X(weapon_icon_opacity, 100, 0, 100) \
     X(text_shadow, 0, 0, 2) \
     X(image_filter, 0, 0, 1) \
@@ -181,9 +181,9 @@ extern "C" {
     X(loot_icons, 1, 0, 1) \
     X(show_marker_dot, 1, 0, 1) \
     /* Out-of-view arrows, aimed at the nearest off-screen contacts. */ \
-    X(arrow_size, 22, 8, 64) \
-    X(arrow_inset, 40, 0, 200) \
-    X(show_oof, 0, 0, 1) \
+    X(arrow_size, 24, 8, 64) \
+    X(arrow_inset, 32, 0, 200) \
+    X(show_oof, 1, 0, 1) \
     X(oof_range, 40000, 500, 200000) \
     X(oof_size, 14, 6, 40) \
     /* Role filter: who may be drawn at all. */ \

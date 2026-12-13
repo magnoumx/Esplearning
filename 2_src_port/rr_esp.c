@@ -2133,16 +2133,16 @@ static int render_digest_selftest(void) {
      * streams differed by one ulp and one culled contact.
      */
     static const struct { const char* comp; SCENE_ID scene; const char* digest; int cmds; } cases[] = {
-        { "all", SCENE_CROWD, "9273da671ba54e1a", 11972 },
-        { "b0xes", SCENE_CROWD, "bc98873fa71bc0a1",  8908 },
-        { "skeleton", SCENE_CROWD, "f8dbd59cb8fe4d23", 4156 },
-        { "labels", SCENE_CROWD, "5f992e9be71776bc", 5742 },
-        { "head", SCENE_CROWD, "f8ca0b6d6a6b668f", 4156 },
-        { "oof", SCENE_CROWD, "e3a0eefaf7f486cb", 4340 },
-        { "r4dar", SCENE_CROWD, "d0b12d838dc33e7b", 4770 },
+        { "all", SCENE_CROWD, "df8d80428137c1e6", 12306 },
+        { "b0xes", SCENE_CROWD, "d26a3f558d6324ef",  9138 },
+        { "skeleton", SCENE_CROWD, "fbb56d2bb38202df", 4166 },
+        { "labels", SCENE_CROWD, "fbaf5b687e2b73ab", 5826 },
+        { "head", SCENE_CROWD, "08b160c1ba4eaf34", 4166 },
+        { "oof", SCENE_CROWD, "8b56f0c9b8ecb4f3", 4340 },
+        { "r4dar", SCENE_CROWD, "e6a324f0a5ac8d13", 4770 },
         { "loot", SCENE_WORLD, "9a1145b99d223c63", 3800 },
-        { "world", SCENE_WORLD, "5534af6ecc531a6d", 4160 },
-        { "vehicles", SCENE_VEHICLES, "333c89ea7cbd5e9f", 4270 },
+        { "world", SCENE_WORLD, "e97517c5dbc36013", 4220 },
+        { "vehicles", SCENE_VEHICLES, "d03ded3b62583147", 4410 },
     };
 
     WNDCLASSA wc;

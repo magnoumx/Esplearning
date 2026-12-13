@@ -126,8 +126,14 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             /* A sprite reads faster than a weapon name. Keep it above the
              * head, but at a size that survives the distance fade. An empty
              * weapon slot is fists, not the generic rifle glyph. */
-            float wsize = (float)b->weapon_icon_size * 0.75f;
-            if (wsize < 8.0f) wsize = 8.0f;
+            /* Weapon glyphs follow the same distance rule as vehicles: a
+             * rifle should not cover the target at 10 m nor vanish at 150 m.
+             * 45 m falloff keeps the close icon readable and the far one small. */
+            float wsize = (float)b->weapon_icon_size * 0.75f /
+                          (1.0f + p->dist / 45.0f);
+            if (wsize < 6.0f) wsize = 6.0f;
+            if (wsize > (float)b->weapon_icon_size * 0.75f)
+                wsize = (float)b->weapon_icon_size * 0.75f;
             float wx = fx, wy = label_place(fx, by - wsize * 2.0f - 4.0f,
                                             wsize * 2.0f + 8.0f, wsize * 2.0f + 6.0f, &wx);
             ICON_KIND wk = icon_weapon(p->weapon);

@@ -8899,12 +8899,19 @@ static int game_init_impl(void) {
      * reattach to the same process keeps them (game_reattach_reset no longer
      * clears them) while a new game process cannot inherit dead pointers. */
     static uint32_t classes_pid;
-    if (classes_pid != g_rr_pid) {
+    /* The runtime cache records the pid that wrote it. Re-attaching to the
+     * SAME game process (late injection, overlay restart) can keep the classes
+     * and the saved world: they were just name-validated above. The old
+     * unconditional reset dropped a valid world whenever the player injected
+     * after loading in, and the fresh discovery then sat at world=0. */
+    if (classes_pid != g_rr_pid && (g_saved_pid != g_rr_pid || !g_saved_pid)) {
         classes_pid = g_rr_pid;
         g_k_char = 0;
         g_k_cam = 0;
         g_k_world = 0;
         g_k_battle = 0;
+    } else {
+        classes_pid = g_rr_pid;
     }
     /* Seed the anchor classes straight from GameAssembly metadata-usage slots
      * (live-verified 2026-12-08: BattleCharacterModel slot rva 0x8223120 -> a

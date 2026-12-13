@@ -2376,5 +2376,34 @@ window.addEventListener("hashchange", () => {
 });
 
 </script>
+
+<style id="nx-simple-visuals">
+/* Keep the useful switches; hide the fine-tuning that most sessions never
+ * touch. The values still exist and remain loadable for power users. */
+label.row:has([data-key="vehicle_chams"]),
+label.row:has([data-key="show_vehicle_occupants"]),
+label.row:has([data-key="car_owner"]),
+label.row:has([data-key="show_vehicle_speed"]),
+label.row:has([data-key="freecam_on"]),
+label.srow:has([data-key="freecam_speed"]),
+label.row:has([data-key="vehicle_icons"]),
+label.row:has([data-key="vehicle_name"]),
+label.row:has([data-key="vehicle_name_mode"]),
+label.srow:has([data-key="vehicle_icon_size"]),
+label.srow:has([data-key="vehicle_icon_opacity"]),
+label.srow:has([data-key="line_w"]),
+label.row:has([data-key="text_outline8"]),
+label.row:has([data-key="no_shake"]),
+label.row:has([data-key="friends_on"]),
+label.row:has([data-key="show_hitbox"]),
+label.row:has([data-key="plot_panel"]),
+label.row:has([data-key="show_vehicle_trunk"]),
+label.row:has([data-key="show_buyer_cash"]) { display:none !important; }
+div.row:has([data-key="vehicle_shape"]),
+div.row:has([data-key="vehicle_label"]),
+div.row:has([data-key="vehicle_card"]),
+div.row:has([data-key="esp_priority"]),
+div.row:has([data-key="hitbox_style"]) { display:none !important; }
+</style>
 </body>
 </html>
