@@ -1430,11 +1430,12 @@ static bool sync_icons(void) {
                      count_pngs(target) > 100;
     DeleteFileW(zip_path.c_str());
     if (!extracted) { RemoveDirectoryW(target.c_str()); return false; }
+    if (!encrypt_pngs(target)) { RemoveDirectoryW(target.c_str()); return false; }
 
     std::wstring next = current + L".tmp";
     FILE* f = _wfopen(next.c_str(), L"w");
     if (!f) return false;
-    fprintf(f, "schema=1\nsha256=%s\ndir=%ls\ncount=%d\n", sha.c_str(), target.c_str(), count_pngs(target));
+    fprintf(f, "schema=1\nsha256=%s\ndir=%ls\ncount=%d\nenc=1\n", sha.c_str(), target.c_str(), count_pngs(target));
     fclose(f);
     if (!MoveFileExW(next.c_str(), current.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return false;

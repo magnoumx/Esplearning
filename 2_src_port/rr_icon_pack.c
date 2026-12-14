@@ -50,6 +50,7 @@ static int        g_pack_count;
 static int        g_enabled = 1;
 static int        g_scanned;
 static char       g_dir[MAX_PATH];
+static int        g_encrypted;
 static char       g_override[MAX_PATH];
 static unsigned   g_tick;
 static ResolveEntry g_resolve[RESOLVE_CACHE];
@@ -193,6 +194,7 @@ static void scan(void) {
     g_pack_count = 0;
     g_resolve_count = 0;
     g_dir[0] = 0;
+    g_encrypted = 0;
 
     if (g_override[0]) {
         _snprintf_s(g_dir, sizeof g_dir, _TRUNCATE, "%s", g_override);
@@ -215,6 +217,7 @@ static void scan(void) {
                     while (n && (value[n - 1] == '\r' || value[n - 1] == '\n')) value[--n] = 0;
                     if (!strcmp(line, "sha256")) _snprintf_s(sha, sizeof sha, _TRUNCATE, "%s", value);
                     else if (!strcmp(line, "dir")) _snprintf_s(dir, sizeof dir, _TRUNCATE, "%s", value);
+                    else if (!strcmp(line, "enc")) g_encrypted = atoi(value) != 0;
                 }
                 fclose(f);
             }
@@ -227,6 +230,11 @@ static void scan(void) {
                 _snprintf_s(g_dir, sizeof g_dir, _TRUNCATE, "%s\\icons", home);
             }
         }
+    }
+
+    if (!g_encrypted) {
+        const char* enc = getenv("NX_ICON_ENC");
+        if (enc && *enc == '1') g_encrypted = 1;
     }
 
     char index[MAX_PATH];
@@ -297,6 +305,27 @@ static const char* category_file(ICON_KIND k) {
     }
 }
 
+static void* load_encrypted_image(const char* path) {
+    static const unsigned char key[16] = {
+        0x4E,0x58,0x49,0x43,0x4F,0x4E,0x53,0x45,0x43,0x55,0x52,0x45,0x4B,0x45,0x59,0x31
+    };
+    FILE* f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long n = ftell(f);
+    if (n <= 0 || n > (24L << 20)) { fclose(f); return NULL; }
+    rewind(f);
+    unsigned char* buf = (unsigned char*)malloc((size_t)n);
+    if (!buf) { fclose(f); return NULL; }
+    size_t got = fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    if (got != (size_t)n) { free(buf); return NULL; }
+    for (long i = 0; i < n; ++i) buf[i] ^= key[i & 15];
+    void* bmp = r_image_load_mem(buf, (size_t)n);
+    free(buf);
+    return bmp;
+}
+
 static void* bitmap(PackEntry* e) {
     if (!e) return NULL;
     unsigned gen = gpu_generation();
@@ -316,7 +345,7 @@ static void* bitmap(PackEntry* e) {
     wchar_t wide[MAX_PATH + NAME_MAX];
     _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\%s", g_dir, e->file);
     MultiByteToWideChar(CP_ACP, 0, path, -1, wide, MAX_PATH + NAME_MAX);
-    e->bmp = r_image_load(wide);
+    e->bmp = g_encrypted ? load_encrypted_image(path) : r_image_load(wide);
     e->tried = 1;
     e->gen = gen;
     if (!e->bmp) {

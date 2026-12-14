@@ -147,7 +147,7 @@ void boxes_draw(const CONTACT* c, int vw, int vh) {
             r_fill(hx, by + bh - filled, barw, filled, hfill);
             int ar = rr_armor_pct(p);
             if (b->show_armor && ar > 0) {
-                RGBA afill = style_slot(9);
+                RGBA afill = RRGB(70, 150, 255);
                 afill = (afill & 0x00FFFFFFu) | (a << 24);
                 float ax = bx + bw;
                 float afilled = bh * (float)ar / 100.0f;
