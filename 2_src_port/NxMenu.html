@@ -1989,7 +1989,28 @@ window.addEventListener("mousedown", event => {
 }, true);
 
 /* ---------- Header Actions & Drag ---------- */
-if ($("save")) $("save").addEventListener("click", () => send("act:save"));
+function flushControls() {
+  for (const input of all("[data-key]")) {
+    const key = input.dataset.key;
+    if (!key) continue;
+    let raw = null;
+    const prev = (lastState && lastState[key] !== undefined) ? lastState[key] : 0;
+    if (input.dataset.values) {
+      const values = cycleValues(input);
+      const cur = (lastState && lastState[key] !== undefined) ? String(lastState[key]) : (input.dataset.value || values[0]);
+      raw = Number(cur);
+    } else if (input.type === "checkbox") {
+      raw = input.checked ? 1 : 0;
+    } else if (input.type === "range" || input.type === "number") {
+      raw = Math.round(Number(input.value) * Number(input.dataset.scale || 1));
+    }
+    if (raw !== null && Number.isFinite(raw)) commitKey(key, raw, prev);
+  }
+}
+if ($("save")) $("save").addEventListener("click", () => {
+  flushControls();
+  send("act:save");
+});
 if ($("load")) $("load").addEventListener("click", () => send("act:load"));
 
 /* ---------- Appearance controls ---------- */

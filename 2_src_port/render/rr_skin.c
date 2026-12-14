@@ -232,6 +232,25 @@ void draw_full_skeleton(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh
  * owner. `look_on` is the master gate, passed in so the module does not need
  * the whole config decision tree.
  */
+static const int k_major_joints[] = {
+    RR_RIG_M_SPINE_1_JNT, RR_RIG_M_SPINE_2_JNT, RR_RIG_M_SPINE_3_JNT,
+    RR_RIG_M_NECK_JNT, RR_RIG_M_HEAD_1_JNT,
+    RR_RIG_L_ARM_0_JNT, RR_RIG_L_ARM_1_JNT, RR_RIG_L_ARM_2_JNT, RR_RIG_L_ARM_3_JNT,
+    RR_RIG_R_ARM_0_JNT, RR_RIG_R_ARM_1_JNT, RR_RIG_R_ARM_2_JNT, RR_RIG_R_ARM_3_JNT,
+    RR_RIG_L_LEG_1_JNT, RR_RIG_L_LEG_2_JNT, RR_RIG_L_LEG_3_JNT,
+    RR_RIG_R_LEG_1_JNT, RR_RIG_R_LEG_2_JNT, RR_RIG_R_LEG_3_JNT,
+};
+
+static void draw_major_joints(const RR_PLAYER* p, const RR_CAMERA* cam, int vw, int vh, RGBA col) {
+    for (size_t j = 0; j < sizeof(k_major_joints) / sizeof(k_major_joints[0]); ++j) {
+        int k = k_major_joints[j];
+        if (k >= p->nbones) continue;
+        float jx, jy;
+        if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
+        r_fill_ellipse(jx, jy, 2.0f, 2.0f, col);
+    }
+}
+
 void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, int look_on) {
     const RR_PLAYER* p = c->p;
     const BR_Config* b = c->b;
@@ -253,15 +272,7 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
         gpu_pen(col, pen);
         if (p->full_rig && p->nbones == RR_CHAM_BONES) {
             draw_full_skeleton(p,cam,vw,vh);
-            if (b->skel_joints) {
-                /* Joint dots: ring the bend points only, the spine chain is
-                 * already legible. Small enough to read as articulation. */
-                for (int k = 0; k < p->nbones; ++k) {
-                    float jx, jy;
-                    if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
-                    if (k % 2) r_fill_ellipse(jx, jy, 3.0f, 3.0f, col);
-                }
-            }
+            if (b->skel_joints) draw_major_joints(p, cam, vw, vh, col);
         } else if (p->nbones > 1 && (p->mesh_bones || p->inveh)) {
             /* Spine chain from the animated SkeletonModel rig. Standing rows
              * wait for mesh_bones: the replica palette is often still the
@@ -273,13 +284,7 @@ void skin_draw_skeleton(const CONTACT* c, const RR_CAMERA* cam, int vw, int vh, 
                 if (!game_w2s(cam, (const RR_V3*)p->bone[k + 1], vw, vh, &bx2, &by2)) continue;
                 r_line(ax, ay, bx2, by2);
             }
-            if (b->skel_joints) {
-                for (int k = 0; k < p->nbones; ++k) {
-                    float jx, jy;
-                    if (!game_w2s(cam, (const RR_V3*)p->bone[k], vw, vh, &jx, &jy)) continue;
-                    r_fill_ellipse(jx, jy, 3.0f, 3.0f, col);
-                }
-            }
+            if (b->skel_joints) draw_major_joints(p, cam, vw, vh, col);
             float hxx, hyy;
             if (game_w2s(cam, (const RR_V3*)p->bone[p->nbones - 1], vw, vh, &hxx, &hyy)) {
                 float r = fabsf(fy - hyy) * 0.075f;
