@@ -139,7 +139,20 @@ void plates_draw(const CONTACT* c, int* plates_drawn) {
             ICON_KIND wk = icon_weapon(p->weapon);
             RGBA wcol = style_contrast(style_slot(7));
             if (p->weapon[0]) {
-                if (!icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + wsize, wsize, wcol))
+                int drawn = icon_pack_draw(p->weapon, ICON_WEAPON, wx, wy + wsize, wsize, wcol);
+                if (!drawn) {
+                    /* Weapon ids carry a tier suffix (`cb45_m3`). Retry the
+                     * base model, then the generic rifle sprite. */
+                    char base[32];
+                    size_t bl = 0;
+                    while (p->weapon[bl] && bl + 1 < sizeof base) { base[bl] = p->weapon[bl]; ++bl; }
+                    base[bl] = 0;
+                    char* us = strrchr(base, '_');
+                    if (us && us[1] == 'm' && isdigit((unsigned char)us[2])) *us = 0;
+                    if (base[0]) drawn = icon_pack_draw(base, ICON_WEAPON, wx, wy + wsize, wsize, wcol);
+                }
+                if (!drawn) drawn = icon_pack_draw("ui_Rifle", ICON_WEAPON, wx, wy + wsize, wsize, wcol);
+                if (!drawn)
                     icon_draw(wk == ICON_GENERIC ? ICON_WEAPON : wk, wx, wy + wsize, wsize, wcol, 1.15f);
             } else if (!icon_pack_draw("ui_MeleeAttack", ICON_MELEE, wx, wy + wsize, wsize, wcol)) {
                 icon_draw(ICON_MELEE, wx, wy + wsize, wsize, wcol, 1.15f);

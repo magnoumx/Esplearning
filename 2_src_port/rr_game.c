@@ -5680,9 +5680,15 @@ static void cache_loot(int kind) {
              * description is resolved by the world-marker pass, so this row
              * only has to give the loot layer a position and a stable id. */
             const WORLD_KIND* wk = world_kind_of(obj);
-            if (!wk || wk->kind != 5) { st[LST_CLASS]++; continue; }
+            if ((!wk || wk->kind != 5) && !u_is(obj, "Loot")) { st[LST_CLASS]++; continue; }
             RR_V3 pos;
-            if (!prop_position(obj,&pos) ||
+            int have = prop_position(obj, &pos);
+            if (!have) {
+                /* Newer loot rows keep the transform one hop deeper. */
+                uint64_t tr = rr_u64(obj + 0x20);
+                if (PL(tr)) have = rr_read(tr + 0x38, &pos, sizeof pos);
+            }
+            if (!have ||
                 !isfinite(pos.x) || !isfinite(pos.y) || !isfinite(pos.z) ||
                 fabsf(pos.x)>500000 || fabsf(pos.y)>500000 || fabsf(pos.z)>500000) { st[LST_POS]++; continue; }
             LOOT_CACHE *l=&staged[total]; memset(l,0,sizeof(*l));
@@ -9311,6 +9317,18 @@ static int snapshot_read_impl(RR_PLAYER* out, int max, RR_CAMERA* cam) {
         ++fresh;
     }
     n = fresh;
+    /* BattleEntitiesModel can retain a simulated character that the world
+     * dictionary has already dropped (or never published). Append those
+     * missing sims so a visible body is not left with no ESP row. */
+    for (int i = 0; i < g_nsim_pair && n < max; ++i) {
+        uint64_t sim = g_sim_pair[i].sim;
+        if (!PL(sim)) continue;
+        int seen = 0;
+        for (int j = 0; j < n; ++j) if (snap[j].obj == sim) { seen = 1; break; }
+        if (seen) continue;
+        fill_entry(&snap[n], sim, roster_gen);
+        if (snap[n].obj == sim) ++n;
+    }
     uint64_t vehicle_world = g_world;
     unsigned vehicle_generation = g_vehicle_generation;
     int want_vehicles = cfg->show_vehicle_markers;

@@ -334,7 +334,7 @@ static void hk_action(int id) {
             hklogf("F1 close ignored (key up)");
             return;
         }
-        if (b->menu_open && (DWORD)(now - g_menu_open_at) < 600) {
+        if (b->menu_open && (DWORD)(now - g_menu_open_at) < 150) {
             hklogf("F1 close ignored (just opened)");
             return;
         }
